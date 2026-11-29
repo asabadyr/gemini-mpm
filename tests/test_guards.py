@@ -911,6 +911,13 @@ class TestInstallerCli(unittest.TestCase):
             venv_py = os.path.join(mock_repo, ".venv", "bin", "python")
             self.assertTrue(os.path.exists(venv_py3) or os.path.exists(venv_py))
 
+    def test_check_projects_without_args_no_unbound_variable(self):
+        """(e) Test --check-projects with zero args prints Usage cleanly (Bash 3.2 set -u safe)."""
+        p = subprocess.run([INSTALL_SCRIPT, "--check-projects"], capture_output=True, text=True)
+        self.assertEqual(p.returncode, 1)
+        self.assertNotIn("unbound variable", p.stderr)
+        self.assertIn("Usage:", p.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

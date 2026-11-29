@@ -10,7 +10,7 @@
 1. **{{RED_LINE_1_TITLE}}**: {{RED_LINE_1_SUMMARY}}
 2. **{{RED_LINE_2_TITLE}}**: {{RED_LINE_2_SUMMARY}}
 3. **{{RED_LINE_3_TITLE}}**: {{RED_LINE_3_SUMMARY}}
-4. **Топология Git и песочниц субагентов**: {{GIT_TOPOLOGY_RED_LINE}} <!-- Топология Git, индексация явных путей, скоростная 5-ролевая матрица (Оркестратор, Исследователь, Разработчик, Ревьюеры, Постановщик) + Promote-on-Review, прозрачность по вехам (ссылки conversation://), непрерывный mpm-live-watch (коды 10..17) + аварийный 600s предохранитель, Pre-Wave снимок и Scope-Escape Kill Switch -->
+4. **Топология Git и песочниц субагентов**: {{GIT_TOPOLOGY_RED_LINE}} <!-- Топология Git, индексация явных путей, скоростная 5-ролевая матрица (Оркестратор, Исследователь, Разработчик, Ревьюеры, Постановщик) + Promote-on-Review, прозрачность по вехам (ссылки conversation://), непрерывный mpm-live-watch (коды 10..17) + аварийный 600s предохранитель в оркестраторах субагентов при 0 schedule на Main Agent (свободный диалог), Pre-Wave снимок и Scope-Escape Kill Switch -->
 5. **Конфиденциальность и секреты**: {{CONFIDENTIALITY_OR_SECRET_RED_LINE}}
 
 ---

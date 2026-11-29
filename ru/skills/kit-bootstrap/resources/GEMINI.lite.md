@@ -7,7 +7,7 @@
 ---
 
 ## 1. Критические красные линии проекта (`🔴`)
-- **Топология Git и субагентов**: {{GIT_TOPOLOGY_NOTE}} — индексируйте только явные пути файлов задачи (`git status -s` до и после коммитов), добавьте `.agents/handoffs/` и `.agents/teamwork/` в `.gitignore`, следуйте скоростной 5-ролевой матрице с Milestone Child Visibility (`conversation://<id>`), непрерывный mpm-live-watch (коды 10..17) + аварийный 600s предохранитель и pre-wave снимок безопасности.
+- **Топология Git и субагентов**: {{GIT_TOPOLOGY_NOTE}} — индексируйте только явные пути файлов задачи (`git status -s` до и после коммитов), добавьте `.agents/handoffs/` и `.agents/teamwork/` в `.gitignore`, следуйте скоростной 5-ролевой матрице с Milestone Child Visibility (`conversation://<id>`), непрерывным mpm-live-watch (коды 10..17) + аварийным 600s предохранителем в оркестраторах субагентов (при 0 schedule на Main Agent для свободного диалога) и pre-wave снимком безопасности.
 - **Целевое окружение тестов**: Запускайте тесты строго через `{{CANONICAL_TEST_CMD}}` (никогда не считайте зелёным результат `0 collected` или пропуск целевых наборов).
 - **{{PROJECT_RED_LINE_3_TITLE}}**: {{PROJECT_RED_LINE_3_BODY}}
 

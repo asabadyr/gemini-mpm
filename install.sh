@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# agy-mpm-kit installer, runtime doctor & edition switcher for Google Antigravity (v2.4.0).
+# agy-mpm-kit installer, runtime doctor & edition switcher for Google Antigravity (v2.4.1).
 # Manages the ~/.gemini/config/plugins/agy-mpm-core symlink and Python pin file.
 # NEVER reads or modifies ~/.gemini/config/config.json.
 
@@ -34,7 +34,7 @@ REPO_ROOT="$(resolve_script_dir)"
 
 usage() {
   cat <<'EOF'
-agy-mpm-kit — Installer & Edition Switcher (v2.4.0)
+agy-mpm-kit — Installer & Edition Switcher (v2.4.1)
 
 Usage:
   ./install.sh [--lang en|ru] [--python <path>] [--venv[=<backend>]] [--no-pin] [--force]
@@ -353,14 +353,14 @@ cmd_doctor() {
 }
 
 cmd_check_projects() {
-  local dirs=("$@")
-  if [ ${#dirs[@]} -eq 0 ]; then
+  if [ $# -eq 0 ]; then
     printf "Usage: ./install.sh --check-projects <dir1> [dir2 ...]\n" >&2
     return 1
   fi
+  local dirs=("$@")
 
   local total_issues=0
-  printf "=== Checking Projects for Antigravity v2.3 Compatibility ===\n\n"
+  printf "=== Checking Projects for Antigravity v2.4.1 Compatibility ===\n\n"
 
   local dir
   for dir in "${dirs[@]}"; do
@@ -409,7 +409,7 @@ cmd_check_projects() {
       printf "  Action needed: Run in workspace -> /kit-bootstrap --migrate\n\n"
       total_issues=$((total_issues + ${#proj_issues[@]}))
     else
-      printf "[OK]    %s (adapter and .gitignore are up to date with v2.3)\n" "${dir}"
+      printf "[OK]    %s (adapter and .gitignore are up to date with v2.3+/v2.4.1)\n" "${dir}"
     fi
   done
 
@@ -426,7 +426,7 @@ cmd_migrate() {
   local source_dir="${REPO_ROOT}"
   [ "${lang}" = "ru" ] && source_dir="${REPO_ROOT}/ru"
 
-  printf "=== Antigravity MPM Kit Migration (v2.4.0) ===\n\n"
+  printf "=== Antigravity MPM Kit Migration (v2.4.1) ===\n\n"
 
   # 1. Back up legacy non-symlink slot if encountered
   if [ -L "${TARGET_LINK}" ]; then
@@ -488,7 +488,7 @@ cmd_migrate() {
     cmd_check_projects "${CHECK_PROJECT_DIRS[@]}"
   fi
 
-  printf "\nMigration to v2.4.0 completed successfully!\n"
+  printf "\nMigration to v2.4.1 completed successfully!\n"
 }
 
 cmd_uninstall() {
@@ -720,7 +720,11 @@ case "${ACTION}" in
     cmd_migrate "${LANG_CHOICE}"
     ;;
   check_projects)
-    cmd_check_projects "${CHECK_PROJECT_DIRS[@]}"
+    if [ ${#CHECK_PROJECT_DIRS[@]} -eq 0 ]; then
+      cmd_check_projects
+    else
+      cmd_check_projects "${CHECK_PROJECT_DIRS[@]}"
+    fi
     ;;
   uninstall)
     cmd_uninstall
