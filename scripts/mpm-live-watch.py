@@ -9,13 +9,17 @@ Exits immediately with JSON alert and specific exit code on anomaly:
   13: READ_ONLY_TILT (consecutive read_file-only turns)
   14: IDLE_COMA (no transcript growth within --stale-sec)
   15: SCOPE_ESCAPE (unapproved edit outside --scope)
+  16: CHILD_FINISHED_SILENT (child completed turn without send_message)
+  17: TOOL_WAIT_STALL (unresolved tool call exceeding timeout)
 
 Pure Python 3 standard library only.
 """
 
 import argparse
+from datetime import datetime, timezone
 import json
 import os
+import re
 import sys
 import time
 from typing import Any, Dict, List, Optional, Set, Tuple
@@ -38,6 +42,8 @@ EXIT_ERROR_LOOP = 12
 EXIT_READ_TILT = 13
 EXIT_IDLE_COMA = 14
 EXIT_SCOPE_ESCAPE = 15
+EXIT_SILENT_FINISH = 16
+EXIT_TOOL_STALL = 17
 
 ERROR_SUBSTRINGS = (
     "The stream was interrupted",
@@ -59,26 +65,92 @@ def emit_alert(code: int, alert_type: str, details: Dict[str, Any]) -> None:
     sys.exit(code)
 
 
+def _parse_iso_epoch(ts_str: Any) -> Optional[float]:
+    """Parse ISO-8601 UTC timestamp string (Python 3.8+ compatible)."""
+    if not ts_str or not isinstance(ts_str, str):
+        return None
+    try:
+        dt = datetime.strptime(ts_str[:19], "%Y-%m-%dT%H:%M:%S")
+        return dt.replace(tzinfo=timezone.utc).timestamp()
+    except Exception:
+        return None
+
+
+def extract_child_transcripts(
+    entry: Dict[str, Any], self_path: str, min_created_epoch: Optional[float] = None
+) -> List[str]:
+    """Extract spawned child transcript paths from genuine invoke_subagent results."""
+    step_type = entry.get("type")
+    if step_type not in ("GENERIC", None):
+        return []
+
+    content_str = str(entry.get("content", ""))
+    if "Showing lines " in content_str or (
+        "logAbsoluteUri" not in content_str and "Created the following subagent" not in content_str
+    ):
+        return []
+
+    if min_created_epoch is not None:
+        created_epoch = _parse_iso_epoch(entry.get("created_at"))
+        if created_epoch is not None and created_epoch < min_created_epoch:
+            return []
+
+    candidates: List[str] = []
+    matches = re.findall(r'file://([^\s"\'<>]+/\.system_generated/logs/transcript\.jsonl)', content_str)
+    for m in matches:
+        candidates.append(os.path.abspath(m))
+
+    return candidates
+
+
 class TranscriptWatcher:
     """Tracks byte offset and tilt metrics for a single transcript.jsonl file."""
 
-    def __init__(self, path: str):
+    def __init__(self, path: str, is_parent: bool = False):
         self.path = os.path.abspath(path)
+        self.is_parent = is_parent
         self.offset = 0
         self.last_growth_time = time.time()
         self.consecutive_errors = 0
         self.consecutive_reads = 0
         self.is_completed = False
+        self.sent_message_in_turn = False
+        self.silent_finish_time: Optional[float] = None
+        self.pending_tool_since: Optional[float] = None
 
     def update_completion_state(self, entry: Dict[str, Any]) -> None:
         """Track whether the subagent finished its turn cleanly (idle) or resumed."""
         step_type = entry.get("type")
         status = entry.get("status")
-        tool_calls = entry.get("tool_calls", [])
-        if step_type == "PLANNER_RESPONSE" and status == "DONE" and not tool_calls:
-            self.is_completed = True
-        elif tool_calls or step_type in ("SYSTEM_MESSAGE", "USER_INPUT"):
+        tool_calls = entry.get("tool_calls") or []
+
+        if step_type in ("USER_INPUT", "SYSTEM_MESSAGE"):
             self.is_completed = False
+            self.sent_message_in_turn = False
+            self.silent_finish_time = None
+            self.pending_tool_since = None
+        elif tool_calls:
+            for call in tool_calls:
+                if call.get("name") == "send_message":
+                    self.sent_message_in_turn = True
+            self.is_completed = False
+            self.silent_finish_time = None
+            if step_type in ("PLANNER_RESPONSE", None) and status != "ERROR":
+                self.pending_tool_since = time.time()
+        else:
+            if step_type == "PLANNER_RESPONSE" and status == "DONE":
+                self.is_completed = True
+                self.pending_tool_since = None
+                if not self.sent_message_in_turn and self.silent_finish_time is None:
+                    self.silent_finish_time = time.time()
+            elif step_type == "GENERIC":
+                self.pending_tool_since = None
+
+    def extract_child_transcripts(
+        self, entry: Dict[str, Any], min_created_epoch: Optional[float] = None
+    ) -> List[str]:
+        """Extract spawned child transcript paths from entry content."""
+        return extract_child_transcripts(entry, self.path, min_created_epoch=min_created_epoch)
 
     def check_file_growth(self) -> List[Dict[str, Any]]:
         """Read newly appended lines from transcript file."""
@@ -210,7 +282,27 @@ def audit_repository_state(
 
 def run_watch_loop(args: argparse.Namespace) -> None:
     """Continuous polling loop auditing transcripts and git working tree."""
-    watchers = [TranscriptWatcher(p) for p in (args.transcripts or [])]
+    watchers: List[TranscriptWatcher] = []
+    watched_realpaths: Set[str] = set()
+
+    for p in (args.transcripts or []):
+        try:
+            rp = os.path.realpath(p)
+        except Exception:
+            rp = os.path.abspath(p)
+        if rp not in watched_realpaths:
+            watched_realpaths.add(rp)
+            watchers.append(TranscriptWatcher(p, is_parent=False))
+
+    for p in (args.parent_transcripts or []):
+        try:
+            rp = os.path.realpath(p)
+        except Exception:
+            rp = os.path.abspath(p)
+        if rp not in watched_realpaths:
+            watched_realpaths.add(rp)
+            watchers.append(TranscriptWatcher(p, is_parent=True))
+
     baseline_files: List[str] = []
     baseline_modified: Set[str] = set()
     if args.baseline:
@@ -223,25 +315,81 @@ def run_watch_loop(args: argparse.Namespace) -> None:
         allowed_scope = set(args.scope)
 
     start_time = time.time()
+    min_child_created_epoch = start_time - 60.0
 
     while True:
         now = time.time()
         if args.max_runtime > 0 and (now - start_time) >= args.max_runtime:
             sys.exit(0)
 
-        for w in watchers:
+        i = 0
+        while i < len(watchers):
+            w = watchers[i]
+            i += 1
+
             new_steps = w.check_file_growth()
             for step in new_steps:
                 w.update_completion_state(step)
-                w.audit_step_errors(step, args.max_errors)
-                w.audit_step_commands_and_reads(step, args.read_tilt)
 
-            if not w.is_completed and (now - w.last_growth_time) > args.stale_sec:
-                emit_alert(
-                    EXIT_IDLE_COMA,
-                    "IDLE_COMA",
-                    {"path": w.path, "idle_seconds": round(now - w.last_growth_time, 1)},
-                )
+                if not w.is_parent:
+                    w.audit_step_errors(step, args.max_errors)
+                    w.audit_step_commands_and_reads(step, args.read_tilt)
+
+                if args.follow_children:
+                    children = w.extract_child_transcripts(step, min_created_epoch=min_child_created_epoch)
+                    for cand in children:
+                        try:
+                            cand_real = os.path.realpath(cand)
+                            self_real = os.path.realpath(w.path)
+                        except Exception:
+                            cand_real = os.path.abspath(cand)
+                            self_real = os.path.abspath(w.path)
+
+                        if cand_real != self_real and cand_real not in watched_realpaths:
+                            watched_realpaths.add(cand_real)
+                            watchers.append(TranscriptWatcher(cand, is_parent=False))
+
+            if not w.is_parent:
+                if (
+                    not w.is_completed
+                    and args.tool_stall_sec > 0
+                    and w.pending_tool_since is not None
+                    and (now - w.pending_tool_since) > args.tool_stall_sec
+                ):
+                    emit_alert(
+                        EXIT_TOOL_STALL,
+                        "TOOL_WAIT_STALL",
+                        {
+                            "path": w.path,
+                            "stall_seconds": round(now - w.pending_tool_since, 1),
+                        },
+                    )
+
+                if (
+                    w.is_completed
+                    and not w.sent_message_in_turn
+                    and args.silent_grace > 0
+                    and w.silent_finish_time is not None
+                    and (now - w.silent_finish_time) > args.silent_grace
+                ):
+                    emit_alert(
+                        EXIT_SILENT_FINISH,
+                        "CHILD_FINISHED_SILENT",
+                        {
+                            "path": w.path,
+                            "silent_seconds": round(now - w.silent_finish_time, 1),
+                        },
+                    )
+
+                if not w.is_completed and (now - w.last_growth_time) > args.stale_sec:
+                    emit_alert(
+                        EXIT_IDLE_COMA,
+                        "IDLE_COMA",
+                        {
+                            "path": w.path,
+                            "idle_seconds": round(now - w.last_growth_time, 1),
+                        },
+                    )
 
         if args.repo:
             audit_repository_state(
@@ -255,12 +403,43 @@ def build_parser() -> argparse.ArgumentParser:
     """Build CLI parser for mpm-live-watch."""
     parser = argparse.ArgumentParser(description="MPM Live Watch OS Continuous Monitor")
     parser.add_argument("--transcript", dest="transcripts", action="append", help="Path to transcript.jsonl")
+    parser.add_argument(
+        "--parent-transcript",
+        dest="parent_transcripts",
+        action="append",
+        help="Path to parent/orchestrator transcript.jsonl (followed for children only)",
+    )
     parser.add_argument("--repo", help="Target git repository directory")
     parser.add_argument("--baseline", help="Directory containing baseline-untracked.txt")
     parser.add_argument("--interval", type=float, default=1.5, help="Polling interval in seconds")
     parser.add_argument("--stale-sec", type=float, default=180.0, help="Max seconds without growth")
+    parser.add_argument(
+        "--silent-grace",
+        type=float,
+        default=15.0,
+        help="Grace seconds after silent finish before alert 16 (0=disabled)",
+    )
+    parser.add_argument(
+        "--tool-stall-sec",
+        type=float,
+        default=60.0,
+        help="Max seconds tool call remains unresolved before alert 17 (0=disabled)",
+    )
     parser.add_argument("--read-tilt", type=int, default=10, help="Max consecutive read_file turns")
     parser.add_argument("--max-errors", type=int, default=2, help="Max consecutive errors before alert")
+    parser.add_argument(
+        "--follow-children",
+        dest="follow_children",
+        action="store_true",
+        default=True,
+        help="Auto-discover and follow child subagent transcripts",
+    )
+    parser.add_argument(
+        "--no-follow-children",
+        dest="follow_children",
+        action="store_false",
+        help="Disable child subagent autodiscovery",
+    )
     parser.add_argument("--scope", nargs="*", help="Allowed file paths for edits")
     parser.add_argument("--max-runtime", type=float, default=0.0, help="Max runtime in seconds (0=infinite)")
     return parser

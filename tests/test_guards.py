@@ -515,6 +515,182 @@ class TestMpmLiveWatch(unittest.TestCase):
             )
             self.assertEqual(proc.returncode, 0, f"Unexpected alert on completed transcript: {proc.stdout}")
 
+    def test_silent_completion_exit_sixteen(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            transcript = os.path.join(tmp_dir, "transcript.jsonl")
+            with open(transcript, "w") as f:
+                f.write(json.dumps({"type": "PLANNER_RESPONSE", "status": "DONE", "tool_calls": []}) + "\n")
+
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    LIVE_WATCH_SCRIPT,
+                    "--transcript",
+                    transcript,
+                    "--interval",
+                    "0.05",
+                    "--silent-grace",
+                    "0.15",
+                    "--max-runtime",
+                    "1.0",
+                ],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(proc.returncode, 16)
+            data = json.loads(proc.stdout)
+            self.assertEqual(data.get("alert"), "CHILD_FINISHED_SILENT")
+
+    def test_sent_message_completion_no_silent_alert(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            transcript = os.path.join(tmp_dir, "transcript.jsonl")
+            with open(transcript, "w") as f:
+                step1 = {
+                    "type": "PLANNER_RESPONSE",
+                    "tool_calls": [{"name": "send_message", "args": {"Recipient": "parent", "Message": "done"}}],
+                }
+                step2 = {"type": "GENERIC", "content": "Message sent"}
+                step3 = {"type": "PLANNER_RESPONSE", "status": "DONE", "tool_calls": []}
+                f.write(json.dumps(step1) + "\n")
+                f.write(json.dumps(step2) + "\n")
+                f.write(json.dumps(step3) + "\n")
+
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    LIVE_WATCH_SCRIPT,
+                    "--transcript",
+                    transcript,
+                    "--interval",
+                    "0.05",
+                    "--silent-grace",
+                    "0.15",
+                    "--max-runtime",
+                    "0.4",
+                ],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(proc.returncode, 0, f"Unexpected alert: {proc.stdout}")
+
+    def test_tool_wait_stall_exit_seventeen(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            transcript = os.path.join(tmp_dir, "transcript.jsonl")
+            step = {
+                "type": "PLANNER_RESPONSE",
+                "tool_calls": [{"name": "run_command", "args": {"CommandLine": "sleep 10"}}],
+            }
+            with open(transcript, "w") as f:
+                f.write(json.dumps(step) + "\n")
+
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    LIVE_WATCH_SCRIPT,
+                    "--transcript",
+                    transcript,
+                    "--interval",
+                    "0.05",
+                    "--tool-stall-sec",
+                    "0.15",
+                    "--stale-sec",
+                    "5.0",
+                    "--max-runtime",
+                    "1.0",
+                ],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(proc.returncode, 17)
+            data = json.loads(proc.stdout)
+            self.assertEqual(data.get("alert"), "TOOL_WAIT_STALL")
+
+    def test_follow_children_autodiscovery(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            child_dir = os.path.join(tmp_dir, "child_art", ".system_generated", "logs")
+            os.makedirs(child_dir, exist_ok=True)
+            child_transcript = os.path.join(child_dir, "transcript.jsonl")
+
+            child_step = {
+                "tool_calls": [
+                    {
+                        "name": "run_command",
+                        "args": {"CommandLine": "git clean -fd"},
+                    }
+                ]
+            }
+            with open(child_transcript, "w") as f:
+                f.write(json.dumps(child_step) + "\n")
+
+            parent_transcript = os.path.join(tmp_dir, "parent_transcript.jsonl")
+            parent_step = {
+                "type": "GENERIC",
+                "content": f"invoke_subagent logAbsoluteUri: file://{child_transcript}",
+            }
+            with open(parent_transcript, "w") as f:
+                f.write(json.dumps(parent_step) + "\n")
+
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    LIVE_WATCH_SCRIPT,
+                    "--parent-transcript",
+                    parent_transcript,
+                    "--interval",
+                    "0.05",
+                    "--max-runtime",
+                    "1.0",
+                ],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(proc.returncode, 11)
+            data = json.loads(proc.stdout)
+            self.assertEqual(data.get("alert"), "DANGEROUS_COMMAND")
+
+    def test_follow_children_ignores_read_file_and_old_history(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            old_dir = os.path.join(tmp_dir, "old_child", ".system_generated", "logs")
+            os.makedirs(old_dir, exist_ok=True)
+            old_transcript = os.path.join(old_dir, "transcript.jsonl")
+            with open(old_transcript, "w") as f:
+                f.write(json.dumps({"tool_calls": [{"name": "run_command", "args": {"CommandLine": "git clean -fd"}}]}) + "\n")
+
+            parent_transcript = os.path.join(tmp_dir, "parent_transcript.jsonl")
+            with open(parent_transcript, "w") as f:
+                # Stale invoke_subagent from days ago
+                f.write(json.dumps({
+                    "type": "GENERIC",
+                    "created_at": "2025-01-01T00:00:00Z",
+                    "content": f"Created the following subagent:\n\"logAbsoluteUri\": \"file://{old_transcript}\"",
+                }) + "\n")
+                # read_file output containing logAbsoluteUri docs/strings
+                f.write(json.dumps({
+                    "type": "GENERIC",
+                    "content": f"Showing lines 1-10 of 20\nlogAbsoluteUri: file://{old_transcript}",
+                }) + "\n")
+                # USER_INPUT quoting old transcript path
+                f.write(json.dumps({
+                    "type": "USER_INPUT",
+                    "content": f"logAbsoluteUri file://{old_transcript}",
+                }) + "\n")
+
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    LIVE_WATCH_SCRIPT,
+                    "--parent-transcript",
+                    parent_transcript,
+                    "--interval",
+                    "0.05",
+                    "--max-runtime",
+                    "0.3",
+                ],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(proc.returncode, 0, f"Unexpectedly followed stale/read_file transcript: {proc.stdout}")
+
 
 
 class TestMpmPyWrapper(unittest.TestCase):

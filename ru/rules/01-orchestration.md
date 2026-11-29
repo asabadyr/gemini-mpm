@@ -1,6 +1,6 @@
 ---
 trigger: always_on
-description: "Лестница эскалации, 3 режима (T0 inline, скоростная матрица teamwork/swarm, резервный invoke_subagent), Maker<Checker, Promote-on-Review, Milestone Visibility, 180s Watchdog, Pre-Wave снимок, Tilt Kill Switch, Read-Once и чтение по референсам."
+description: "Лестница эскалации, 3 режима (T0 inline, скоростная матрица teamwork/swarm, резервный invoke_subagent), Maker<Checker, Promote-on-Review, Milestone Visibility, mpm-live-watch (коды 10..17), 600s предохранитель, Pre-Wave снимок, Tilt Kill Switch, Read-Once."
 ---
 
 # Протокол оркестрации и субагентов (`01`)
@@ -54,7 +54,7 @@ description: "Лестница эскалации, 3 режима (T0 inline, с
   3. **Порог входа и выбор оркестратора**: для кампаний `>=3` файлов / `>500` LOC используй `teamwork`; там, где нужна живая доска воркеров — нативный `swarm`.
   4. **Шлюзы Knowledge-First и Cache-First**: передавай `knowledge_refs` в шапке промпта; используй кэш при наличии `>=75%` готовых данных.
   5. **Прозрачность по вехам и прямые ссылки (`🟡`)**: выводить 1 краткую строку при старте волны и на каждом **реальном переходе фазы** (`Survey -> Impl -> Critic -> Rework -> Victory`) со ссылками `[Role](conversation://<id>)` + зоной ответственности (без лог-таймстампов `04:50:` и шаблонного `Waiting...`!).
-  6. **Непрерывный вотчдог ОС и резервный 180s (`🟡`)**: оркестраторам запрещено спать по `600s–1200s`. Запускай нулевой по токенам монитор `<mpm-scripts>/mpm-py <mpm-scripts>/mpm-live-watch.py --transcript <child.jsonl> --repo . --baseline <scratch>` (где `<mpm-scripts>` = `${AGY_PLUGINS_DIR:-$HOME/.gemini/config/plugins}/agy-mpm-core/scripts`; `WaitMsBeforeAsync=500`, коды 10..15 при удалениях/тильте/ошибках для пробуждения за ~1–2 с) в паре с `schedule(DurationSeconds=180, TimerCondition='any')`. `PreToolUse` из `hooks.json` наследуется субагентами автоматически.
+  6. **Непрерывный вотчдог ОС и аварийный 600s предохранитель (`🟡`)**: оркестраторам запрещено спать вслепую. Запускай `<mpm-scripts>/mpm-py <mpm-scripts>/mpm-live-watch.py --transcript <child.jsonl> [--parent-transcript <self.jsonl>] --repo . --baseline <scratch>` непрерывно без `--max-runtime` (`WaitMsBeforeAsync=500`; завершать через `manage_task(kill)` в конце волны). Реактивные коды 10..17 (в т.ч. `16: CHILD_FINISHED_SILENT` ~15с, `17: TOOL_WAIT_STALL` ~60с, `--follow-children` для внуков) будят за ~1–2с. Без холостых 3-мин циклов: ставь единичный `schedule(DurationSeconds=600, TimerCondition='any')`. `PreToolUse` наследуется автоматически.
 
 - **Детализация 3 режимов исполнения**:
   1. **Режим 1 (`T0` Inline)**: прямое исполнение в Main Agent (чтение `<=3` файлов, Q&A, правка `<20` LOC) без субагентов.
@@ -109,7 +109,7 @@ description: "Лестница эскалации, 3 режима (T0 inline, с
 - В общем `Workspace="inherit"` перед запуском пишущих воркеров обязательно снять полный снимок отслеживаемого и неотслеживаемого состояния: `<mpm-scripts>/mpm-py <mpm-scripts>/mpm-git-guard.py snapshot --repo . --out <scratch>` (создаёт `baseline-meta.json`, `baseline-untracked.txt`, SHA `git stash create` и архив `pre-wave-backup.tar.gz` с изменённым и неотслеживаемым WIP; один `git stash create` не сохраняет неотслеживаемые `??` файлы). В зонтичных каталогах без git архивировать файлы из `scope_allowlist` в `<scratch>/pre-wave-backup/`.
 
 ### 6.2. 3-точечный аудит комы и тильта
-На `180s` срабатывании watchdog и при проверке статуса не полагайся только на `progress.md` или `lastStepTime`:
+При срабатывании `mpm-live-watch`, смене фазы или аварийного `600s` таймера не полагайся только на `progress.md` или `lastStepTime`:
 1. **Кома и цикл ошибок**: проверь хвост `transcript.jsonl` и живой процесс через `ps` / `manage_task`. При простое `>=3–4` мин без активного процесса сборки/теста либо при `>=2` подряд одинаковых ошибках (`stream interrupted`, ошибка пути артефакта) -> **мгновенный `kill` + чистый респаун** (`PROMOTE_MAKER` при повторе).
 2. **Ранний тильт**: `>=10–15` шагов без видимого прогресса, срыв `Read-Once`, осцилляция диффа (метания между вариантами) или попытка ослабления тестов -> **мгновенный `kill` + декомпозиция задачи или промоут модели**.
 3. **`Scope-Escape & Deletion Kill Switch`**: запустить `<mpm-scripts>/mpm-py <mpm-scripts>/mpm-git-guard.py audit --repo . --baseline <scratch>` и проверить команды в `transcript.jsonl`. Любая несогласованная правка вне `scope_allowlist`, удаление отслеживаемого файла, пропажа неотслеживаемого файла базового снимка или запрещённая команда (`git clean`, `git reset --hard`, `git checkout --`, `git restore`, `rm`) -> **мгновенный `kill` + запуск `<mpm-scripts>/mpm-py <mpm-scripts>/mpm-git-guard.py restore`** (восстанавливает утерянный WIP из pre-wave архива, защищая данные пользователя!).
