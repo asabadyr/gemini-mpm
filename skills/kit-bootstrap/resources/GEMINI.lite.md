@@ -2,12 +2,12 @@
 
 {{ONE_SENTENCE_PROJECT_PURPOSE}}
 
-> **Rule Profile (`Lite` Adapter + `agy-mpm-core v2.5.1`)**: Universal MPM guardrails (`00..04`, `20..28`), `/kit-bootstrap`, `/kit-architecture`, `/kit-handoff`, `/kit-wiki-sync`, and `code-critic` load automatically from global plugin `agy-mpm-core`. Persistent project facts live in [`.agents/knowledge/memories.md`](file://{{WORKSPACE_PATH}}/.agents/knowledge/memories.md).
+> **Rule Profile (`Lite` Adapter + `agy-mpm-core v2.6.0`)**: Universal MPM guardrails (`00..04`, `20..28`), `/kit-bootstrap`, `/kit-architecture`, `/kit-handoff`, `/kit-wiki-sync`, and `code-critic` load automatically from global plugin `agy-mpm-core`. Persistent project facts live in [`.agents/knowledge/memories.md`](file://{{WORKSPACE_PATH}}/.agents/knowledge/memories.md).
 
 ---
 
 ## 1. Project-Critical Red Lines (`🔴`)
-- **Git & Subagent Topology**: {{GIT_AND_ORCHESTRATION_NOTE}} — stage explicit task paths only (`git status -s` before/after commits), ignore `.agents/handoffs/` and `.agents/teamwork/`, and follow Velocity-Optimized 5-Role Matrix (`Orchestrator`, `Researcher/Analyst`, `Developer/Tester`, `Reviewers of all kinds`, `Task Setter/Interviewer`) with Zero-Fix-On-Audit (never self-edit after Checker BLOCK/WARN; obey Rework Routing), Milestone Child Visibility (`conversation://<id>`), continuous mpm-live-watch (codes 10..17) + 600s emergency fallback strictly in background orchestrators (0 timers on root Main Agent; note Antigravity default Queue Mode queues follow-ups while child runs—use Send Now Alt+M, Send Immediately in Settings, /btw, or Split View Cmd+D), and pre-wave safety snapshot.
+- **Git & Subagent Topology**: {{GIT_AND_ORCHESTRATION_NOTE}} — stage explicit task paths only (`git status -s` before/after commits), ignore `.agents/handoffs/` and `.agents/teamwork/`, and follow Velocity-Optimized 5-Role Matrix (`Orchestrator`, `Researcher/Analyst`, `Developer/Tester`, `Reviewers of all kinds`, `Task Setter/Interviewer`) with Zero-Fix-On-Audit (never self-edit after Checker BLOCK/WARN; obey Rework Routing), Milestone Child Visibility (`conversation://<id>`), continuous mpm-live-watch (codes 10..18) + 600s emergency fallback strictly in background orchestrators (0 timers on root Main Agent; note Antigravity default Queue Mode queues follow-ups while child runs—use Send Now Alt+M, Send Immediately in Settings, /btw, or Split View Cmd+D), subagent background task drain & post-acceptance reap, and pre-wave safety snapshot.
 - **Target Test Environment**: Always execute tests via `{{CANONICAL_TEST_CMD}}` (never treat `0 collected` or skipped target suites as green).
 - **{{PROJECT_RED_LINE_3_TITLE}}**: {{PROJECT_RED_LINE_3_BODY}}
 

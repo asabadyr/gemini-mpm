@@ -6,11 +6,11 @@
 
 **[🇬🇧 English](README.md) | [🇷🇺 Русский](README.ru.md)**
 
-`v2.5.1` · **MIT License** · **Native PreToolUse Deletion Shield & 0 Daemon Overhead** · **`~4.8K` Startup Tokens (`<26%` Budget)** · **EN + RU Editions**
+`v2.6.0` · **MIT License** · **Native PreToolUse Deletion Shield & 0 Daemon Overhead** · **`~4.8K` Startup Tokens (`<26%` Budget)** · **EN + RU Editions**
 
 ---
 
-`gemini-mpm` (`agy-mpm-kit`) packages battle-tested multi-agent engineering discipline into **100% native Google Antigravity primitives**: a native `PreToolUse` Deletion Shield hook (`hooks.json` -> `scripts/mpm-py` -> `scripts/destructive-cmd-guard.py`) with environment-resilient Python auto-pinning, zero-dependency git snapshot, audit, and restore tooling (`scripts/mpm-git-guard.py`), Caveman-compressed `rules/` (with 3-mode orchestration across `T0` inline, `teamwork`/`swarm` exact model+effort pinning, and coarse `invoke_subagent` fallback, live `Promote-on-Review` dynamic escalation, Zero-Fix-On-Audit rule, continuous mpm-live-watch (codes 10..17) & 600s emergency fallback, milestone child visibility, pre-wave safety snapshot & scope-escape tilt kill switch, Reference-Aware `Read-Once` & `Symbol-First` reading protocol, knowledge-first subagent boot, safe multi-core batch & test parallelism, and zero-idle-cost polyglot `glob` packs `20..28`), cross-surface `/kit-bootstrap`, `/kit-architecture`, `/kit-handoff` & `/kit-wiki-sync` `skills/`, and a context-isolated adversarial `code-critic` subagent (`agents/code-critic.md`). Install it once globally as a local plugin, scaffold thin per-repository adapters in ~90 seconds, and keep full architectural cleanliness, cost efficiency, and verification rigor across every repository on your machine without bloating your context window.
+`gemini-mpm` (`agy-mpm-kit`) packages battle-tested multi-agent engineering discipline into **100% native Google Antigravity primitives**: a native `PreToolUse` Deletion Shield hook (`hooks.json` -> `scripts/mpm-py` -> `scripts/destructive-cmd-guard.py`) with shell-heredoc write shield and environment-resilient Python auto-pinning, zero-dependency git snapshot, audit, and restore tooling (`scripts/mpm-git-guard.py`), Caveman-compressed `rules/` (with 3-mode orchestration across `T0` inline, `teamwork`/`swarm` exact model+effort pinning, and coarse `invoke_subagent` fallback, live `Promote-on-Review` dynamic escalation, Zero-Fix-On-Audit rule, subagent background task drain & post-acceptance reap, continuous mpm-live-watch (codes 10..18) & 600s emergency fallback, milestone child visibility, pre-wave safety snapshot & scope-escape tilt kill switch, Reference-Aware `Read-Once` & `Symbol-First` reading protocol, knowledge-first subagent boot, safe multi-core batch & test parallelism, and zero-idle-cost polyglot `glob` packs `20..28`), cross-surface `/kit-bootstrap`, `/kit-architecture`, `/kit-handoff` & `/kit-wiki-sync` `skills/`, and a context-isolated adversarial `code-critic` subagent (`agents/code-critic.md`). Install it once globally as a local plugin, scaffold thin per-repository adapters in ~90 seconds, and keep full architectural cleanliness, cost efficiency, and verification rigor across every repository on your machine without bloating your context window.
 
 ### 30-Second Quickstart
 
@@ -77,9 +77,9 @@ In Claude Code, `claude-mpm` had to grow into a ~250-file Click/FastAPI/Socket.I
 2. An upstream model-routing bug ignored subagent frontmatter `model:` fields, requiring Python `PreToolUse` hooks to route model tiers.
 3. Subagents were stateless one-shot calls (`~95K`-token cold reload on every lint/test rework), and monitoring required an external Socket.IO + Svelte web server.
 
-**Google Antigravity solves orchestration, stateful reactive subagents, and slash UI natively.** Rather than running a monolithic external Python CLI or socket server, `agy-mpm-kit v2.5.1` leverages native plugin primitives plus a lightweight, pure Python standard library **`PreToolUse` Deletion Shield hook (`hooks.json` -> `scripts/mpm-py` -> `scripts/destructive-cmd-guard.py`)** and git safety helper (`scripts/mpm-git-guard.py`):
+**Google Antigravity solves orchestration, stateful reactive subagents, and slash UI natively.** Rather than running a monolithic external Python CLI or socket server, `agy-mpm-kit v2.6.0` leverages native plugin primitives plus a lightweight, pure Python standard library **`PreToolUse` Deletion Shield hook (`hooks.json` -> `scripts/mpm-py` -> `scripts/destructive-cmd-guard.py`)** and git safety helper (`scripts/mpm-git-guard.py`):
 
-| Capability | `claude-mpm` (`v6.5+`) | `agy-mpm-kit` on Google Antigravity (`v2.5.1`) |
+| Capability | `claude-mpm` (`v6.5+`) | `agy-mpm-kit` on Google Antigravity (`v2.6.0`) |
 |---|---|---|
 | **Pre-Turn Rule Loading & Progressive Disclosure** | Python CLI wrapper assembling system prompts + `build-agent.py` | Native pre-turn `GEMINI.md` / `.agents/rules/*.md` / Plugin `rules/` with `always_on`, `model_decision`, `glob`, and `manual` triggers + `@[label](path)` includes |
 | **Dynamic Subagent Model & Sandbox Routing** | Python `PreToolUse` hook (`model_tier_hook.py`) | Native `invoke_subagent(Model="flash_lite"\|"flash"\|"pro"\|"inherit", Workspace="inherit"\|"branch"\|"share")` |
@@ -142,7 +142,7 @@ Solves the fundamental limitation of standard `invoke_subagent` (which is restri
   * **4. Reviewers of All Kinds (`code-critic`, `teamwork_reviewer`, `teamwork_challenger`, `teamwork_victory_auditor`)**: `<frontier-model> (High)` — maximum frontier rigor unconditionally for every verification gate.
   * **5. Task Setter / Spec Author (`teamwork_interviewer`)**: `<frontier-model> (Medium)` — structured problem framing without `High` overhead (bypassed via `[skip-interview]` when requirements are concrete).
   * **Built-in `teamwork` Flow (`/teamwork`)**: Enforces the **Prompt-Top Matrix Rule (`🔴`)** by prepending the workspace's Role -> Model + Effort Matrix verbatim at the prompt top (`teamwork` subagents cannot see parent conversation history). Supports **`[skip-interview]`** for rapid execution when specs are concrete (`>=90%`), single-iteration workers with unanchored promotion (`iterN+1` at `+1/+2` tiers on Stage 3.5 stall or reviewer `BLOCK`), and strict `.gitignore` tracking for `.agents/teamwork/`.
-  * **`teamwork` Anti-Latency & Visibility Guardrails (`🟡`)**: Reserves full multi-stage `teamwork` pipelines for multi-step campaigns (`>=3` files or cross-module workflows), defaults to `[skip-interview]` when clear, enforces **Milestone Visibility & Child Links** (emitting 1 natural-prose update on wave launch and phase transitions with clickable `[Role](conversation://<id>)` links + assigned scope instead of going mute), uses **continuous `mpm-live-watch` OS monitor (exit codes `10..17`)** with a **600s Emergency Dead-Man Switch** strictly inside background orchestrators (with `0` `schedule` timers on the root Main Agent chat to eliminate artificial timer wakeups; note: Antigravity's default Queue Mode queues follow-up messages while child subagents/`teamwork` run—users can click **`Send Now`** (`Alt+M`), set **`Send Immediately`** under `Settings > Conversations > Queued Messages`, ask side questions via **`/btw`**, or open a Split View chat `Cmd+D`), replacing blind sleeps or redundant 3-minute polling with immediate 1–2s reactive triage on stalls/exits, and pairs Knowledge-First Boot with Cache-First gates to eliminate redundant discovery loops.
+  * **`teamwork` Anti-Latency & Visibility Guardrails (`🟡`)**: Reserves full multi-stage `teamwork` pipelines for multi-step campaigns (`>=3` files or cross-module workflows), defaults to `[skip-interview]` when clear, enforces **Milestone Visibility & Child Links** (emitting 1 natural-prose update on wave launch and phase transitions with clickable `[Role](conversation://<id>)` links + assigned scope instead of going mute), uses **continuous `mpm-live-watch` OS monitor (exit codes `10..18`)** with a **600s Emergency Dead-Man Switch** strictly inside background orchestrators (with `0` `schedule` timers on the root Main Agent chat to eliminate artificial timer wakeups; note: Antigravity's default Queue Mode queues follow-up messages while child subagents/`teamwork` run—users can click **`Send Now`** (`Alt+M`), set **`Send Immediately`** under `Settings > Conversations > Queued Messages`, ask side questions via **`/btw`**, or open a Split View chat `Cmd+D`), replacing blind sleeps or redundant 3-minute polling with immediate 1–2s reactive triage on stalls/exits, and pairs Knowledge-First Boot with Cache-First gates to eliminate redundant discovery loops.
   * **Native `swarm` Flow**: Leverages native swarm catalog discovery (`swarm{action:"models"}`), pins exact model+effort per worker (`swarm{action:"add"}`), and performs **live in-place promotion** (`swarm{action:"model"}`) on waiting workers without losing conversation context.
 - **Mode 3 — Coarse `invoke_subagent` Fallback (`flash_lite | flash | pro | inherit`)**: Follows the `T1..T3` pre-dispatch rubric with Maker `1–2` tiers below max and Checker at top tier (`pro` + `High`). Spawns a fresh higher-tier subagent on `Promote-on-Review`.
 - **Knowledge-First Subagent Boot (`🔴`)**: Eliminates wasteful cold surveys by requiring parent orchestrators to pass `knowledge_refs:` (`GEMINI.md`, `00-INDEX.md`, `memories.md`, and topic guides) in every prompt/dispatch/brief. Subagents read these in Step 0 before scanning files, skipping blind discovery waves when architectural context already exists.
@@ -162,7 +162,7 @@ Stops context-window pollution, token waste, and turn latency caused by redundan
 ### 13. Active Watchdog, Pre-Wave Snapshot & Scope-Escape Kill Switch (v1.8.0)
 Protects developer workspaces from rogue subagents, infinite loops, and silent drift across multi-step turns:
 - **Pre-Wave Safety Snapshot (`Pre-Mutation Guard`)**: Prefers isolated `Workspace="share"` where `kill` automatically discards worktree copies. In shared `Workspace="inherit"`, captures a pre-wave baseline (`git status -s` + non-destructive `git stash create` commit SHA, or `<scratch>/pre-wave-backup/` copies in non-git umbrellas) *before* spawning modifying subagents.
-- **Continuous `mpm-live-watch` & 600s Emergency Fallback**: Eliminates blind 10–20 minute sleeps and redundant 3-minute polling wakeups by pairing the continuous background OS monitor `mpm-live-watch.py` (which watches transcripts and working trees with 0 LLM tokens, discovers grandchildren via `--follow-children`, and triggers `~1–2s` `Reactive Wakeup` on exit codes `10..17`) with a single `schedule(DurationSeconds=600, TimerCondition='any')` emergency dead-man switch in case the monitor misses—running strictly inside background orchestrators with `0` `schedule` timers on the root Main Agent chat to eliminate artificial timer wakeups (see §20 for Antigravity queue behavior and `Send Now` shortcuts).
+- **Continuous `mpm-live-watch` & 600s Emergency Fallback**: Eliminates blind 10–20 minute sleeps and redundant 3-minute polling wakeups by pairing the continuous background OS monitor `mpm-live-watch.py` (which watches transcripts and working trees with 0 LLM tokens, discovers grandchildren via `--follow-children`, and triggers `~1–2s` `Reactive Wakeup` on exit codes `10..18`) with a single `schedule(DurationSeconds=600, TimerCondition='any')` emergency dead-man switch in case the monitor misses—running strictly inside background orchestrators with `0` `schedule` timers on the root Main Agent chat to eliminate artificial timer wakeups (see §20 for Antigravity queue behavior and `Send Now` shortcuts).
 - **3-Point Liveness & Tilt Audit**: Audited on any `mpm-live-watch` alert, phase change, or 600s emergency watchdog wakeup (never trusting `progress.md` or `lastStepTime` alone): (1) Coma / Error-Loop (inspecting child `transcript.jsonl` tail and process table; `>=3–4m` idle without CPU, repeated identical errors, silent finish code 16, or unresolved tool wait stall code 17 -> instant `kill` + respawn), (2) Early Tilt (`>=10–15` steps without progress, `Read-Once` thrashing, oscillating edits, or test-weakening attempts -> instant `kill` + reslice/promote), and (3) Scope-Escape Kill Switch (any unapproved edit outside `scope_allowlist` or unmandated destructive command triggers instant `kill` and rolls back *only* rogue worker paths from the pre-wave snapshot, keeping user WIP safe).
 
 ### 14. Safe Multi-Core Batch & Test Parallelism (v1.9.0)
@@ -189,10 +189,11 @@ Multi-layered hardware defense against destructive commands, rogue subagent loop
 - **Zero-Token `mpm-live-watch.py` OS Continuous Monitor (`v2.4.1`)**:
   * Runs as a background watcher (`WaitMsBeforeAsync=500`, 0 LLM tokens while clean) continuously across the entire wave (`--max-runtime 0` or uncapped, explicitly killed via `manage_task` once the wave finishes) polling transcript growth and git working tree every `1.5s`.
   * Automatically discovers grandchild subagents dynamically via `--follow-children` from child transcripts.
-  * Exits immediately with structured JSON alert across the complete exit code suite `10..17`:
+  * Exits immediately with structured JSON alert across the complete exit code suite `10..18`:
     - `10..15`: deletions detected (`10`), dangerous commands (`11`), error loops (`12`), read-only tilt thrashing (`13`), idle coma (`14`), scope escapes (`15`).
     - `16: CHILD_FINISHED_SILENT`: catches subagents that completed execution without sending a closing `send_message` (~15s after turn completes).
     - `17: TOOL_WAIT_STALL`: catches subagents stuck on unresolved `tool_call`s (~60s on approval prompts, hung processes, or stdin wait).
+    - `18: ORPHANED_CHILD_TASKS`: catches child subagents that reported via `send_message` while non-daemon background tasks remain alive, preventing `waiting_for_dependents` hangs.
   * Triggers **`~1–2s` `Reactive Wakeup`** in orchestrator, completely eliminating redundant 3-minute polling wakeups while backed by a single `600s` emergency `schedule` dead-man switch in case the OS monitor fails or misses. Both `mpm-live-watch` and the `600s` fallback execute strictly inside background subagent orchestrators (`teamwork_orchestrator` / `Sentinel`), leaving 0 timers on the root Main Agent chat to eliminate artificial timer wakeups (note: while child tasks execute, Antigravity's default Queue Mode queues incoming messages until completion; use **`Send Now`** (`Alt+M`), set **`Send Immediately`** in Settings, ask side questions via **`/btw`**, or open a Split View chat `Cmd+D`).
 - **Mandatory `teamwork` Local-Branch Commit Lifecycle (Zero Push)**: Isolate tasks in `teamwork/<slug>` branch or dedicated worktree, enforce audit + secret scan, and commit strictly to local branch without unexpected push.
 
@@ -244,6 +245,15 @@ Eliminates confusion around conversation concurrency and subagent turn lifecycle
   * **Split View (`Cmd+D` / `Cmd+Shift+D`)**: Open an independent parallel chat session in a side panel to continue interactive work while long-running background tasks or `teamwork` campaigns run to completion.
   * **Antigravity App Version Requirement**: Upgrading the Antigravity Desktop App to **`>= v2.36.0`** (from `v2.34.0`) fixes known `Send Now` draft/focus bugs and improves queued message responsiveness.
 
+### 21. Subagent Background Task Drain, Post-Acceptance Reap & Exit Code 18 (`ORPHANED_CHILD_TASKS`) + Shell-Heredoc Write Shield (v2.6.0)
+Eliminates orphaned subagent processes, parent queue locks, and unauthorized heredoc file mutations:
+- **Background Task Drain (`🔴`)**: Before sending the final `send_message` report or handing off to Checker, Maker subagents **MUST** call `manage_task(Action="list")` and `kill` every leftover non-daemon background task (timed-out test runners, dev servers, hung commands). This guarantees the subagent transitions cleanly to completed status instead of remaining stuck in `state: "waiting_for_dependents"` blocking the parent agent.
+- **Post-Acceptance Subagent Reap (`🔴`)**:
+  * On child `send_message` / `manage_subagents(Action="list")`: if any reported child subagent remains in `waiting_for_dependents`, the parent agent or orchestrator immediately warns and invokes `manage_subagents(Action="kill")` to terminate it and reap hung OS processes.
+  * After final `APPROVE` (once `WARM_FIX` is no longer needed), parent agents call `manage_subagents(Action="list")` and `kill`/`kill_all` finished workers so idle or stalled subagents do not hold parent conversation turn or queue locks.
+- **Continuous OS Monitor Exit Code `18` (`ORPHANED_CHILD_TASKS`)**: `mpm-live-watch.py` monitors child tasks and emits exit code `18` if a child subagent sends its closing report while non-daemon background tasks remain alive, prompting immediate reactive cleanup.
+- **Shell-Heredoc Write Shield (`shell_heredoc_write`)**: The `PreToolUse` hook intercepts bash commands attempting to write or overwrite repository files via shell heredocs (`cat << 'EOF' > ...`) outside `/tmp/` and scratch directories, returning a `force_ask` decision so files are written cleanly and safely via Antigravity's native `write_file` and `edit_file` tools.
+
 ---
 
 ## 4. Architecture Diagram & Token Budget
@@ -291,11 +301,11 @@ Every rule file sits well under `<35%` of Antigravity's `24,000`-byte per-file h
 
 | Layer | File | Trigger | Disk Size (EN) | Startup Tokens | On-Demand Tokens |
 |---|---|---|---|---|---|
-| **Tier 1 Core** | `rules/00-core-guardrails.md` | `always_on` | `4,402 B` (`4.4 KB`) | `~1,100` | *(Already loaded)* |
-| **Tier 1 Core** | `rules/01-orchestration.md` | `always_on` | `20,728 B` (`20.7 KB`) | `~5,180` | *(Already loaded)* |
-| **Tier 1 Core** | `rules/02-code-debug-and-critic.md` | `model_decision` | `8,932 B` (`8.9 KB`) | `~45` *(desc)* | `~2,235` |
+| **Tier 1 Core** | `rules/00-core-guardrails.md` | `always_on` | `6,515 B` (`6.5 KB`) | `~1,628` | *(Already loaded)* |
+| **Tier 1 Core** | `rules/01-orchestration.md` | `always_on` | `23,836 B` (`23.8 KB`) | `~5,959` | *(Already loaded)* |
+| **Tier 1 Core** | `rules/02-code-debug-and-critic.md` | `model_decision` | `15,494 B` (`15.5 KB`) | `~45` *(desc)* | `~3,873` |
 | **Tier 1 Core** | `rules/03-analytical-forensics.md` | `model_decision` | `2,542 B` (`2.5 KB`) | `~35` *(desc)* | `~635` |
-| **Tier 1 Core** | `rules/04-memory-knowledge-adr.md` | `model_decision` | `3,344 B` (`3.3 KB`) | `~35` *(desc)* | `~835` |
+| **Tier 1 Core** | `rules/04-memory-knowledge-adr.md` | `model_decision` | `5,090 B` (`5.1 KB`) | `~35` *(desc)* | `~1,272` |
 | **Tier 1 Domain** | `rules/20-domain-tests-and-contracts.md` | `glob` *(test files)* | `4,830 B` (`4.8 KB`) | **`0`** | `~1,210` |
 | **Tier 1 Domain** | `rules/21-domain-python.md` | `glob` (`*.py`, `pyproject.toml`) | `3,608 B` (`3.6 KB`) | **`0`** | `~900` |
 | **Tier 1 Domain** | `rules/22-domain-typescript-node.md` | `glob` (`*.ts`, `*.tsx`, `*.js`) | `2,890 B` (`2.9 KB`) | **`0`** | `~725` |
@@ -485,10 +495,10 @@ Consolidates legacy or cross-agent setups into a clean Tier-2 Project Adapter in
 | Free up context window mid-session (pair with `/kit-handoff pause`) | `/compact` |
 | Promote a project discovery into a reusable global skill or rule | `/learn` |
 
-### 7.6 Upgrading & Migrating Existing Installs (Pre-v2.0 v1.x / v2.0–v2.5 -> v2.5.1)
+### 7.6 Upgrading & Migrating Existing Installs (Pre-v2.0 v1.x / v2.0–v2.5 -> v2.6.0)
 
 #### Dedicated Migration Steps for Pre-v2.0 (`v1.x`) Users
-Pre-v2.0 (`v1.x`) installations had zero Python dependencies, may have copied directories physically without symlinks, and lacked `hooks.json` lifecycle hooks. Follow this 4-step migration path to upgrade safely to `v2.5.1`:
+Pre-v2.0 (`v1.x`) installations had zero Python dependencies, may have copied directories physically without symlinks, and lacked `hooks.json` lifecycle hooks. Follow this 4-step migration path to upgrade safely to `v2.6.0`:
 
 1. **Pull Latest Release**:
    ```bash
@@ -523,7 +533,7 @@ Pre-v2.0 (`v1.x`) installations had zero Python dependencies, may have copied di
 |---|---|---|
 | **Global Plugin (`00..04`, `20..28`, `hooks.json`, `scripts/`, `code-critic`, `/kit-*`)** | **Yes** *(if symlinked via `./install.sh`)* | Run `git pull --ff-only` inside your cloned `gemini-mpm` folder (or re-run `./install.sh --force` if copied without a symlink; verify via `./install.sh --status` to confirm `Hook Guard: ACTIVE` and Python runtime pinned). If you used Mode D fallback, refresh copied `90..92` playbooks. |
 | **PreToolUse Deletion Shield Hook (`hooks.json` -> `scripts/mpm-py`)** | **Immediate** | Intercepts `run_command` across all sessions and child subagents automatically via `./scripts/mpm-py` wrapper. Pins `Python >= 3.8` stdlib without modifying tracked repo files or breaking on project virtualenvs. Patch `v2.3.1` eliminates false `parse_failure` prompts on `#` comments, `\` line continuations, heredocs (`<<EOF`), bash arrays, scoped `/tmp/prefix_*` globs, and non-destructive unparseable commands. |
-| **Existing Bootstrapped Repos (`GEMINI.md`, `.gitignore`)** | **No** *(local repo files stay on bootstrap version)* | Open the repo and run **`/kit-bootstrap --migrate`** — backs up current files to `scratch/`, ensures `.agents/teamwork/` is in `.gitignore`, and refreshes `GEMINI.md` with `PreToolUse` Deletion Shield, portable `mpm-py` wrapper, `mpm-git-guard` snapshot/audit/restore, continuous `mpm-live-watch` OS monitor (exit codes 10..17) + 600s emergency fallback strictly in background orchestrators (0 timers on root Main Agent), `Read-Once`, local-branch `teamwork` commit lifecycle, `v2.5.0` Post-Task Hierarchical Wiki Sync (`/kit-wiki-sync`, 3-agent background workflow per `04` §5), `v2.5.1` Honest Queue & Send Now guidance (practical `Send Now` `Alt+M`, `Send Immediately` in Settings, `/btw`, and Split View `Cmd+D` shortcuts), Contract-First DISPATCH, frozen acceptance checks, Pre-Dispatch T1 trivial opt-in & hard veto gate, and Zero-Fix-On-Audit rule without losing repo invariants. |
+| **Existing Bootstrapped Repos (`GEMINI.md`, `.gitignore`)** | **No** *(local repo files stay on bootstrap version)* | Open the repo and run **`/kit-bootstrap --migrate`** — backs up current files to `scratch/`, ensures `.agents/teamwork/` is in `.gitignore`, and refreshes `GEMINI.md` with `PreToolUse` Deletion Shield & shell-heredoc write shield, portable `mpm-py` wrapper, `mpm-git-guard` snapshot/audit/restore, continuous `mpm-live-watch` OS monitor (exit codes 10..18) + 600s emergency fallback strictly in background orchestrators (0 timers on root Main Agent), `Read-Once`, local-branch `teamwork` commit lifecycle, `v2.5.0` Post-Task Hierarchical Wiki Sync (`/kit-wiki-sync`, 3-agent background workflow per `04` §5), `v2.5.1` Honest Queue & Send Now guidance (practical `Send Now` `Alt+M`, `Send Immediately` in Settings, `/btw`, and Split View `Cmd+D` shortcuts), `v2.6.0` Subagent Background Task Drain & Post-Acceptance Reap, Contract-First DISPATCH, frozen acceptance checks, Pre-Dispatch T1 trivial opt-in & hard veto gate, and Zero-Fix-On-Audit rule without losing repo invariants. |
 | **Long Open Chats / Feature Worktrees** | Core rules reload on next turn | Run `/compact` (or open a fresh chat) to clear stale in-context habits; merge/rebase `main` into long-lived research worktrees when ready to sync `GEMINI.md`. |
 
 ---
@@ -533,7 +543,7 @@ Pre-v2.0 (`v1.x`) installations had zero Python dependencies, may have copied di
 ```text
 gemini-mpm/
 ├── pyproject.toml                                  # Python packaging & tool metadata (Python >=3.8, optional dev extras)
-├── plugin.json                                     # EN plugin manifest (agy-mpm-core v2.5.1)
+├── plugin.json                                     # EN plugin manifest (agy-mpm-core v2.6.0)
 ├── hooks.json                                      # PreToolUse Deletion Shield lifecycle hook (invokes ./scripts/mpm-py)
 ├── install.sh                                      # Safe installer & switcher (--lang, --venv, --doctor, --migrate, --check-projects)
 ├── LICENSE                                         # MIT License + claude-mpm conceptual attribution
@@ -546,13 +556,13 @@ gemini-mpm/
 │   ├── guard_common.py                             # Shared regex patterns, git porcelain parsers & baseline checks
 │   ├── destructive-cmd-guard.py                    # PreToolUse hook script (hard-deny destructive git/rm, force-ask)
 │   ├── mpm-git-guard.py                            # CLI helper: snapshot, audit, restore, secret-scan
-│   └── mpm-live-watch.py                           # Zero-token continuous OS monitor (codes 10..17, ~1–2s Reactive Wakeup)
+│   └── mpm-live-watch.py                           # Zero-token continuous OS monitor (codes 10..18, ~1–2s Reactive Wakeup)
 ├── tests/                                          # Comprehensive test suite (unittest)
 │   └── test_guards.py                              # End-to-end unit tests for hooks, git-guard & live-watch
 ├── rules/                                          # FLAT 1-level directory (Antigravity scans 1 level deep!)
 │   ├── 00-core-guardrails.md                       # always_on: severity tiers, item-by-item, verification, Git/WIP, deletion shield, 3-strike
-│   ├── 01-orchestration.md                         # always_on: T0..T3 Maker<Checker, Promote-on-Review, continuous mpm-live-watch (10..17) & 600s fallback, pre-wave snapshot & kill switch
-│   ├── 02-code-debug-and-critic.md                 # model_decision: Clean Arch, LOC/DRY caps, OOP/patterns, HSDF (forbidden_ops), 5-phase debug, Gate 6 deletion audit
+│   ├── 01-orchestration.md                         # always_on: T0..T3 Maker<Checker, Promote-on-Review, continuous mpm-live-watch (10..18) & 600s fallback, pre-wave snapshot & kill switch
+│   ├── 02-code-debug-and-critic.md                 # model_decision: Clean Arch, LOC/DRY caps, OOP/patterns, HSDF (forbidden_ops), 5-phase debug, background task drain, Gate 6 deletion audit
 │   ├── 03-analytical-forensics.md                  # model_decision: mandatory 6-point Visible Self-Check for metrics/logs/DB
 │   ├── 04-memory-knowledge-adr.md                  # model_decision: FIFO memories.md (<=4KB), 00-INDEX matrix, 3-gate ADRs, post-task wiki-sync
 │   ├── 20-domain-tests-and-contracts.md            # glob: anti-tautology, mental mutation, 3-level contracts, safe multi-core runner/batch parallelism

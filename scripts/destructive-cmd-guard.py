@@ -27,6 +27,7 @@ REASONS = {
         "rm_outside_scratch": "Deletion requires confirmation: targets outside scratch or temp directory.",
         "rm_find_delete": "find with -delete requires explicit confirmation.",
         "python_deletion": "Inline Python deletion call requires explicit confirmation.",
+        "shell_heredoc_write": "Shell heredoc file write outside temp/scratch: use native write_file or edit_file instead.",
         "parse_failure": "Command line could not be verified safely; confirmation required.",
     },
     "ru": {
@@ -40,6 +41,7 @@ REASONS = {
         "rm_outside_scratch": "Удаление требует подтверждения: цели вне scratch или temp.",
         "rm_find_delete": "Команда find с -delete требует подтверждения пользователя.",
         "python_deletion": "Вызов удаления через Python требует подтверждения пользователя.",
+        "shell_heredoc_write": "Запись в файл через shell-heredoc вне temp/scratch: используйте нативные write_file или edit_file.",
         "parse_failure": "Команда не может быть проверена безопасно; требуется подтверждение.",
     },
 }
@@ -496,8 +498,84 @@ def check_python_inline(
     return None, None
 
 
+def check_heredoc_file_write(
+    stmt: str,
+    tokens: List[str],
+    base_cmd: str,
+    unwrapped: List[str],
+    cwd: str,
+    allowed_dirs: List[str],
+    brain_root: Optional[str] = None,
+) -> Tuple[Optional[str], Optional[str]]:
+    """Check for shell heredoc file writes targeting files outside temp/scratch."""
+    if not HEREDOC_RE.search(stmt):
+        return None, None
+
+    has_real_heredoc = False
+    for m in HEREDOC_RE.finditer(stmt):
+        start = m.start()
+        if start > 0 and stmt[start - 1] == "<":
+            continue
+        if stmt.startswith("<<<", start):
+            continue
+        has_real_heredoc = True
+        break
+    if not has_real_heredoc:
+        return None, None
+
+    targets: List[str] = []
+    idx = 0
+    while idx < len(tokens):
+        tok = tokens[idx]
+        if tok in (">", ">>") or re.match(r"^(?:[0-9]+)?>>?$", tok):
+            if idx + 1 < len(tokens):
+                tgt = tokens[idx + 1]
+                idx += 1
+                if tgt != "/dev/null" and not tgt.startswith("&") and not tgt.startswith(">&"):
+                    targets.append(tgt)
+        else:
+            m = re.match(r"^(?:[0-9]+)?>>?(.+)$", tok)
+            if m:
+                tgt = m.group(1)
+                if tgt != "/dev/null" and not tgt.startswith("&") and not tgt.startswith(">&"):
+                    targets.append(tgt)
+        idx += 1
+
+    if base_cmd == "tee":
+        t_idx = 1
+        while t_idx < len(unwrapped):
+            tok = unwrapped[t_idx]
+            if tok in ("<<", "<<-", "<", ">", ">>") or re.match(r"^(?:[0-9]+)?>>?$", tok):
+                t_idx += 2
+                continue
+            if tok.startswith(("<", ">")):
+                t_idx += 1
+                continue
+            if tok.startswith("-"):
+                t_idx += 1
+                continue
+            if tok in ("-", "/dev/null"):
+                t_idx += 1
+                continue
+            targets.append(tok)
+            t_idx += 1
+
+    if not targets:
+        return None, None
+
+    for t in targets:
+        if not is_path_inside_allowed(t, cwd, allowed_dirs, brain_root):
+            return "force_ask", "shell_heredoc_write"
+
+    return None, None
+
+
 def evaluate_unparseable_statement(
-    stmt: str, heredoc_body: str = ""
+    stmt: str,
+    heredoc_body: str = "",
+    cwd: str = "",
+    allowed_dirs: Optional[List[str]] = None,
+    brain_root: Optional[str] = None,
 ) -> Tuple[Optional[str], Optional[str]]:
     """Fallback guard for complex bash constructs when shlex.split fails.
 
@@ -514,6 +592,15 @@ def evaluate_unparseable_statement(
         combined = f"{stmt}\n{heredoc_body}" if heredoc_body else stmt
         if any(dang in combined for dang in DANGEROUS_PYTHON):
             return "force_ask", "python_deletion"
+    if HEREDOC_RE.search(stmt):
+        m = re.search(r"(?:^|\s)(?:[0-9]*>>?\s*|\btee\s+)([^\s;&|<>]+)", stmt)
+        if m:
+            tgt = m.group(1).strip("'\"")
+            if tgt != "/dev/null" and not tgt.startswith("&") and not tgt.startswith(">&"):
+                effective_dirs = allowed_dirs if allowed_dirs is not None else ["/tmp"]
+                effective_cwd = cwd or "/tmp"
+                if not is_path_inside_allowed(tgt, effective_cwd, effective_dirs, brain_root):
+                    return "force_ask", "shell_heredoc_write"
     return None, None
 
 
@@ -528,7 +615,9 @@ def evaluate_single_statement(
     try:
         tokens = shlex.split(stmt, posix=True)
     except Exception:
-        return evaluate_unparseable_statement(stmt, heredoc_body)
+        return evaluate_unparseable_statement(
+            stmt, heredoc_body, cwd=cwd, allowed_dirs=allowed_dirs, brain_root=brain_root
+        )
 
     if not tokens:
         return None, None
@@ -541,6 +630,12 @@ def evaluate_single_statement(
         return None, None
 
     base_cmd = os.path.basename(unwrapped[0])
+
+    h_dec, h_reason = check_heredoc_file_write(
+        stmt, tokens, base_cmd, unwrapped, cwd, allowed_dirs, brain_root
+    )
+    if h_dec:
+        return h_dec, h_reason
 
     if base_cmd == "git":
         return check_git_command(unwrapped)

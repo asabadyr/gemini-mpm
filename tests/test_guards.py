@@ -208,6 +208,34 @@ class TestDestructiveCmdGuard(unittest.TestCase):
         self.assertEqual(self.run_guard("rm -rf $TMPDIR/*").get("decision"), "force_ask")
         self.assertEqual(self.run_guard("rm -f src/*.py", cwd="/opt/repo").get("decision"), "force_ask")
 
+    def test_heredoc_write_to_repo_file_force_ask(self):
+        res1 = self.run_guard("cat << 'EOF' > src/foo.ts\nexport const a = 1;\nEOF", cwd="/opt/repo")
+        self.assertEqual(res1.get("decision"), "force_ask")
+        self.assertIn("heredoc", res1.get("reason", "").lower())
+
+        res2 = self.run_guard("cat > docs/a.md << 'EOF'\n# Doc\nEOF", cwd="/opt/repo")
+        self.assertEqual(res2.get("decision"), "force_ask")
+        self.assertIn("heredoc", res2.get("reason", "").lower())
+
+        res3 = self.run_guard("tee src/bar.ts << EOF\nconsole.log(1);\nEOF", cwd="/opt/repo")
+        self.assertEqual(res3.get("decision"), "force_ask")
+        self.assertIn("heredoc", res3.get("reason", "").lower())
+
+    def test_heredoc_write_to_tmp_or_scratch_and_python_heredoc_allow(self):
+        res1 = self.run_guard("cat << 'EOF' > /tmp/ok.txt\nhello\nEOF", cwd="/opt/repo")
+        self.assertEqual(res1.get("decision"), "allow")
+
+        with tempfile.TemporaryDirectory() as tmp_art:
+            scratch_path = os.path.join(tmp_art, "scratch", "ok.md")
+            res2 = self.run_guard(f"cat << 'EOF' > {scratch_path}\nhello\nEOF", artifact_dir=tmp_art, cwd="/opt/repo")
+            self.assertEqual(res2.get("decision"), "allow")
+
+        res3 = self.run_guard("python3 - << 'EOF'\nprint('hello')\nEOF", cwd="/opt/repo")
+        self.assertEqual(res3.get("decision"), "allow")
+
+        res4 = self.run_guard("pytest > out.log", cwd="/opt/repo")
+        self.assertEqual(res4.get("decision"), "allow")
+
 
 class TestMpmGitGuard(unittest.TestCase):
     """Test suite for mpm-git-guard.py CLI subcommands."""
@@ -695,6 +723,124 @@ class TestMpmLiveWatch(unittest.TestCase):
                 text=True,
             )
             self.assertEqual(proc.returncode, 0, f"Unexpectedly followed stale/read_file transcript: {proc.stdout}")
+
+    def test_orphaned_child_tasks_exit_eighteen(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            transcript = os.path.join(tmp_dir, "transcript.jsonl")
+            with open(transcript, "w") as f:
+                f.write(json.dumps({"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "run_command", "args": {"CommandLine": "pytest"}}]}) + "\n")
+                f.write(json.dumps({"type": "GENERIC", "content": "Tool is running as a background task with task id: test-bg-task-42"}) + "\n")
+                f.write(json.dumps({"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "send_message", "args": {"Recipient": "parent", "Message": "Done"}}]}) + "\n")
+                f.write(json.dumps({"type": "GENERIC", "content": "Message sent"}) + "\n")
+                f.write(json.dumps({"type": "PLANNER_RESPONSE", "status": "DONE", "tool_calls": []}) + "\n")
+
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    LIVE_WATCH_SCRIPT,
+                    "--transcript",
+                    transcript,
+                    "--interval",
+                    "0.05",
+                    "--orphan-grace",
+                    "0.05",
+                    "--max-runtime",
+                    "0.5",
+                ],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(proc.returncode, 18, f"Unexpected exit code: {proc.returncode}, out: {proc.stdout}, err: {proc.stderr}")
+            data = json.loads(proc.stdout)
+            self.assertEqual(data.get("alert"), "ORPHANED_CHILD_TASKS")
+            self.assertIn("test-bg-task-42", data.get("details", {}).get("orphaned_tasks", []))
+
+    def test_killed_or_daemon_background_tasks_no_orphan_alert(self):
+        # 1. manage_task kill removes task
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            transcript = os.path.join(tmp_dir, "transcript.jsonl")
+            with open(transcript, "w") as f:
+                f.write(json.dumps({"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "run_command", "args": {"CommandLine": "pytest"}}]}) + "\n")
+                f.write(json.dumps({"type": "GENERIC", "content": "Tool is running as a background task with task id: test-task-kill"}) + "\n")
+                f.write(json.dumps({"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "manage_task", "args": {"Action": "kill", "TaskId": "test-task-kill"}}]}) + "\n")
+                f.write(json.dumps({"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "send_message", "args": {"Recipient": "parent", "Message": "Done"}}]}) + "\n")
+                f.write(json.dumps({"type": "GENERIC", "content": "Message sent"}) + "\n")
+                f.write(json.dumps({"type": "PLANNER_RESPONSE", "status": "DONE", "tool_calls": []}) + "\n")
+
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    LIVE_WATCH_SCRIPT,
+                    "--transcript",
+                    transcript,
+                    "--interval",
+                    "0.05",
+                    "--orphan-grace",
+                    "0.05",
+                    "--max-runtime",
+                    "0.2",
+                ],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(proc.returncode, 0, f"Expected 0 on killed task, got {proc.returncode}: {proc.stdout}")
+
+        # 2. task finished with result
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            transcript = os.path.join(tmp_dir, "transcript.jsonl")
+            with open(transcript, "w") as f:
+                f.write(json.dumps({"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "run_command", "args": {"CommandLine": "pytest"}}]}) + "\n")
+                f.write(json.dumps({"type": "GENERIC", "content": "Tool is running as a background task with task id: test-task-fin"}) + "\n")
+                f.write(json.dumps({"type": "GENERIC", "content": 'Task id "test-task-fin" finished with result:\nRan 10 tests OK'}) + "\n")
+                f.write(json.dumps({"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "send_message", "args": {"Recipient": "parent", "Message": "Done"}}]}) + "\n")
+                f.write(json.dumps({"type": "GENERIC", "content": "Message sent"}) + "\n")
+                f.write(json.dumps({"type": "PLANNER_RESPONSE", "status": "DONE", "tool_calls": []}) + "\n")
+
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    LIVE_WATCH_SCRIPT,
+                    "--transcript",
+                    transcript,
+                    "--interval",
+                    "0.05",
+                    "--orphan-grace",
+                    "0.05",
+                    "--max-runtime",
+                    "0.2",
+                ],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(proc.returncode, 0, f"Expected 0 on finished task, got {proc.returncode}: {proc.stdout}")
+
+        # 3. IsDaemon=True
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            transcript = os.path.join(tmp_dir, "transcript.jsonl")
+            with open(transcript, "w") as f:
+                f.write(json.dumps({"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "run_command", "args": {"CommandLine": "server", "IsDaemon": True}}]}) + "\n")
+                f.write(json.dumps({"type": "GENERIC", "content": "Tool is running as a background task with task id: daemon-server-99"}) + "\n")
+                f.write(json.dumps({"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "send_message", "args": {"Recipient": "parent", "Message": "Done"}}]}) + "\n")
+                f.write(json.dumps({"type": "GENERIC", "content": "Message sent"}) + "\n")
+                f.write(json.dumps({"type": "PLANNER_RESPONSE", "status": "DONE", "tool_calls": []}) + "\n")
+
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    LIVE_WATCH_SCRIPT,
+                    "--transcript",
+                    transcript,
+                    "--interval",
+                    "0.05",
+                    "--orphan-grace",
+                    "0.05",
+                    "--max-runtime",
+                    "0.2",
+                ],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(proc.returncode, 0, f"Expected 0 on daemon task, got {proc.returncode}: {proc.stdout}")
 
 
 

@@ -83,6 +83,7 @@ Before reporting completion or handing off to Checker, Maker **MUST** run:
 1. **Working-Tree Parity**: Run `git status -s` to confirm edits are strictly within `baseline + scope_allowlist` (zero unintended file touches or untracked artifacts outside `<scratch_dir>`).
 2. **Anti-Facade Check**: Check that zero hardcoded verdicts, mock numbers, or placeholder metrics exist in report/summary generators or deliverables.
 3. **Frozen Gate Execution**: Execute all `acceptance_checks` verbatim (confirming test count `> 0`, zero silent skips on target code, and passing lint/typecheck). Maker **MUST NEVER** weaken, rewrite, or bypass frozen `acceptance_checks`!
+4. **Background Task Drain (`🔴`)**: Before sending the final `send_message` report or handing off to Checker, Maker **MUST** call `manage_task(Action="list")` and `kill` every leftover non-daemon background task (timed-out tests, builds, hung commands) so the subagent never gets stuck in `state: "waiting_for_dependents"` blocking the parent agent.
 
 ## 3. 5-Phase Systematic Debugging Gate (`🔴`)
 Never guess-and-patch. Walk all 5 phases sequentially:

@@ -11,6 +11,7 @@ Exits immediately with JSON alert and specific exit code on anomaly:
   15: SCOPE_ESCAPE (unapproved edit outside --scope)
   16: CHILD_FINISHED_SILENT (child completed turn without send_message)
   17: TOOL_WAIT_STALL (unresolved tool call exceeding timeout)
+  18: ORPHANED_CHILD_TASKS (child sent report while background tasks stayed alive)
 
 Pure Python 3 standard library only.
 """
@@ -44,6 +45,7 @@ EXIT_IDLE_COMA = 14
 EXIT_SCOPE_ESCAPE = 15
 EXIT_SILENT_FINISH = 16
 EXIT_TOOL_STALL = 17
+EXIT_ORPHANED_TASKS = 18
 
 ERROR_SUBSTRINGS = (
     "The stream was interrupted",
@@ -117,6 +119,9 @@ class TranscriptWatcher:
         self.sent_message_in_turn = False
         self.silent_finish_time: Optional[float] = None
         self.pending_tool_since: Optional[float] = None
+        self.open_bg_tasks: Set[str] = set()
+        self.pending_daemon_launches: int = 0
+        self.orphan_candidate_since: Optional[float] = None
 
     def update_completion_state(self, entry: Dict[str, Any]) -> None:
         """Track whether the subagent finished its turn cleanly (idle) or resumed."""
@@ -129,12 +134,28 @@ class TranscriptWatcher:
             self.sent_message_in_turn = False
             self.silent_finish_time = None
             self.pending_tool_since = None
+            self.orphan_candidate_since = None
         elif tool_calls:
             for call in tool_calls:
-                if call.get("name") == "send_message":
+                cname = call.get("name")
+                cargs = call.get("args") or {}
+                if cname == "send_message":
                     self.sent_message_in_turn = True
+                elif cname == "run_command" and bool(cargs.get("IsDaemon")):
+                    self.pending_daemon_launches += 1
+                elif cname == "manage_task":
+                    act = cargs.get("Action")
+                    tid = str(cargs.get("TaskId", "") or "")
+                    if act == "kill_all":
+                        self.open_bg_tasks.clear()
+                    elif act == "kill" and tid:
+                        for t in list(self.open_bg_tasks):
+                            if t == tid or t.endswith("/" + tid) or tid.endswith("/" + t):
+                                self.open_bg_tasks.discard(t)
+
             self.is_completed = False
             self.silent_finish_time = None
+            self.orphan_candidate_since = None
             if step_type in ("PLANNER_RESPONSE", None) and status != "ERROR":
                 self.pending_tool_since = time.time()
         else:
@@ -145,6 +166,32 @@ class TranscriptWatcher:
                     self.silent_finish_time = time.time()
             elif step_type == "GENERIC":
                 self.pending_tool_since = None
+
+        content_str = str(entry.get("content", ""))
+        if content_str:
+            for tid in re.findall(
+                r"Tool is running as a background task with task id:\s*([A-Za-z0-9_./-]+)", content_str
+            ):
+                if self.pending_daemon_launches > 0:
+                    self.pending_daemon_launches -= 1
+                else:
+                    self.open_bg_tasks.add(tid)
+
+            for tid in re.findall(r'Task id\s+"([^"]+)"\s+finished with result:', content_str):
+                for t in list(self.open_bg_tasks):
+                    if t == tid or t.endswith("/" + tid) or tid.endswith("/" + t):
+                        self.open_bg_tasks.discard(t)
+
+            for tid in re.findall(r'Task\s+"([^"]+)"\s+(?:was\s+)?cancell?ed', content_str):
+                for t in list(self.open_bg_tasks):
+                    if t == tid or t.endswith("/" + tid) or tid.endswith("/" + t):
+                        self.open_bg_tasks.discard(t)
+
+        if not self.open_bg_tasks:
+            self.orphan_candidate_since = None
+        elif self.is_completed and self.sent_message_in_turn:
+            if self.orphan_candidate_since is None:
+                self.orphan_candidate_since = time.time()
 
     def extract_child_transcripts(
         self, entry: Dict[str, Any], min_created_epoch: Optional[float] = None
@@ -351,6 +398,25 @@ def run_watch_loop(args: argparse.Namespace) -> None:
 
             if not w.is_parent:
                 if (
+                    w.is_completed
+                    and w.sent_message_in_turn
+                    and w.open_bg_tasks
+                    and args.orphan_grace > 0
+                    and w.orphan_candidate_since is not None
+                    and (now - w.orphan_candidate_since) > args.orphan_grace
+                ):
+                    emit_alert(
+                        EXIT_ORPHANED_TASKS,
+                        "ORPHANED_CHILD_TASKS",
+                        {
+                            "path": w.path,
+                            "orphaned_tasks": sorted(w.open_bg_tasks),
+                            "orphan_seconds": round(now - w.orphan_candidate_since, 1),
+                            "hint": "Subagent reported via send_message while background tasks stayed alive (waiting_for_dependents risk). Run manage_subagents kill on it.",
+                        },
+                    )
+
+                if (
                     not w.is_completed
                     and args.tool_stall_sec > 0
                     and w.pending_tool_since is not None
@@ -418,6 +484,12 @@ def build_parser() -> argparse.ArgumentParser:
         type=float,
         default=15.0,
         help="Grace seconds after silent finish before alert 16 (0=disabled)",
+    )
+    parser.add_argument(
+        "--orphan-grace",
+        type=float,
+        default=10.0,
+        help="Grace seconds after send_message+DONE with leftover non-daemon tasks before alert 18 (0=disabled)",
     )
     parser.add_argument(
         "--tool-stall-sec",
