@@ -2,7 +2,7 @@
 
 {{TWO_SENTENCE_WORKSPACE_OVERVIEW}}
 
-> **Rule Profile (`Full` Adapter + `agy-mpm-core v2.5.0`)**: Universal MPM guardrails (`00..04`, `20..28`), `/kit-bootstrap`, `/kit-architecture`, `/kit-handoff`, `/kit-wiki-sync`, and `code-critic` load from global plugin `agy-mpm-core`. Project CI/CD, rollout, and ops runbooks live in [`.agents/rules/10-project-operations.md`](file://{{WORKSPACE_PATH}}/.agents/rules/10-project-operations.md) (and confidentiality boundaries in [`.agents/rules/11-project-confidentiality.md`](file://{{WORKSPACE_PATH}}/.agents/rules/11-project-confidentiality.md) when enabled).
+> **Rule Profile (`Full` Adapter + `agy-mpm-core v2.5.1`)**: Universal MPM guardrails (`00..04`, `20..28`), `/kit-bootstrap`, `/kit-architecture`, `/kit-handoff`, `/kit-wiki-sync`, and `code-critic` load from global plugin `agy-mpm-core`. Project CI/CD, rollout, and ops runbooks live in [`.agents/rules/10-project-operations.md`](file://{{WORKSPACE_PATH}}/.agents/rules/10-project-operations.md) (and confidentiality boundaries in [`.agents/rules/11-project-confidentiality.md`](file://{{WORKSPACE_PATH}}/.agents/rules/11-project-confidentiality.md) when enabled).
 
 ---
 
@@ -10,7 +10,7 @@
 1. **{{RED_LINE_1_TITLE}}**: {{RED_LINE_1_SUMMARY}}
 2. **{{RED_LINE_2_TITLE}}**: {{RED_LINE_2_SUMMARY}}
 3. **{{RED_LINE_3_TITLE}}**: {{RED_LINE_3_SUMMARY}}
-4. **Git & Subagent/Teamwork Topology**: {{GIT_AND_ORCHESTRATION_RED_LINE}} <!-- Workspace git structure, explicit-path staging, plus Velocity-Optimized 5-Role Matrix (Orchestrator, Researcher/Analyst, Developer/Tester, Reviewers of all kinds, Task Setter/Interviewer) & Promote-on-Review ladder, Zero-Fix-On-Audit (never self-edit after Checker BLOCK/WARN; obey Rework Routing), Milestone Child Visibility (conversation:// links), continuous mpm-live-watch (codes 10..17) + 600s emergency fallback strictly in background orchestrators (0 timers on root Main Agent so user chats freely), and Pre-Wave Snapshot + Scope-Escape Kill Switch if configured -->
+4. **Git & Subagent/Teamwork Topology**: {{GIT_AND_ORCHESTRATION_RED_LINE}} <!-- Workspace git structure, explicit-path staging, plus Velocity-Optimized 5-Role Matrix (Orchestrator, Researcher/Analyst, Developer/Tester, Reviewers of all kinds, Task Setter/Interviewer) & Promote-on-Review ladder, Zero-Fix-On-Audit (never self-edit after Checker BLOCK/WARN; obey Rework Routing), Milestone Child Visibility (conversation:// links), continuous mpm-live-watch (codes 10..17) + 600s emergency fallback strictly in background orchestrators (0 timers on root Main Agent; note Antigravity default Queue Mode queues follow-ups while child runs—use Send Now Alt+M, Send Immediately in Settings, /btw, or Split View Cmd+D), and Pre-Wave Snapshot + Scope-Escape Kill Switch if configured -->
 5. **Confidentiality & Secrets**: {{CONFIDENTIALITY_OR_SECRET_RED_LINE}}
 
 ---
