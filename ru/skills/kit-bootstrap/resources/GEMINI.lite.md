@@ -2,12 +2,12 @@
 
 {{ONE_SENTENCE_PROJECT_PURPOSE}}
 
-> **Профиль правил (`Lite`-адаптер + `agy-mpm-core`)**: Универсальные правила MPM (`00..04`, `20..28`), `/kit-bootstrap`, `/kit-architecture`, `/kit-handoff` и ревьюер `code-critic` подгружаются автоматически из глобального плагина `agy-mpm-core` (`agy-mpm-core-ru`). Долгоживущие факты о проекте хранятся в [`.agents/knowledge/memories.md`](file://{{WORKSPACE_PATH}}/.agents/knowledge/memories.md).
+> **Профиль правил (`Lite`-адаптер `v2.5.0` + `agy-mpm-core`)**: Универсальные правила MPM (`00..04`, `20..28`), `/kit-bootstrap`, `/kit-architecture`, `/kit-handoff` и ревьюер `code-critic` подгружаются автоматически из глобального плагина `agy-mpm-core` (`agy-mpm-core-ru`). Долгоживущие факты о проекте хранятся в [`.agents/knowledge/memories.md`](file://{{WORKSPACE_PATH}}/.agents/knowledge/memories.md).
 
 ---
 
 ## 1. Критические красные линии проекта (`🔴`)
-- **Топология Git и субагентов**: {{GIT_TOPOLOGY_NOTE}} — индексируйте только явные пути файлов задачи (`git status -s` до и после коммитов), добавьте `.agents/handoffs/` и `.agents/teamwork/` в `.gitignore`, следуйте скоростной 5-ролевой матрице с Promote-on-Review, запретом самоправки Main Agent/Оркестратора после замечаний ревьюера (`Zero-Fix-On-Audit`, `🔴`, строго по `Rework Routing`), Milestone Child Visibility (`conversation://<id>`), непрерывным mpm-live-watch (коды 10..17) + аварийный 600s предохранитель в оркестраторах субагентов (при 0 schedule на Main Agent для свободного диалога) и pre-wave снимком безопасности.
+- **Топология Git и субагентов**: {{GIT_TOPOLOGY_NOTE}} — индексируйте только явные пути файлов задачи (`git status -s` до и после коммитов), добавьте `.agents/handoffs/` и `.agents/teamwork/` в `.gitignore`, следуйте скоростной 5-ролевой матрице с Promote-on-Review, запретом самоправки Main Agent/Оркестратора после замечаний ревьюера (`Zero-Fix-On-Audit`, `🔴`, строго по `Rework Routing`), запускайте фоновый 3-агентный `kit-wiki-sync` после `APPROVE` (`04` §5), соблюдайте Milestone Child Visibility (`conversation://<id>`), непрерывный mpm-live-watch (коды 10..17) + аварийный 600s предохранитель в оркестраторах субагентов (при 0 schedule на Main Agent для свободного диалога) и pre-wave снимок безопасности.
 - **Целевое окружение тестов**: Запускайте тесты строго через `{{CANONICAL_TEST_CMD}}` (никогда не считайте зелёным результат `0 collected` или пропуск целевых наборов).
 - **{{PROJECT_RED_LINE_3_TITLE}}**: {{PROJECT_RED_LINE_3_BODY}}
 

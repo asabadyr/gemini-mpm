@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Comprehensive test suite for destructive-cmd-guard and mpm-git-guard scripts."""
 
+import ast
+import asyncio
+import contextlib
+import io
 import json
 import os
 import shutil
@@ -16,6 +20,7 @@ LIVE_WATCH_SCRIPT = os.path.join(REPO_DIR, "scripts", "mpm-live-watch.py")
 MPM_PY_SCRIPT = os.path.join(REPO_DIR, "scripts", "mpm-py")
 RU_MPM_PY_SCRIPT = os.path.join(REPO_DIR, "ru", "scripts", "mpm-py")
 INSTALL_SCRIPT = os.path.join(REPO_DIR, "install.sh")
+WIKI_SYNC_SCRIPT = os.path.join(REPO_DIR, "scripts", "wiki_sync_workflow.py")
 
 
 class TestDestructiveCmdGuard(unittest.TestCase):
@@ -917,6 +922,316 @@ class TestInstallerCli(unittest.TestCase):
         self.assertEqual(p.returncode, 1)
         self.assertNotIn("unbound variable", p.stderr)
         self.assertIn("Usage:", p.stderr)
+
+
+class TestWikiSyncWorkflow(unittest.TestCase):
+    """Test suite for scripts/wiki_sync_workflow.py Antigravity background workflow."""
+
+    def setUp(self):
+        self.assertTrue(os.path.isfile(WIKI_SYNC_SCRIPT), f"Missing script: {WIKI_SYNC_SCRIPT}")
+        with open(WIKI_SYNC_SCRIPT, "r", encoding="utf-8") as f:
+            self.src = f.read()
+
+    def run_workflow_sync(self, args_dict, workspaces, agent_fn):
+        co = compile(self.src, WIKI_SYNC_SCRIPT, "exec", flags=ast.PyCF_ALLOW_TOP_LEVEL_AWAIT)
+        ns = {
+            "args": args_dict,
+            "WORKSPACES": workspaces,
+            "agent": agent_fn,
+            "phase": lambda name: None,
+            "log": lambda *msg: None,
+        }
+        coro = eval(co, ns)
+        stdout_buf = io.StringIO()
+        with contextlib.redirect_stdout(stdout_buf):
+            asyncio.run(coro)
+        return ns.get("_workflow_result")
+
+    def test_wiki_sync_top_level_await_syntax_compiles(self):
+        """(1) Test that wiki_sync_workflow compiles with PyCF_ALLOW_TOP_LEVEL_AWAIT."""
+        co = compile(self.src, WIKI_SYNC_SCRIPT, "exec", flags=ast.PyCF_ALLOW_TOP_LEVEL_AWAIT)
+        self.assertIsNotNone(co)
+        with self.assertRaises(SyntaxError):
+            compile(self.src, WIKI_SYNC_SCRIPT, "exec")
+
+    def test_skip_when_no_knowledge_dir(self):
+        """(2) Test that workflow returns SKIPPED with 0 agent calls when .agents/knowledge is missing."""
+        agent_calls = []
+
+        async def mock_agent(**kwargs):
+            agent_calls.append(kwargs)
+            return {}
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            res = self.run_workflow_sync(
+                args_dict={"workspace": tmp_dir},
+                workspaces=(tmp_dir,),
+                agent_fn=mock_agent,
+            )
+            self.assertEqual(res.get("status"), "SKIPPED")
+            self.assertEqual(res.get("reason"), "no .agents/knowledge directory")
+            self.assertEqual(res.get("rounds"), 0)
+            self.assertEqual(len(agent_calls), 0)
+
+    def test_no_op_when_analyst_says_no_update(self):
+        """(3) Test that workflow returns NO_OP without invoking Editor/Reviewer when Analyst says no update."""
+        agent_calls = []
+
+        async def mock_agent(**kwargs):
+            agent_calls.append(kwargs)
+            if kwargs.get("role") == "Wiki Analyst":
+                return {
+                    "needs_update": False,
+                    "reason": "Trivial documentation typo with no architectural impact",
+                    "targets": [],
+                    "memories_update": {"should_update": False},
+                    "index_updates": [],
+                }
+            raise AssertionError(f"Unexpected agent called: {kwargs.get('role')}")
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            k_dir = os.path.join(tmp_dir, ".agents", "knowledge")
+            os.makedirs(k_dir, exist_ok=True)
+            with open(os.path.join(k_dir, "00-INDEX.md"), "w", encoding="utf-8") as f:
+                f.write("# Knowledge Index\n")
+            with open(os.path.join(k_dir, "memories.md"), "w", encoding="utf-8") as f:
+                f.write("## Decisions\n")
+
+            res = self.run_workflow_sync(
+                args_dict={"workspace": tmp_dir, "task_summary": "Fixed typo in comment"},
+                workspaces=(tmp_dir,),
+                agent_fn=mock_agent,
+            )
+            self.assertEqual(res.get("status"), "NO_OP")
+            self.assertEqual(res.get("rounds"), 0)
+            self.assertIn("Trivial documentation typo", res.get("reason", ""))
+            self.assertEqual(len(agent_calls), 1)
+            self.assertEqual(agent_calls[0].get("role"), "Wiki Analyst")
+            self.assertEqual(agent_calls[0].get("model"), "flash")
+
+    def test_approve_on_first_pass(self):
+        """(4) Test Analyst -> Editor (flash) -> Reviewer (pro, APPROVE) -> APPROVED in 1 round."""
+        agent_calls = []
+
+        async def mock_agent(**kwargs):
+            agent_calls.append(kwargs)
+            role = kwargs.get("role", "")
+            if "Analyst" in role:
+                return {
+                    "needs_update": True,
+                    "reason": "Service auth contract changed",
+                    "targets": [
+                        {
+                            "file": ".agents/knowledge/auth.md",
+                            "action": "update",
+                            "section": "Tokens",
+                            "exact_facts": ["Access token TTL is 3600s"],
+                        }
+                    ],
+                    "memories_update": {
+                        "should_update": True,
+                        "section": "Decisions",
+                        "entry": "- [2026-11-30] Auth token TTL is 3600s",
+                    },
+                    "index_updates": ["Update auth.md timestamp"],
+                }
+            elif "Editor" in role:
+                return {
+                    "edited_files": [".agents/knowledge/auth.md"],
+                    "summary": "Updated token TTL specification",
+                    "memories_bytes": 1024,
+                }
+            elif "Reviewer" in role:
+                return {
+                    "verdict": "APPROVE",
+                    "summary": "Documentation accurately reflects live code contracts",
+                    "findings": [],
+                }
+            raise AssertionError(f"Unexpected agent called: {role}")
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            k_dir = os.path.join(tmp_dir, ".agents", "knowledge")
+            os.makedirs(k_dir, exist_ok=True)
+            with open(os.path.join(k_dir, "00-INDEX.md"), "w", encoding="utf-8") as f:
+                f.write("# Knowledge Index\n")
+            with open(os.path.join(k_dir, "auth.md"), "w", encoding="utf-8") as f:
+                f.write("# Auth Service\n")
+
+            res = self.run_workflow_sync(
+                args_dict={
+                    "workspace": tmp_dir,
+                    "task_summary": "Updated token TTL",
+                    "changed_files": ["services/auth.py"],
+                },
+                workspaces=(tmp_dir,),
+                agent_fn=mock_agent,
+            )
+            self.assertEqual(res.get("status"), "APPROVED")
+            self.assertEqual(res.get("rounds"), 1)
+            self.assertEqual(res.get("edited_files"), [".agents/knowledge/auth.md"])
+            self.assertEqual(len(agent_calls), 3)
+
+            # Check models
+            self.assertEqual(agent_calls[0].get("model"), "flash")
+            self.assertEqual(agent_calls[1].get("model"), "flash")
+            self.assertEqual(agent_calls[2].get("model"), "pro")
+
+    def test_block_restarts_editor_with_findings_and_promotes_to_pro(self):
+        """(5) Test Reviewer BLOCK triggers Round 2 with Editor promoted to pro and receiving findings."""
+        agent_calls = []
+
+        async def mock_agent(**kwargs):
+            agent_calls.append(kwargs)
+            role = kwargs.get("role", "")
+            if "Analyst" in role:
+                return {
+                    "needs_update": True,
+                    "reason": "Auth flow changed",
+                    "targets": [
+                        {
+                            "file": ".agents/knowledge/auth.md",
+                            "action": "update",
+                            "section": "Tokens",
+                            "exact_facts": ["Refresh token rotation enabled"],
+                        }
+                    ],
+                    "memories_update": {"should_update": False},
+                    "index_updates": [],
+                }
+            elif "Editor" in role:
+                if len([c for c in agent_calls if "Editor" in c.get("role", "")]) == 1:
+                    return {
+                        "edited_files": [".agents/knowledge/auth.md"],
+                        "summary": "Drafted token rotation",
+                        "memories_bytes": 512,
+                    }
+                else:
+                    return {
+                        "edited_files": [".agents/knowledge/auth.md"],
+                        "summary": "Fixed token refresh gotcha in auth.md",
+                        "memories_bytes": 512,
+                    }
+            elif "Reviewer" in role:
+                if len([c for c in agent_calls if "Reviewer" in c.get("role", "")]) == 1:
+                    return {
+                        "verdict": "BLOCK",
+                        "summary": "Missing token refresh rotation gotcha details",
+                        "findings": [
+                            {
+                                "id": "W-1",
+                                "severity": "HIGH",
+                                "file": ".agents/knowledge/auth.md",
+                                "defect": "Missing token refresh gotcha",
+                                "required_fix": "Document refresh token rotation invariants",
+                            }
+                        ],
+                    }
+                else:
+                    return {
+                        "verdict": "APPROVE",
+                        "summary": "All review findings resolved cleanly",
+                        "findings": [],
+                    }
+            raise AssertionError(f"Unexpected agent called: {role}")
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            k_dir = os.path.join(tmp_dir, ".agents", "knowledge")
+            os.makedirs(k_dir, exist_ok=True)
+            with open(os.path.join(k_dir, "00-INDEX.md"), "w", encoding="utf-8") as f:
+                f.write("# Knowledge Index\n")
+            with open(os.path.join(k_dir, "auth.md"), "w", encoding="utf-8") as f:
+                f.write("# Auth\n")
+
+            res = self.run_workflow_sync(
+                args_dict={
+                    "workspace": tmp_dir,
+                    "task_summary": "Refresh tokens",
+                    "changed_files": ["services/auth.py"],
+                },
+                workspaces=(tmp_dir,),
+                agent_fn=mock_agent,
+            )
+            self.assertEqual(res.get("status"), "APPROVED")
+            self.assertEqual(res.get("rounds"), 2)
+            self.assertEqual(len(agent_calls), 5)
+
+            # Model progression
+            self.assertEqual(agent_calls[1].get("model"), "flash")  # Editor Round 1
+            self.assertEqual(agent_calls[2].get("model"), "pro")    # Reviewer Round 1
+            self.assertEqual(agent_calls[3].get("model"), "pro")    # Editor Round 2 (promoted!)
+            self.assertEqual(agent_calls[4].get("model"), "pro")    # Reviewer Round 2
+
+            # Verify Round 2 Editor prompt received previous findings
+            editor_round2_prompt = agent_calls[3].get("prompt", "")
+            self.assertIn("W-1", editor_round2_prompt)
+            self.assertIn("Missing token refresh gotcha", editor_round2_prompt)
+
+    def test_max_rework_rounds_stops_with_needs_attention(self):
+        """(6) Test that persistent BLOCK stops at max_rework_rounds and returns NEEDS_ATTENTION."""
+        agent_calls = []
+
+        async def mock_agent(**kwargs):
+            agent_calls.append(kwargs)
+            role = kwargs.get("role", "")
+            if "Analyst" in role:
+                return {
+                    "needs_update": True,
+                    "reason": "Persistent schema change",
+                    "targets": [
+                        {
+                            "file": ".agents/knowledge/schema.md",
+                            "action": "update",
+                            "section": "Tables",
+                            "exact_facts": ["Column added"],
+                        }
+                    ],
+                    "memories_update": {"should_update": False},
+                    "index_updates": [],
+                }
+            elif "Editor" in role:
+                return {
+                    "edited_files": [".agents/knowledge/schema.md"],
+                    "summary": "Updated schema docs",
+                    "memories_bytes": 800,
+                }
+            elif "Reviewer" in role:
+                return {
+                    "verdict": "BLOCK",
+                    "summary": "Incomplete schema description",
+                    "findings": [
+                        {
+                            "id": "W-2",
+                            "severity": "CRITICAL",
+                            "file": ".agents/knowledge/schema.md",
+                            "defect": "Missing foreign key invariant",
+                            "required_fix": "Add FK relationship constraint",
+                        }
+                    ],
+                }
+            raise AssertionError(f"Unexpected agent called: {role}")
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            k_dir = os.path.join(tmp_dir, ".agents", "knowledge")
+            os.makedirs(k_dir, exist_ok=True)
+            with open(os.path.join(k_dir, "00-INDEX.md"), "w", encoding="utf-8") as f:
+                f.write("# Knowledge Index\n")
+            with open(os.path.join(k_dir, "schema.md"), "w", encoding="utf-8") as f:
+                f.write("# Schema\n")
+
+            res = self.run_workflow_sync(
+                args_dict={
+                    "workspace": tmp_dir,
+                    "max_rework_rounds": 2,
+                    "task_summary": "Schema change",
+                    "changed_files": ["models/schema.py"],
+                },
+                workspaces=(tmp_dir,),
+                agent_fn=mock_agent,
+            )
+            self.assertEqual(res.get("status"), "NEEDS_ATTENTION")
+            self.assertEqual(res.get("rounds"), 2)
+            self.assertIn("W-2", str(res.get("unresolved_findings", [])))
+            self.assertEqual(len(agent_calls), 5)
 
 
 if __name__ == "__main__":

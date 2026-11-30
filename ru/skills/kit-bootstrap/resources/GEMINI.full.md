@@ -2,7 +2,7 @@
 
 {{TWO_SENTENCE_WORKSPACE_OVERVIEW}}
 
-> **Профиль правил (`Full`-адаптер + `agy-mpm-core`)**: Универсальные правила MPM (`00..04`, `20..28`), `/kit-bootstrap`, `/kit-architecture`, `/kit-handoff` и ревьюер `code-critic` загружаются из глобального плагина `agy-mpm-core` (`agy-mpm-core-ru`). Правила CI/CD, выкатки и эксплуатации проекта находятся в [`.agents/rules/10-project-operations.md`](file://{{WORKSPACE_PATH}}/.agents/rules/10-project-operations.md) (а границы конфиденциальности — в [`.agents/rules/11-project-confidentiality.md`](file://{{WORKSPACE_PATH}}/.agents/rules/11-project-confidentiality.md), если модуль включён).
+> **Профиль правил (`Full`-адаптер `v2.5.0` + `agy-mpm-core`)**: Универсальные правила MPM (`00..04`, `20..28`), `/kit-bootstrap`, `/kit-architecture`, `/kit-handoff` и ревьюер `code-critic` загружаются из глобального плагина `agy-mpm-core` (`agy-mpm-core-ru`). Правила CI/CD, выкатки и эксплуатации проекта находятся в [`.agents/rules/10-project-operations.md`](file://{{WORKSPACE_PATH}}/.agents/rules/10-project-operations.md) (а границы конфиденциальности — в [`.agents/rules/11-project-confidentiality.md`](file://{{WORKSPACE_PATH}}/.agents/rules/11-project-confidentiality.md), если модуль включён).
 
 ---
 
@@ -10,7 +10,7 @@
 1. **{{RED_LINE_1_TITLE}}**: {{RED_LINE_1_SUMMARY}}
 2. **{{RED_LINE_2_TITLE}}**: {{RED_LINE_2_SUMMARY}}
 3. **{{RED_LINE_3_TITLE}}**: {{RED_LINE_3_SUMMARY}}
-4. **Топология Git и песочниц субагентов**: {{GIT_TOPOLOGY_RED_LINE}} <!-- Топология Git, индексация явных путей, скоростная 5-ролевая матрица (Оркестратор, Исследователь, Разработчик, Ревьюеры, Постановщик) + Promote-on-Review, запрет самоправки Main Agent/Оркестратора после BLOCK/WARN от Критика (Zero-Fix-On-Audit, 🔴, обязательное следование Rework Routing), прозрачность по вехам (ссылки conversation://), непрерывный mpm-live-watch (коды 10..17) + аварийный 600s предохранитель в оркестраторах субагентов при 0 schedule на Main Agent (свободный диалог), Pre-Wave снимок и Scope-Escape Kill Switch -->
+4. **Топология Git и песочниц субагентов**: {{GIT_TOPOLOGY_RED_LINE}} <!-- Топология Git, индексация явных путей, скоростная 5-ролевая матрица (Оркестратор, Исследователь, Разработчик, Ревьюеры, Постановщик) + Promote-on-Review, запрет самоправки Main Agent/Оркестратора после BLOCK/WARN от Критика (Zero-Fix-On-Audit, 🔴, обязательное следование Rework Routing), обязательный фоновый 3-агентный воркфлоу синхронизации вики kit-wiki-sync после APPROVE (04 §5), прозрачность по вехам (ссылки conversation://), непрерывный mpm-live-watch (коды 10..17) + аварийный 600s предохранитель в оркестраторах субагентов при 0 schedule на Main Agent (свободный диалог), Pre-Wave снимок и Scope-Escape Kill Switch -->
 5. **Конфиденциальность и секреты**: {{CONFIDENTIALITY_OR_SECRET_RED_LINE}}
 
 ---
@@ -34,7 +34,7 @@
 
 ## 4. Иерархическая база знаний (`.agents/knowledge/`)
 
-Перед широким поиском по кодовой базе сверяйтесь с [`.agents/knowledge/00-INDEX.md`](file://{{WORKSPACE_PATH}}/.agents/knowledge/00-INDEX.md) и [`.agents/knowledge/memories.md`](file://{{WORKSPACE_PATH}}/.agents/knowledge/memories.md):
+Перед широким поиском по кодовой базе сверяйтесь с [`.agents/knowledge/00-INDEX.md`](file://{{WORKSPACE_PATH}}/.agents/knowledge/00-INDEX.md) и [`.agents/knowledge/memories.md`](file://{{WORKSPACE_PATH}}/.agents/knowledge/memories.md) (после приёмки каждой задачи `APPROVE`/`PASS` запускается фоновый 3-агентный `kit-wiki-sync` через `run_workflow` по `04` §5 без блокировки Main Agent):
 - **Главный индекс и матрица авторитетности**: [`.agents/knowledge/00-INDEX.md`](file://{{WORKSPACE_PATH}}/.agents/knowledge/00-INDEX.md)
 - **Ограниченная память проекта (`FIFO`)**: [`.agents/knowledge/memories.md`](file://{{WORKSPACE_PATH}}/.agents/knowledge/memories.md)
 - **Регламент эксплуатации и CI/CD**: [`.agents/rules/10-project-operations.md`](file://{{WORKSPACE_PATH}}/.agents/rules/10-project-operations.md)
