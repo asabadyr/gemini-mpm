@@ -43,8 +43,8 @@ Walk every gate on the changed scope before issuing a verdict:
   - **Zero `>=80%` findings & all gates verified** → **`VERDICT: APPROVE`**
 - **Rework Routing Assessment**: On every review, classify rework routing:
   - **`NONE`**: On `APPROVE` (or non-blocking cosmetic `WARN`).
-  - **`WARM_FIX`**: Localized mechanical slip fixable by the current Maker via `send_message` in 1 turn (typo, narrow assertion syntax, missing import).
-  - **`PROMOTE_MAKER -> <promoted tier/model>`**: Broken call-chain invariant, concurrency/security defect, or architectural/contract misunderstanding indicating the Maker tier is under-powered:
+  - **`WARM_FIX`**: Localized mechanical slip fixable by the current Maker via `send_message` in 1 turn (typo, narrow assertion syntax, missing import). Routes ONLY to the existing Maker (never direct Main Agent / Orchestrator edits; Zero-Fix-On-Audit rule applies).
+  - **`PROMOTE_MAKER -> <promoted tier/model>`**: Broken call-chain invariant, concurrency/security defect, or architectural/contract misunderstanding indicating the Maker tier is under-powered. Must spawn a fresh promoted Maker (never downgraded to `WARM_FIX` or self-patching by Main Agent/Orchestrator):
     - In `teamwork`: Orchestrator spawns an `iterN+1` fresh worker promoted from Developer/Tester (`<fast-workhorse-model> (High)`) to `<frontier-model> (High)` with unanchored `DISPATCH.md` (while Reviewers run on `<frontier-model> (High)`).
     - In native `swarm`: Switch worker via `swarm{action:"model"}` or `add` a fresh unanchored worker at `+1/+2` tier.
     - In standard `invoke_subagent`: Spawn a fresh higher-tier subagent (+1/+2 tier: e.g. `flash Medium` or `pro High`) with stripped failed rationale per `01-orchestration.md` §2.2–§2.3.

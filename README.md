@@ -6,11 +6,11 @@
 
 **[🇬🇧 English](README.md) | [🇷🇺 Русский](README.ru.md)**
 
-`v2.4.1` · **MIT License** · **Native PreToolUse Deletion Shield & 0 Daemon Overhead** · **`~4.8K` Startup Tokens (`<26%` Budget)** · **EN + RU Editions**
+`v2.4.2` · **MIT License** · **Native PreToolUse Deletion Shield & 0 Daemon Overhead** · **`~4.8K` Startup Tokens (`<26%` Budget)** · **EN + RU Editions**
 
 ---
 
-`gemini-mpm` (`agy-mpm-kit`) packages battle-tested multi-agent engineering discipline into **100% native Google Antigravity primitives**: a native `PreToolUse` Deletion Shield hook (`hooks.json` -> `scripts/mpm-py` -> `scripts/destructive-cmd-guard.py`) with environment-resilient Python auto-pinning, zero-dependency git snapshot, audit, and restore tooling (`scripts/mpm-git-guard.py`), Caveman-compressed `rules/` (with 3-mode orchestration across `T0` inline, `teamwork`/`swarm` exact model+effort pinning, and coarse `invoke_subagent` fallback, live `Promote-on-Review` dynamic escalation, continuous mpm-live-watch (codes 10..17) & 600s emergency fallback, milestone child visibility, pre-wave safety snapshot & scope-escape tilt kill switch, Reference-Aware `Read-Once` & `Symbol-First` reading protocol, knowledge-first subagent boot, safe multi-core batch & test parallelism, and zero-idle-cost polyglot `glob` packs `20..28`), cross-surface `/kit-bootstrap`, `/kit-architecture` & `/kit-handoff` `skills/`, and a context-isolated adversarial `code-critic` subagent (`agents/code-critic.md`). Install it once globally as a local plugin, scaffold thin per-repository adapters in ~90 seconds, and keep full architectural cleanliness, cost efficiency, and verification rigor across every repository on your machine without bloating your context window.
+`gemini-mpm` (`agy-mpm-kit`) packages battle-tested multi-agent engineering discipline into **100% native Google Antigravity primitives**: a native `PreToolUse` Deletion Shield hook (`hooks.json` -> `scripts/mpm-py` -> `scripts/destructive-cmd-guard.py`) with environment-resilient Python auto-pinning, zero-dependency git snapshot, audit, and restore tooling (`scripts/mpm-git-guard.py`), Caveman-compressed `rules/` (with 3-mode orchestration across `T0` inline, `teamwork`/`swarm` exact model+effort pinning, and coarse `invoke_subagent` fallback, live `Promote-on-Review` dynamic escalation, Zero-Fix-On-Audit rule, continuous mpm-live-watch (codes 10..17) & 600s emergency fallback, milestone child visibility, pre-wave safety snapshot & scope-escape tilt kill switch, Reference-Aware `Read-Once` & `Symbol-First` reading protocol, knowledge-first subagent boot, safe multi-core batch & test parallelism, and zero-idle-cost polyglot `glob` packs `20..28`), cross-surface `/kit-bootstrap`, `/kit-architecture` & `/kit-handoff` `skills/`, and a context-isolated adversarial `code-critic` subagent (`agents/code-critic.md`). Install it once globally as a local plugin, scaffold thin per-repository adapters in ~90 seconds, and keep full architectural cleanliness, cost efficiency, and verification rigor across every repository on your machine without bloating your context window.
 
 ### 30-Second Quickstart
 
@@ -76,9 +76,9 @@ In Claude Code, `claude-mpm` had to grow into a ~250-file Click/FastAPI/Socket.I
 2. An upstream model-routing bug ignored subagent frontmatter `model:` fields, requiring Python `PreToolUse` hooks to route model tiers.
 3. Subagents were stateless one-shot calls (`~95K`-token cold reload on every lint/test rework), and monitoring required an external Socket.IO + Svelte web server.
 
-**Google Antigravity solves orchestration, stateful reactive subagents, and slash UI natively.** Rather than running a monolithic external Python CLI or socket server, `agy-mpm-kit v2.4.1` leverages native plugin primitives plus a lightweight, pure Python standard library **`PreToolUse` Deletion Shield hook (`hooks.json` -> `scripts/mpm-py` -> `scripts/destructive-cmd-guard.py`)** and git safety helper (`scripts/mpm-git-guard.py`):
+**Google Antigravity solves orchestration, stateful reactive subagents, and slash UI natively.** Rather than running a monolithic external Python CLI or socket server, `agy-mpm-kit v2.4.2` leverages native plugin primitives plus a lightweight, pure Python standard library **`PreToolUse` Deletion Shield hook (`hooks.json` -> `scripts/mpm-py` -> `scripts/destructive-cmd-guard.py`)** and git safety helper (`scripts/mpm-git-guard.py`):
 
-| Capability | `claude-mpm` (`v6.5+`) | `agy-mpm-kit` on Google Antigravity (`v2.4.1`) |
+| Capability | `claude-mpm` (`v6.5+`) | `agy-mpm-kit` on Google Antigravity (`v2.4.2`) |
 |---|---|---|
 | **Pre-Turn Rule Loading & Progressive Disclosure** | Python CLI wrapper assembling system prompts + `build-agent.py` | Native pre-turn `GEMINI.md` / `.agents/rules/*.md` / Plugin `rules/` with `always_on`, `model_decision`, `glob`, and `manual` triggers + `@[label](path)` includes |
 | **Dynamic Subagent Model & Sandbox Routing** | Python `PreToolUse` hook (`model_tier_hook.py`) | Native `invoke_subagent(Model="flash_lite"\|"flash"\|"pro"\|"inherit", Workspace="inherit"\|"branch"\|"share")` |
@@ -213,6 +213,16 @@ Maximizes execution velocity and token savings on purely non-functional changes 
   4. *Deterministic Verification*: Verified via automated deterministic `acceptance_checks` (`json.load`, `wc -c`, `grep`, markdown lint).
 - **Absolute Hard Vetoes (NEVER Downgrade Worker or Reviewer)**: Any touchpoint in K8s/Docker/Terraform/CI-CD manifests, `auth`/JWT/RBAC/crypto, `.env`/secrets, `hooks.json`/guard scripts, DB/ClickHouse schemas/migrations, or trading/financial risk parameters unconditionally forces `<frontier-model> (High)`.
 - **Reviewer Auto-Escalation**: Any Reviewer dispatched at lowered effort (`<frontier-model> (Low)`) that discovers ANY runtime logic, API, or Hard Veto change in `git diff` MUST reject the submission, emit **`VERDICT: BLOCK`**, and set **`Rework Routing: PROMOTE_REVIEWER -> <frontier-model> (High)`** (alongside `PROMOTE_MAKER` if worker was also downgraded).
+
+### 18. Main Agent & Orchestrator Zero-Fix-On-Audit Rule (v2.4.2)
+Enforces strict verification boundaries and eliminates compile/test error loops caused by coordinators bypassing the delegated subagent lifecycle:
+- **Zero-Fix-On-Audit (`🔴`)**: Once a task enters delegation (`Maker -> Checker` via `invoke_subagent`, `teamwork`, or `swarm`), **NEITHER the Main Agent NOR an Orchestrator/Coordinator may directly edit source code, tests, or configuration to fix Checker `BLOCK` or `WARN` findings**.
+- **No `T0` Bypass**: The `T0` Inline (`<20` LOC) rule NEVER applies to audit rework—even if findings appear to be small typos, single-line assertion adjustments, or isolated import fixes—unless the user explicitly commands the Main Agent in-turn to patch directly.
+- **Mandatory `Rework Routing` Execution**: Always execute Checker's designated rework routing:
+  1. `WARM_FIX`: Route ONLY to the existing Maker via `send_message(Recipient=conversationId)` in 1 turn (typos, narrow syntax, missing imports).
+  2. `PROMOTE_MAKER`: Spawn a fresh promoted Maker (`+1/+2` tiers: e.g. `<fast-workhorse-model>` -> `<frontier-model>`) with an unanchored handoff (stripped failed narrative). Never downgrade to `WARM_FIX` or self-patch.
+  3. `PROMOTE_REVIEWER`: Escalate Reviewer to `<frontier-model> (High)` upon discovering logic diffs or Hard Veto touchpoints.
+- **Mandatory Round-Trip Re-Audit**: After every rework cycle, re-dispatch the Checker until reaching an explicit `VERDICT: APPROVE` (or non-blocking cosmetic `WARN`) before reporting completion to the user.
 
 ---
 
@@ -455,10 +465,10 @@ Consolidates legacy or cross-agent setups into a clean Tier-2 Project Adapter in
 | Free up context window mid-session (pair with `/kit-handoff pause`) | `/compact` |
 | Promote a project discovery into a reusable global skill or rule | `/learn` |
 
-### 7.6 Upgrading & Migrating Existing Installs (Pre-v2.0 v1.x / v2.0–v2.3 -> v2.4.1)
+### 7.6 Upgrading & Migrating Existing Installs (Pre-v2.0 v1.x / v2.0–v2.3 -> v2.4.2)
 
 #### Dedicated Migration Steps for Pre-v2.0 (`v1.x`) Users
-Pre-v2.0 (`v1.x`) installations had zero Python dependencies, may have copied directories physically without symlinks, and lacked `hooks.json` lifecycle hooks. Follow this 4-step migration path to upgrade safely to `v2.4.1`:
+Pre-v2.0 (`v1.x`) installations had zero Python dependencies, may have copied directories physically without symlinks, and lacked `hooks.json` lifecycle hooks. Follow this 4-step migration path to upgrade safely to `v2.4.2`:
 
 1. **Pull Latest Release**:
    ```bash
@@ -493,7 +503,7 @@ Pre-v2.0 (`v1.x`) installations had zero Python dependencies, may have copied di
 |---|---|---|
 | **Global Plugin (`00..04`, `20..28`, `hooks.json`, `scripts/`, `code-critic`, `/kit-*`)** | **Yes** *(if symlinked via `./install.sh`)* | Run `git pull --ff-only` inside your cloned `gemini-mpm` folder (or re-run `./install.sh --force` if copied without a symlink; verify via `./install.sh --status` to confirm `Hook Guard: ACTIVE` and Python runtime pinned). If you used Mode D fallback, refresh copied `90..92` playbooks. |
 | **PreToolUse Deletion Shield Hook (`hooks.json` -> `scripts/mpm-py`)** | **Immediate** | Intercepts `run_command` across all sessions and child subagents automatically via `./scripts/mpm-py` wrapper. Pins `Python >= 3.8` stdlib without modifying tracked repo files or breaking on project virtualenvs. Patch `v2.3.1` eliminates false `parse_failure` prompts on `#` comments, `\` line continuations, heredocs (`<<EOF`), bash arrays, scoped `/tmp/prefix_*` globs, and non-destructive unparseable commands. |
-| **Existing Bootstrapped Repos (`GEMINI.md`, `.gitignore`)** | **No** *(local repo files stay on bootstrap version)* | Open the repo and run **`/kit-bootstrap --migrate`** — backs up current files to `scratch/`, ensures `.agents/teamwork/` is in `.gitignore`, and refreshes `GEMINI.md` with `PreToolUse` Deletion Shield, portable `mpm-py` wrapper, `mpm-git-guard` snapshot/audit/restore, continuous `mpm-live-watch` OS monitor (exit codes 10..17) + 600s emergency fallback strictly in background orchestrators (0 timers on root Main Agent), `Read-Once`, local-branch `teamwork` commit lifecycle, and `v2.4.1` Contract-First DISPATCH, frozen acceptance checks, and Pre-Dispatch T1 trivial opt-in & hard veto gate without losing repo invariants. |
+| **Existing Bootstrapped Repos (`GEMINI.md`, `.gitignore`)** | **No** *(local repo files stay on bootstrap version)* | Open the repo and run **`/kit-bootstrap --migrate`** — backs up current files to `scratch/`, ensures `.agents/teamwork/` is in `.gitignore`, and refreshes `GEMINI.md` with `PreToolUse` Deletion Shield, portable `mpm-py` wrapper, `mpm-git-guard` snapshot/audit/restore, continuous `mpm-live-watch` OS monitor (exit codes 10..17) + 600s emergency fallback strictly in background orchestrators (0 timers on root Main Agent), `Read-Once`, local-branch `teamwork` commit lifecycle, and `v2.4.2` Contract-First DISPATCH, frozen acceptance checks, Pre-Dispatch T1 trivial opt-in & hard veto gate, and Zero-Fix-On-Audit rule without losing repo invariants. |
 | **Long Open Chats / Feature Worktrees** | Core rules reload on next turn | Run `/compact` (or open a fresh chat) to clear stale in-context habits; merge/rebase `main` into long-lived research worktrees when ready to sync `GEMINI.md`. |
 
 ---
@@ -503,7 +513,7 @@ Pre-v2.0 (`v1.x`) installations had zero Python dependencies, may have copied di
 ```text
 gemini-mpm/
 ├── pyproject.toml                                  # Python packaging & tool metadata (Python >=3.8, optional dev extras)
-├── plugin.json                                     # EN plugin manifest (agy-mpm-core v2.4.1)
+├── plugin.json                                     # EN plugin manifest (agy-mpm-core v2.4.2)
 ├── hooks.json                                      # PreToolUse Deletion Shield lifecycle hook (invokes ./scripts/mpm-py)
 ├── install.sh                                      # Safe installer & switcher (--lang, --venv, --doctor, --migrate, --check-projects)
 ├── LICENSE                                         # MIT License + claude-mpm conceptual attribution

@@ -1,6 +1,6 @@
 ---
 trigger: always_on
-description: "Лестница эскалации, 3 режима (T0 inline, скоростная матрица teamwork/swarm, резервный invoke_subagent), Maker<Checker, Promote-on-Review, Milestone Visibility, mpm-live-watch (коды 10..17), 600s предохранитель, Pre-Wave снимок, Tilt Kill Switch, Read-Once."
+description: "Лестница эскалации, 3 режима, Maker<Checker, Zero-Fix-On-Audit, Rework Routing, Promote-on-Review, Milestone Visibility, mpm-live-watch (10..17), 600s предохранитель, Pre-Wave снимок, Tilt Kill Switch, Read-Once."
 ---
 
 # Протокол оркестрации и субагентов (`01`)
@@ -8,19 +8,20 @@ description: "Лестница эскалации, 3 режима (T0 inline, с
 ## 1. Лестница эскалации и 3 режима исполнения
 | Режим / Уровень | Признаки и сценарии | Механизм и оркестрация |
 |---|---|---|
-| **Режим 1: `T0` Inline** | Статус, Q&A, чтение `<=3` файлов, правка `<20` LOC в 1 шаг | Напрямую в **Main Agent** (ноль накладных расходов). |
+| **Режим 1: `T0` Inline** | Статус, Q&A, чтение `<=3` файлов, правка `<20` LOC в 1 шаг | Напрямую в **Main Agent** (ноль накладных расходов). Запрещён для правок замечаний аудита (`Zero-Fix-On-Audit`). |
 | **Режим 2: Точные модели (`teamwork` / `swarm`)** *(Основной)* | Фичи/баги (`20–500+` LOC), тесты, кампании с профилями `Роль -> Модель + Effort` | **Встроенный `teamwork`** (`/teamwork`) либо **нативный `swarm`**. Передай скоростную матрицу ролей в начале промпта, флаг `[skip-interview]` при ясности `>=90%`, сразу заверши ход Main Agent. |
 | **Режим 3: Резервный `invoke_subagent`** | Простые задачи без требований к точным версиям или при недоступности Режима 2 | Связка **Maker + Checker** через `invoke_subagent(Model=...)` по `T1..T3`. Кратко озвучить план и сразу завершить ход. |
 
 ## 2. Асимметричная связка Maker–Checker и маршрутизация Model + Effort (`🔴`)
 Любой нетривиальный цикл требует **минимум 2 субагентов**: **Maker** (исследует/пишет код/тесты) + **Checker** (независимый `code-critic` или ревьюер на `pro`/`inherit`, проверяющий дифф, цепочки вызовов, тесты и правила).
 
+- **Запрет самоправки после ревью (`Zero-Fix-On-Audit`, `🔴`)**: Как только задача вошла в контур `Maker -> Checker` (`invoke_subagent`, `teamwork`, `swarm`), ни Main Agent, ни Оркестратор **НЕ ИМЕЮТ ПРАВА** самостоятельно править код, тесты или конфиги по итогам `BLOCK`/`WARN`. Лазейка `T0` Inline для правок замечаний аудита **закрыта** (даже при `<20` LOC; исключение — прямой запрос пользователя в чате). Строго исполняй `Rework Routing`: `WARM_FIX` -> текущему Maker через `send_message`, `PROMOTE_MAKER` -> свежий повышенный Maker, `PROMOTE_REVIEWER` -> повышенный Checker, с обязательным повторным ревью до `APPROVE`.
 - **Явное переопределение `Model='inherit'` (`🔴`)**: **НИКОГДА** не опускай `Model` и не ставь Maker дефолтный `inherit`/`pro` + `Effort: High`. Исполнители работают на **1–2 уровня НИЖЕ максимума** (`flash_lite` или `flash`), сохраняя `pro` + `Effort: High` для `code-critic` и задач T3.
 
 ### 2.1. Матрица выбора уровня до запуска (T0..T3)
 | Уровень сложности | Исполнитель / `Model` | Заголовок `Effort:` | Целевая нагрузка и критерии применимости |
 |---|---|---|---|
-| **T0 Inline** | Main Agent (0 субагентов) | *(без субагента)* | Чтение `<=3` файлов, статус/Q&A, одношаговая правка `<20` LOC |
+| **T0 Inline** | Main Agent (0 субагентов) | *(без субагента)* | Чтение `<=3` файлов, статус/Q&A, правка `<20` LOC (запрещён для замечаний аудита, `Zero-Fix`) |
 | **T1 Лёгкий (-2 ур.)** | `flash_lite` | `Effort: Low` | Нулевая неоднозначность, 1–3 файла, механические правки, grep символов/логов, сверка доков |
 | **T2a Стандарт-Low (-1.5 ур.)** | `flash` | `Effort: Low` | Чёткое ТЗ и паттерн, 1–3 файла (`20–120` LOC), один модуль, CRUD/багфикс, простые тесты |
 | **T2b Стандарт-Med (-1 ур.)** | `flash` | `Effort: Medium` | Многофайловые задачи (2–6 файлов, `100–400` LOC), вынос интерфейсов/DRY, чанк `<=200` LOC, тесты, ресёрч |
@@ -31,11 +32,11 @@ description: "Лестница эскалации, 3 режима (T0 inline, с
 ### 2.2. Динамическое повышение модели по итогам ревью шагов (Promote-on-Review)
 - **Ограничение платформы**: Модель фиксируется при создании `conversationId` (`send_message` не меняет её). Тёплый `send_message` разрешён **ТОЛЬКО** для `WARM_FIX` (локальные механические правки); для смены `Model` (+1/+2 уровня) запускай свежий `invoke_subagent`.
 - **4 триггера повышения** (Stage 3.5, ревью волн, вердикты `code-critic`):
-  1. **Пробуксовка на Stage 3.5**: 2 подряд падения линтера/типов/тестов на одной подзадаче (повышай сразу, не сжигая 3 попытки 3-Strike на слабой модели).
-  2. **`PROMOTE_MAKER` от `code-critic`**: вердикт `BLOCK` (или архитектурный `WARN`) из-за поломки цепочки вызовов, гонок, безопасности или архитектуры.
-  3. **Неудачный тёплый ретрай**: правка через `send_message` после `BLOCK` не устранила дефект с 1-й попытки.
-  4. **Скрытая сложность**: обнаружена межсервисная связность, гонка или затрагивание auth/границ тенантов (уровень T3).
-- **Чистый пакет передачи (Anti-Anchoring)**: Передавай повышенному Maker **ТОЛЬКО** (а) ТЗ и контракты HSDF, (б) текущий `git status -s` / `git diff` и (в) дословный вывод тестов или таблицу `BLOCK` от `code-critic` — **ВЫРЕЗАЙ** рассуждения предыдущего субагента.
+  1. **Пробуксовка Stage 3.5**: 2 подряд сбоя линтера/типов/тестов на одной задаче (повышай до сжигания Strike 3).
+  2. **`PROMOTE_MAKER`**: вердикт `BLOCK` (или архитектурный `WARN`) из-за цепочки вызовов, гонок, безопасности или архитектуры.
+  3. **Неудачный ретрай**: правка через `send_message` после `BLOCK` не устранила дефект с 1-й попытки.
+  4. **Скрытая сложность**: обнаружена межсервисная связность, гонка или auth/границы тенантов (T3).
+- **Чистый пакет (Anti-Anchoring)**: передавай повышенному Maker **ТОЛЬКО** (а) ТЗ и контракты HSDF, (б) `git status -s` / `git diff` и (в) вывод тестов или таблицу `BLOCK` — **ВЫРЕЗАЙ** рассуждения предыдущего агента.
 
 ### 2.3. Скоростная 5-ролевая матрица и 3 режима исполнения (`teamwork` и `swarm` vs `invoke_subagent`)
 `invoke_subagent` ограничен 4 coarse-алиасами (`flash_lite`, `flash`, `pro`, `inherit`) без точного API-параметра усилий. Для детерминированного контроля используй 3 режима:
@@ -49,30 +50,25 @@ description: "Лестница эскалации, 3 режима (T0 inline, с
 | **5. Постановщик задания** | `teamwork_interviewer`, автор ТЗ / `DISPATCH.md` | **`<frontier-model> (Medium)`** | Чёткое ТЗ (при ясности `>=90%` пропуск через `[skip-interview]`) |
 
 - **Прозрачность по вехам, анти-латентность и защита от зацикливания (`🟡`)**:
-  1. **Быстрый старт `[skip-interview]`**: при ясности ТЗ/скоупа `>=90%` начинай `Prompt` с флага `[skip-interview]`.
-  2. **Инлайн-порог (`T0`)**: задачи `<=3` файлов / `<20` LOC решай инлайн в Main Agent без субагентов.
-  3. **Порог входа и выбор оркестратора**: для кампаний `>=3` файлов / `>500` LOC используй `teamwork`; там, где нужна живая доска воркеров — нативный `swarm`.
-  4. **Шлюзы Knowledge-First и Cache-First**: передавай `knowledge_refs` в шапке промпта; используй кэш при наличии `>=75%` готовых данных.
-  5. **Прозрачность по вехам и прямые ссылки (`🟡`)**: выводить 1 краткую строку при старте волны и на каждом **реальном переходе фазы** (`Survey -> Impl -> Critic -> Rework -> Victory`) со ссылками `[Role](conversation://<id>)` + зоной ответственности (без лог-таймстампов `04:50:` и шаблонного `Waiting...`!).
-  6. **Непрерывный вотчдог ОС и аварийный 600s предохранитель (`🟡`)**: оркестраторам запрещено спать вслепую. Запускай `<mpm-scripts>/mpm-py <mpm-scripts>/mpm-live-watch.py --transcript <child.jsonl> [--parent-transcript <self.jsonl>] --repo . --baseline <scratch>` непрерывно без `--max-runtime` (`WaitMsBeforeAsync=500`; завершать через `manage_task(kill)` в конце волны). Коды 10..17 (`16: CHILD_FINISHED_SILENT` ~15с, `17: TOOL_WAIT_STALL` ~60с, `--follow-children` для внуков) будят за ~1–2с. Вместо 3-мин опросов ставь аварийный `schedule(DurationSeconds=600, TimerCondition='any')`. `PreToolUse` наследуется. **Свободный Main Agent (`🔴`)**: главный чат **НИКОГДА** не ставит `schedule` (ни 180s, ни 600s) и не блокирует себя вотчдогами при `teamwork`/`swarm` — Main Agent свободен на 100% для диалога с пользователем (пробуждение по `send_message` или реплике пользователя); `mpm-live-watch.py` (коды 10..17, `--follow-children`) и единичный `600s schedule` живут **строго внутри фоновых субагентов-оркестраторов** (`teamwork_orchestrator` / `Sentinel`). В прямых Mode 3 вызовах также избегай `schedule` на главном чате.
+  1. **Быстрый старт `[skip-interview]`**: при ясности ТЗ `>=90%` начинай `Prompt` с `[skip-interview]`.
+  2. **Инлайн-порог (`T0`)**: задачи `<=3` файлов / `<20` LOC решай инлайн в Main Agent (лазейка `T0` закрыта для ревью: `Zero-Fix-On-Audit`).
+  3. **Выбор оркестратора**: для кампаний `>=3` файлов / `>500` LOC используй `teamwork`; для живой доски воркеров — нативный `swarm`.
+  4. **Шлюзы Knowledge-First и Cache-First**: передавай `knowledge_refs` в шапке; используй кэш при наличии `>=75%` готовых данных.
+  5. **Прозрачность по вехам (`🟡`)**: 1 краткая строка на старте волны и **переходах фаз** (`Survey -> Impl -> Critic -> Rework -> Victory`) со ссылками `[Role](conversation://<id>)` + зоной ответственности (без таймстампов `04:50:` и шаблонного `Waiting...`).
+  6. **Непрерывный вотчдог ОС и аварийный 600s предохранитель (`🟡`)**: оркестраторы не спят вслепую. Запускай `<mpm-scripts>/mpm-py <mpm-scripts>/mpm-live-watch.py --transcript <child.jsonl> [--parent-transcript <self.jsonl>] --repo . --baseline <scratch>` непрерывно без `--max-runtime` (`WaitMsBeforeAsync=500`, завершение через `manage_task(kill)` в конце волны). Коды 10..17 (в т.ч. `16: CHILD_FINISHED_SILENT` ~15с, `17: TOOL_WAIT_STALL` ~60с, `--follow-children` для внуков) будят за ~1–2с. Вместо 3-мин опросов ставь аварийный `schedule(DurationSeconds=600, TimerCondition='any')`. `PreToolUse` наследуется. **Свободный Main Agent (`🔴`)**: главный чат **НИКОГДА** не ставит `schedule` (ни 180s, ни 600s) и не блокирует себя вотчдогами при `teamwork`/`swarm` — Main Agent свободен на 100% для диалога с пользователем (пробуждение по `send_message` или реплике пользователя); `mpm-live-watch.py` (коды 10..17, `--follow-children`) и единичный `600s schedule` живут **строго внутри фоновых оркестраторов** (`teamwork_orchestrator` / `Sentinel`). В прямых Mode 3 вызовах также избегай `schedule` на главном чате.
 
 - **Детализация 3 режимов исполнения**:
-  1. **Режим 1 (`T0` Inline)**: прямое исполнение в Main Agent (чтение `<=3` файлов, Q&A, правка `<20` LOC) без субагентов.
+  1. **Режим 1 (`T0` Inline)**: прямое исполнение в Main Agent (чтение `<=3` файлов, Q&A, правка `<20` LOC; запрещён для замечаний аудита: `Zero-Fix-On-Audit`).
   2. **Режим 2 (Скоростная матрица через `teamwork` / нативный `swarm`)** (`🔴` для `T1..T3`):
-     - **`teamwork`** (`/teamwork`): матрица ролей, `Promote-on-Review` и `knowledge_refs` (`GEMINI.md`/`AGENTS.md`, `00-INDEX.md`, `memories.md`) в шапке `Prompt`; `[skip-interview]` при ясности `>=90%`. **Pre-Dispatch `T1` Opt-In (`🟡`)**: если соблюдены 4 критерия и 0 Hard Veto (`02` §4 — доки/тексты/версии `<=3–5` файлов, 0 кода/инфры/auth/БД), воркер на `<fast-workhorse-model> (Low)`, Ревьюеры на `<frontier-model> (Low)`; любое вето -> `PROMOTE_REVIEWER -> <frontier-model> (High)` (+ `PROMOTE_MAKER`). Ревьюер по умолчанию всегда `<frontier-model> (High)`. **Pre-Dispatch `T3` Escalation (`🟡`)**: при `async locks/RwLock/shutdown`, auth/криптографии или миграциях БД воркер сразу на `<frontier-model> (High)`. **Contract-First `DISPATCH`**: `file_contracts` + неизменяемые `acceptance_checks` в `DISPATCH.md` (`02` §2); общий scratch в `<appDataDir>/scratch/<slug>/`. Спавн `iter2` на `<frontier-model> (High)` при 2 сбоях Stage 3.5 или `BLOCK`; `.agents/teamwork/` в `.gitignore`. Git: `mpm-git-guard.py snapshot` до старта, ветка `teamwork/<slug>`, после `Victory PASS` локальный коммит без push (`mpm-git-guard.py secret-scan`), запрет blanket-очистки (`<scratch>/`, `created_paths.txt`).
-     - **`swarm`**: `swarm{action:"add", name:"<role>", model:"<exact-model-id>", brief:"..."}` с `knowledge_refs`; живой промоут `swarm{action:"model", name:"<worker>", model:"<promoted-model-id>"}` на статусе `waiting`.
+     - **`teamwork`** (`/teamwork`): матрица ролей, `Promote-on-Review` и `knowledge_refs` (`GEMINI.md`/`AGENTS.md`, `00-INDEX.md`, `memories.md`) в шапке `Prompt`; `[skip-interview]` при ясности `>=90%`. Pre-Dispatch `T1` Opt-In (`🟡`): при 4 критериях и 0 Hard Veto (`02` §4) воркер на `<fast-workhorse-model> (Low)`, Ревьюеры на `<frontier-model> (Low)`; вето -> `PROMOTE_REVIEWER -> <frontier-model> (High)` (+ `PROMOTE_MAKER`). Ревьюер по умолчанию всегда `<frontier-model> (High)`. Pre-Dispatch `T3` Escalation: при `async locks`, auth или миграциях БД воркер сразу на `<frontier-model> (High)`. Contract-First `DISPATCH`: `file_contracts` + неизменяемые `acceptance_checks` (`02` §2); общий scratch в `<appDataDir>/scratch/<slug>/`. Спавн `iter2` на `<frontier-model> (High)` при 2 сбоях Stage 3.5 или `BLOCK`; `.agents/teamwork/` в `.gitignore`. Git: `mpm-git-guard.py snapshot` до старта, ветка `teamwork/<slug>`, локальный коммит без push после `Victory PASS` (`mpm-git-guard.py secret-scan`), запрет blanket-очистки (`<scratch>/`, `created_paths.txt`).
+     - **`swarm`**: `swarm{action:"add", name:"<role>", model:"<exact-model-id>", brief:"..."}` с `knowledge_refs`; промоут `swarm{action:"model", name:"<worker>", model:"<promoted-model-id>"}` на статусе `waiting`.
   3. **Режим 3 (Резервный `invoke_subagent`)**: при отсутствии требований к точным моделям по шкале `T1..T3`.
 
 - **Запрет постоянных schedule-кронов в интерактивном чате (`🔴`)**: выноси регулярные задачи в **Scheduled Automations (`~/.gemini/config/sidecars/`)**, мониторы с кодом изолируй в git worktree.
 
 ## 3. Волновой параллелизм и проверка `<workspace>/.git` (`🔴`)
-- **Волновая диспетчеризация**:
-  1. **Wave 0**: Зафиксировать типы, схемы данных и контракты.
-  2. **Wave 1**: Параллельные Maker со **строго непересекающимися `scope_allowlist`** (запрещено распараллеливать связанные баги или пересекающиеся файлы в общем дереве).
-  3. **Wave 2**: Интеграция, полный прогон тестов и вызов Checker.
-- **Проверка `<workspace>/.git` перед изоляцией worktree**: Проверяй наличие `<workspace>/.git` **до** передачи `Workspace="share"|"branch"`.
-  - **Зонтичные мультирепо без корневого `.git`**: Используй `Workspace="inherit"` с непересекающимися подпапками либо явный `git -C <subrepo> worktree add`.
-  - **Промежуточные `wip:`-коммиты**: Разрешены **исключительно** в изолированных `Workspace="share"|"branch"` или git worktree; запрещены в общем грязном дереве.
+- **Волны**: (0) типы и контракты, (1) параллельные Maker со **строго непересекающимися `scope_allowlist`** (запрет параллелить зависимые файлы в одном дереве), (2) интеграция, тесты и Checker.
+- **Проверка `<workspace>/.git` до worktree**: проверяй наличие `.git` перед `Workspace="share"|"branch"`. В зонтичных мультирепо без корневого `.git` используй `Workspace="inherit"` с непересекающимися папками или `git -C <subrepo> worktree add`. Промежуточные `wip:`-коммиты разрешены **только** в изолированных worktree.
 
 ## 4. Батчинг, шлюз Stage 3.5 и тёплое vs повышенное делегирование
 | Механизм | Правило |
@@ -86,7 +82,7 @@ description: "Лестница эскалации, 3 режима (T0 inline, с
 | **Свежий `invoke_subagent` (Promote)** | Запускать свежего субагента при смене роли (`Research -> Maker`, `Maker -> Critic`), расширении скоупа или `PROMOTE_MAKER` (+1/+2 уровня) с чистым пакетом |
 | **Проверка ложной живучести** | Инспектировать хвост `transcript.jsonl` (не только `lastStepTime`), выявляя циклы `The stream was interrupted` от овер-размерных вызовов `write_file` |
 | **Анти-петля ретрансляции статусов (`🔴`)** | `<SYSTEM_MESSAGE>` из `teamwork`/`swarm`: отвечать 1 дельта-предложением по факту без таймстампов (`04:50:`), заголовков и `Waiting...`. 1 сообщение -> 1 факт, 0 спекуляций, 0 тул-вызовов |
-| **Финальная приёмка в Main Agent** | Приёмка на Main Agent; при `BLOCK` от Checker направлять `WARM_FIX` через `send_message` либо `Promote-on-Review` при повторном сбое до отчёта пользователю |
+| **Финальная приёмка и Zero-Fix-On-Audit (`🔴`)** | Main Agent принимает результат, но **НИКОГДА** не правит код/тесты сам по итогам `BLOCK`/`WARN` от Checker (лазейка `T0` закрыта). Строго по `Rework Routing`: `WARM_FIX` -> Maker через `send_message`; `PROMOTE_MAKER` -> свежий повышенный Maker без оправданий проваленного; `PROMOTE_REVIEWER` -> повышенный Checker; обязателен повторный аудит до `APPROVE`. Ручная правка — только по прямому запросу пользователя |
 
 ## 5. Протокол `Read-Once` и чтения по референсам (`🟡`)
 
@@ -106,10 +102,10 @@ description: "Лестница эскалации, 3 режима (T0 inline, с
 
 ### 6.1. Pre-Wave снимок рабочего дерева
 - Для параллельных и рискованных правок предпочитать изолированный `Workspace="share"`.
-- В общем `Workspace="inherit"` перед запуском воркеров снять полный снимок отслеживаемого и неотслеживаемого WIP: `<mpm-scripts>/mpm-py <mpm-scripts>/mpm-git-guard.py snapshot --repo . --out <scratch>` (создаёт `baseline-meta.json`, `baseline-untracked.txt`, SHA `git stash create` и архив `pre-wave-backup.tar.gz`, т.к. один `git stash create` пропускает `??` файлы). В репо без git архивировать файлы `scope_allowlist` в `<scratch>/pre-wave-backup/`.
+- В общем `Workspace="inherit"` перед воркерами снять снимок WIP: `<mpm-scripts>/mpm-py <mpm-scripts>/mpm-git-guard.py snapshot --repo . --out <scratch>` (создаёт `baseline-meta.json`, `baseline-untracked.txt`, SHA `git stash create` и `pre-wave-backup.tar.gz`, сохраняя `??` файлы). В репо без git архивировать файлы `scope_allowlist` в `<scratch>/pre-wave-backup/`.
 
 ### 6.2. 3-точечный аудит комы и тильта
 При срабатывании `mpm-live-watch`, смене фазы или аварийного `600s` таймера не полагайся только на `progress.md` или `lastStepTime`:
-1. **Кома и цикл ошибок**: проверь хвост `transcript.jsonl` и живой процесс через `ps` / `manage_task`. При простое `>=3–4` мин без активного процесса сборки/теста либо при `>=2` подряд одинаковых ошибках (`stream interrupted`, ошибка пути артефакта) -> **мгновенный `kill` + чистый респаун** (`PROMOTE_MAKER` при повторе).
-2. **Ранний тильт**: `>=10–15` шагов без видимого прогресса, срыв `Read-Once`, осцилляция диффа (метания между вариантами) или попытка ослабления тестов -> **мгновенный `kill` + декомпозиция задачи или промоут модели**.
-3. **`Scope-Escape & Deletion Kill Switch`**: запустить `mpm-git-guard.py audit --repo . --baseline <scratch>` и проверить команды в `transcript.jsonl`. Любая несогласованная правка вне `scope_allowlist`, удаление файлов базового снимка или запрещённая команда (`git clean`, `git reset --hard`, `git checkout --`, `git restore`, `rm`) -> **мгновенный `kill` + запуск `mpm-git-guard.py restore`** (восстанавливает утерянный WIP из pre-wave архива, защищая данные пользователя!).
+1. **Кома и цикл ошибок**: проверь хвост `transcript.jsonl` и процесс через `ps` / `manage_task`. При простое `>=3–4` мин без активного процесса сборки/теста либо `>=2` одинаковых ошибках подряд (`stream interrupted`, путь артефакта) -> **мгновенный `kill` + респаун** (`PROMOTE_MAKER` при повторе).
+2. **Ранний тильт**: `>=10–15` шагов без видимого прогресса, срыв `Read-Once`, осцилляция диффа или попытка ослабления тестов -> **мгновенный `kill` + декомпозиция или промоут модели**.
+3. **`Scope-Escape & Deletion Kill Switch`**: запустить `mpm-git-guard.py audit --repo . --baseline <scratch>` и проверить команды в `transcript.jsonl`. Любая несогласованная правка вне `scope_allowlist`, удаление файлов базового снимка или запрещённая команда (`git clean`, `git reset --hard`, `git checkout --`, `git restore`, `rm`) -> **мгновенный `kill` + `mpm-git-guard.py restore`** (восстанавливает WIP из pre-wave архива, защищая данные пользователя!).
