@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# agy-mpm-kit installer, runtime doctor & edition switcher for Google Antigravity (v2.6.2).
+# agy-mpm-kit installer, runtime doctor & edition switcher for Google Antigravity (v2.7.0).
 # Manages the ~/.gemini/config/plugins/agy-mpm-core symlink and Python pin file.
 # NEVER reads or modifies ~/.gemini/config/config.json.
 
@@ -34,7 +34,7 @@ REPO_ROOT="$(resolve_script_dir)"
 
 usage() {
   cat <<'EOF'
-agy-mpm-kit — Installer & Edition Switcher (v2.6.2)
+agy-mpm-kit — Installer & Edition Switcher (v2.7.0)
 
 Usage:
   ./install.sh [--lang en|ru] [--python <path>] [--venv[=<backend>]] [--no-pin] [--force]
@@ -360,7 +360,7 @@ cmd_check_projects() {
   local dirs=("$@")
 
   local total_issues=0
-  printf "=== Checking Projects for Antigravity v2.6.2 Compatibility ===\n\n"
+  printf "=== Checking Projects for Antigravity v2.7.0 Compatibility ===\n\n"
 
   local dir
   for dir in "${dirs[@]}"; do
@@ -395,7 +395,7 @@ cmd_check_projects() {
     if [ -z "${adapter_file}" ]; then
       proj_issues+=("No Antigravity adapter found (GEMINI.md or AGENTS.md)")
     else
-      if ! grep -qE "v2\.3|2\.3\.[0-9]|v2\.4|2\.4\.[0-9]|v2\.5|2\.5\.[0-9]|v2\.6|2\.6\.[0-9]" "${adapter_file}"; then
+      if ! grep -qE "v2\.3|2\.3\.[0-9]|v2\.4|2\.4\.[0-9]|v2\.5|2\.5\.[0-9]|v2\.6|2\.6\.[0-9]|v2\.7|2\.7\.[0-9]" "${adapter_file}"; then
         proj_issues+=("Stale pre-v2.3 adapter in $(basename "${adapter_file}")")
       fi
     fi
@@ -409,7 +409,7 @@ cmd_check_projects() {
       printf "  Action needed: Run in workspace -> /kit-bootstrap --migrate\n\n"
       total_issues=$((total_issues + ${#proj_issues[@]}))
     else
-      printf "[OK]    %s (adapter and .gitignore are up to date with v2.3+/v2.6.2)\n" "${dir}"
+      printf "[OK]    %s (adapter and .gitignore are up to date with v2.3+/v2.7.0)\n" "${dir}"
     fi
   done
 
@@ -426,7 +426,7 @@ cmd_migrate() {
   local source_dir="${REPO_ROOT}"
   [ "${lang}" = "ru" ] && source_dir="${REPO_ROOT}/ru"
 
-  printf "=== Antigravity MPM Kit Migration (v2.6.2) ===\n\n"
+  printf "=== Antigravity MPM Kit Migration (v2.7.0) ===\n\n"
 
   # 1. Back up legacy non-symlink slot if encountered
   if [ -L "${TARGET_LINK}" ]; then
@@ -488,7 +488,7 @@ cmd_migrate() {
     cmd_check_projects "${CHECK_PROJECT_DIRS[@]}"
   fi
 
-  printf "\nMigration to v2.6.2 completed successfully!\n"
+  printf "\nMigration to v2.7.0 completed successfully!\n"
 }
 
 cmd_uninstall() {

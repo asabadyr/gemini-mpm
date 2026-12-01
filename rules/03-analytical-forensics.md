@@ -1,6 +1,6 @@
 ---
 trigger: model_decision
-description: "Activate when producing metrics, cost or utilization reports, log forensics, DB count/rate queries, performance benchmarks, root-cause data analysis, or triaging multi-track research and forensics questions."
+description: "Activate when producing metrics, cost or utilization reports, log forensics, DB count/rate queries, performance benchmarks, root-cause data analysis, production incident troubleshooting, or triaging multi-track research and forensics questions."
 ---
 
 # Analytical & Data Forensics Protocol (`03`)
@@ -56,3 +56,56 @@ Deep analytical investigations are uniquely prone to confirmation bias, metric m
 
 4. **Synthesis & Evidence Standard**:
    - The final report must cite verbatim tool output for every numerical claim, append the mandatory 6-point `Visible Self-Check`, and strictly separate observed facts from analytical inferences.
+
+## 5. Production Incident Troubleshooting Flow (Lightweight Sequential Pipeline) (`🔴`)
+Contrasting with Feature / Refactor Coding (`01`/`02`, Maker + `code-critic`) and deep Multi-Track R&D / Statistical Forensics (§4, parallel analytical tracks), **Production Incident Troubleshooting** addresses active runtime anomalies, data divergence, unexpected service errors, or missing telemetry in live environments.
+
+### The Anti-Pattern Prevented
+When troubleshooting a production anomaly (e.g. user connected monitoring but only observes single-item telemetry or partial records), spawning heavy parallel exploration tracks where an unanchored code auditor sweeps 50+ files across multiple services AND spawns its own helper workers *before* raw live cluster/DB facts are collected wastes 55+ minutes and 270+ tool turns on speculative hypotheses. Live operational reality must anchor the analysis before any broad code exploration.
+
+### 3-Stage Lightweight Sequential Pipeline
+```
+Orchestrator (Triage & Model Pinning)
+       │
+       ▼
+[Stage 1] Data Collector (Facts-Only, Read-Only: cluster, logs, DB -> evidence.md)
+       │
+       ▼
+[Stage 2] Data Validator & Root-Cause Analyst (Gate A: Validate evidence [max 2 loops] -> Gate B: Targeted code grep)
+       │
+       ▼
+[Stage 3] Strong Reviewer / Verifier (Context-Isolated: audits evidence accuracy, missed factors, invariants -> APPROVE/BLOCK)
+```
+
+1. **Orchestrator Triage & Model Pinning**:
+   - Inspect user prompt, error symptoms, and `knowledge_refs`.
+   - Choose `Data Collector` model and effort dynamically:
+     * **`<fast-workhorse-model> (Low/Medium)`**: Focused 1–2 source checks (single service logs, single DB collection count, or basic pod inspection).
+     * **`<fast-workhorse-model> (High)`**: Multi-service environments, encrypted/tokenized datastores, or complex live cluster topologies.
+   - Define exact shared target deliverable path: `<appDataDir>/scratch/<slug>/evidence.md`.
+
+2. **Stage 1 — `Data Collector` (Facts-Only, Read-Only)**:
+   - **Mandate**: Collect raw, unvarnished runtime facts into `scratch/<slug>/evidence.md` (e.g. live pod versions, container restart logs, exact DB document counts, schema fields, telemetry rates, queue backlogs).
+   - **Strict Boundaries**:
+     * **STRICTLY FORBIDDEN** to run broad cross-service codebase sweeps or read dozens of source files. Local file reads are restricted to 1–2 schema, config, or endpoint contract definitions only if absent from `knowledge_refs`.
+     * **STRICTLY FORBIDDEN** to spawn nested sub-workers or helper agents.
+     * Purely read-only; no code mutations or ad-hoc patches.
+
+3. **Stage 2 — `Data Validator & Root-Cause Analyst` (`<frontier-model> (Medium)`)**:
+   - **Gate A (Completeness & Evidence Validation)**:
+     * Read `evidence.md` and verify against user symptoms.
+     * Validate completeness: do queries target correct namespaces/collections? Are timestamps aligned? Are denominator populations filtered correctly (Self-Check #3)? Are units consistent (Self-Check #1)?
+     * **Re-Collection Loop**: If evidence is incomplete, ambiguous, or misaligned, return a precise, itemized `missing_queries` list to the Orchestrator. The Orchestrator re-prompts or re-dispatches `Data Collector` for targeted queries (**hard cap: max 2 re-collection rounds**). Workers must never spawn uncoordinated child subagents directly.
+   - **Gate B (Root Cause Analysis & Remediation Options)**:
+     * Once raw evidence passes Gate A, perform targeted (`Grep-Before-Read`) code inspections **strictly around concrete leads** identified in `evidence.md` (call paths, specific error codes, exact field mismatches). Blind 50-file sweeps across unrelated services remain strictly banned.
+     * Formulate root-cause diagnosis backed by verbatim line citations and live data facts.
+     * Draft concrete remediation options (configuration fix, data backfill, or code patch).
+
+4. **Stage 3 — `Strong Reviewer / Verifier` (`<frontier-model> (High)`, Context-Isolated)**:
+   - **Clean Handoff**: Receives ONLY the user prompt, raw `evidence.md`, targeted code lines cited, and Analyst's root cause + remediation options (all speculative intermediate drafts stripped).
+   - **Adversarial Verification Gate**:
+     * Audit evidence accuracy against raw output (`Artifact Over Abstraction`, Self-Check #5).
+     * Check for missed operational factors: upstream dependencies, transient network splits, concurrency races, or schema version divergence.
+     * Verify safety invariants before recommending production interventions.
+     * Return `APPROVE` or `BLOCK` (`WARM_FIX` / re-collect).
+   - *Note on Code Fixes*: If code edits are required, they do NOT execute during incident diagnosis; they enter the standard `Maker -> Code Critic` implementation loop (`01`/`02`) only after user approval or when code modifications are explicitly in scope.
