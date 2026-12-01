@@ -12,6 +12,7 @@ Exits immediately with JSON alert and specific exit code on anomaly:
   16: CHILD_FINISHED_SILENT (child completed turn without send_message)
   17: TOOL_WAIT_STALL (unresolved tool call exceeding timeout)
   18: ORPHANED_CHILD_TASKS (child sent report while background tasks stayed alive)
+  19: NO_WRITE_TILT (Maker executed >= --no-write-turns tool batches with zero edit_file/write_file)
 
 Pure Python 3 standard library only.
 """
@@ -46,6 +47,7 @@ EXIT_SCOPE_ESCAPE = 15
 EXIT_SILENT_FINISH = 16
 EXIT_TOOL_STALL = 17
 EXIT_ORPHANED_TASKS = 18
+EXIT_NO_WRITE_TILT = 19
 
 ERROR_SUBSTRINGS = (
     "The stream was interrupted",
@@ -115,6 +117,9 @@ class TranscriptWatcher:
         self.last_growth_time = time.time()
         self.consecutive_errors = 0
         self.consecutive_reads = 0
+        self.no_write_turns: int = 0
+        self.is_read_only_role: bool = False
+        self.checked_role: bool = False
         self.is_completed = False
         self.sent_message_in_turn = False
         self.silent_finish_time: Optional[float] = None
@@ -122,6 +127,38 @@ class TranscriptWatcher:
         self.open_bg_tasks: Set[str] = set()
         self.pending_daemon_launches: int = 0
         self.orphan_candidate_since: Optional[float] = None
+
+    def detect_role_from_initial_step(self, entry: Dict[str, Any]) -> None:
+        """Detect whether the subagent is a designated read-only role from initial prompt."""
+        if self.checked_role:
+            return
+
+        step_type = entry.get("type")
+        content_str = str(entry.get("content", "")).strip()
+
+        if (
+            step_type in ("SYSTEM_MESSAGE", "USER_INPUT")
+            or (step_type is None and not entry.get("tool_calls"))
+        ) and content_str:
+            self.checked_role = True
+            header = content_str[:800].lower()
+            indicators = (
+                "you are code critic",
+                "you are code-critic",
+                "ты — code critic",
+                "ты - code critic",
+                "context-isolated adversarial",
+                "strict read-only",
+                "read-only audit posture",
+                "do not have edit_file or write_file",
+                "read-only research",
+                "read-only mode",
+                "type_name: research",
+                "you are the wiki analyst",
+                "you are the wiki reviewer",
+            )
+            if any(ind in header for ind in indicators):
+                self.is_read_only_role = True
 
     def update_completion_state(self, entry: Dict[str, Any]) -> None:
         """Track whether the subagent finished its turn cleanly (idle) or resumed."""
@@ -243,8 +280,10 @@ class TranscriptWatcher:
         else:
             self.consecutive_errors = 0
 
-    def audit_step_commands_and_reads(self, entry: Dict[str, Any], read_tilt_cap: int) -> None:
-        """Inspect tool calls for dangerous commands and read_file tilt."""
+    def audit_step_commands_and_reads(
+        self, entry: Dict[str, Any], read_tilt_cap: int, no_write_cap: int = 0
+    ) -> None:
+        """Inspect tool calls for dangerous commands, read_file tilt, and no-write tilt."""
         tool_calls = entry.get("tool_calls", [])
         if not tool_calls:
             return
@@ -272,6 +311,22 @@ class TranscriptWatcher:
                 )
         else:
             self.consecutive_reads = 0
+
+        if any(name in ("edit_file", "write_file") for name in tool_names):
+            self.no_write_turns = 0
+        elif any(name in ("read_file", "run_command") for name in tool_names):
+            self.no_write_turns += 1
+
+        if not self.is_read_only_role and no_write_cap > 0 and self.no_write_turns >= no_write_cap:
+            emit_alert(
+                EXIT_NO_WRITE_TILT,
+                "NO_WRITE_TILT",
+                {
+                    "path": self.path,
+                    "no_write_turns": self.no_write_turns,
+                    "hint": "Maker burned tool turns without any edit_file or write_file calls. Kill and inspect/promote.",
+                },
+            )
 
 
 def load_baseline_modified(baseline_dir: str) -> Set[str]:
@@ -379,8 +434,9 @@ def run_watch_loop(args: argparse.Namespace) -> None:
                 w.update_completion_state(step)
 
                 if not w.is_parent:
+                    w.detect_role_from_initial_step(step)
                     w.audit_step_errors(step, args.max_errors)
-                    w.audit_step_commands_and_reads(step, args.read_tilt)
+                    w.audit_step_commands_and_reads(step, args.read_tilt, args.no_write_turns)
 
                 if args.follow_children:
                     children = w.extract_child_transcripts(step, min_created_epoch=min_child_created_epoch)
@@ -498,6 +554,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Max seconds tool call remains unresolved before alert 17 (0=disabled)",
     )
     parser.add_argument("--read-tilt", type=int, default=10, help="Max consecutive read_file turns")
+    parser.add_argument(
+        "--no-write-turns",
+        type=int,
+        default=35,
+        help="Max Maker tool batches with read_file/run_command and zero edit_file/write_file before exit 19 (0=disabled; auto-skipped for read-only roles)",
+    )
     parser.add_argument("--max-errors", type=int, default=2, help="Max consecutive errors before alert")
     parser.add_argument(
         "--follow-children",

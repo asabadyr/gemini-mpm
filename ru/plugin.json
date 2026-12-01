@@ -1,14 +1,14 @@
 {
   "name": "agy-mpm-core-ru",
   "displayName": "AGY MPM Core Kit (RU)",
-  "version": "2.6.1",
+  "version": "2.6.2",
   "author": {
     "name": "asabadyr",
     "url": "https://github.com/asabadyr"
   },
   "homepage": "https://github.com/asabadyr/gemini-mpm",
   "repository": "https://github.com/asabadyr/gemini-mpm",
-  "description": "Нативная русскоязычная редакция правил, слэш-скиллов и ревьюера code-critic (MPM) для Antigravity: хук Deletion Shield и гард shell_heredoc_write (PreToolUse), mpm-git-guard (snapshot/audit/restore), нулевой по токенам вотчдог ОС mpm-live-watch (коды 10..18, ORPHANED_CHILD_TASKS, пробуждение за 1–2 с), очистка фоновых задач (Background Task Drain), пост-приёмочная уборка (Subagent Reap), коммиты teamwork в локальную ветку (zero push), 3 режима оркестрации (T0 inline, скоростная матрица teamwork/swarm с Promote-on-Review, резервный invoke_subagent), пре-триаж сложности (Pre-Execution Complexity Triage), маршрутизация Research/Audit в teamwork/swarm и предохранитель T0 Circuit-Breaker (🔴), шлюз Pre-Dispatch T1 trivial opt-in & hard veto, Contract-First DISPATCH (file_contracts), замороженные acceptance_checks, Pre-Dispatch T3 Escalation, запрет самоправки Zero-Fix-On-Audit (🔴) и обязательность Rework Routing, аварийный 600s предохранитель, прозрачность по вехам, Pre-Wave снимок и Tilt Kill Switch, фоновый воркфлоу kit-wiki-sync, протоколы Reference-Aware Read-Once и Knowledge-First Boot, параллелизм батчей/тестов, /kit-bootstrap (--lite, --full, --migrate) и передача сессий.",
+  "description": "Нативная русскоязычная редакция правил, слэш-скиллов и ревьюера code-critic (MPM) для Antigravity: хук Deletion Shield и гард shell_heredoc_write (PreToolUse), mpm-git-guard (snapshot/audit/restore), нулевой по токенам вотчдог ОС mpm-live-watch (коды 10..19, NO_WRITE_TILT, мониторинг в Mode 3, пробуждение за 1–2 с), очистка фоновых задач (Background Task Drain), пост-приёмочная уборка (Subagent Reap), делегирование деплоя (Deploy/Verify Runner), запрет редиректов code-critic в репо, коммиты teamwork в локальную ветку (zero push), 3 режима оркестрации (T0 inline, скоростная матрица teamwork/swarm с Promote-on-Review, резервный invoke_subagent), пре-триаж сложности (Pre-Execution Complexity Triage), маршрутизация Research/Audit в teamwork/swarm и предохранитель T0 Circuit-Breaker (🔴), шлюз Pre-Dispatch T1 trivial opt-in & hard veto, Contract-First DISPATCH (file_contracts), замороженные acceptance_checks, Pre-Dispatch T3 Escalation, запрет самоправки Zero-Fix-On-Audit (🔴) и обязательность Rework Routing, аварийный 600s предохранитель, прозрачность по вехам, Pre-Wave снимок и Tilt Kill Switch, фоновый воркфлоу kit-wiki-sync, протоколы Reference-Aware Read-Once и Knowledge-First Boot, параллелизм батчей/тестов, /kit-bootstrap (--lite, --full, --migrate) и передача сессий.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
     "/kit-bootstrap --migrate",

@@ -524,6 +524,120 @@ class TestMpmLiveWatch(unittest.TestCase):
             data = json.loads(proc.stdout)
             self.assertEqual(data.get("alert"), "READ_ONLY_TILT")
 
+    def test_no_write_tilt_exit_nineteen(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            transcript = os.path.join(tmp_dir, "transcript.jsonl")
+            with open(transcript, "w") as f:
+                steps = [
+                    {"tool_calls": [{"name": "read_file", "args": {"Path": "src/a.ts"}}]},
+                    {"tool_calls": [{"name": "run_command", "args": {"CommandLine": "grep -n foo bar.ts"}}]},
+                    {"tool_calls": [{"name": "read_file", "args": {"Path": "src/b.ts"}}]},
+                    {"tool_calls": [{"name": "run_command", "args": {"CommandLine": "grep -n foo bar.ts"}}]},
+                ]
+                for s in steps:
+                    f.write(json.dumps(s) + "\n")
+
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    LIVE_WATCH_SCRIPT,
+                    "--transcript",
+                    transcript,
+                    "--interval",
+                    "0.05",
+                    "--read-tilt",
+                    "10",
+                    "--no-write-turns",
+                    "4",
+                    "--max-runtime",
+                    "1.0",
+                ],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(proc.returncode, 19)
+            data = json.loads(proc.stdout)
+            self.assertEqual(data.get("alert"), "NO_WRITE_TILT")
+            self.assertEqual(data.get("details", {}).get("no_write_turns"), 4)
+
+    def test_no_write_tilt_resets_on_edit_and_skips_read_only_role(self):
+        # 1) Resets on edit_file: 2 read/grep + 1 edit_file + 2 read/grep at cap 4 -> exits 0
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            transcript = os.path.join(tmp_dir, "transcript.jsonl")
+            with open(transcript, "w") as f:
+                steps = [
+                    {"tool_calls": [{"name": "read_file", "args": {"Path": "src/a.ts"}}]},
+                    {"tool_calls": [{"name": "run_command", "args": {"CommandLine": "grep -n foo bar.ts"}}]},
+                    {"tool_calls": [{"name": "edit_file", "args": {"Path": "src/a.ts", "Target": "foo", "Replacement": "bar"}}]},
+                    {"tool_calls": [{"name": "read_file", "args": {"Path": "src/b.ts"}}]},
+                    {"tool_calls": [{"name": "run_command", "args": {"CommandLine": "grep -n foo bar.ts"}}]},
+                ]
+                for s in steps:
+                    f.write(json.dumps(s) + "\n")
+
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    LIVE_WATCH_SCRIPT,
+                    "--transcript",
+                    transcript,
+                    "--interval",
+                    "0.05",
+                    "--read-tilt",
+                    "10",
+                    "--no-write-turns",
+                    "4",
+                    "--silent-grace",
+                    "0",
+                    "--max-runtime",
+                    "0.25",
+                ],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(proc.returncode, 0, f"Expected 0 but got {proc.returncode}: {proc.stdout}")
+
+        # 2) Skips read-only role: initial prompt + 6 read/grep at cap 4 -> exits 0
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            transcript = os.path.join(tmp_dir, "transcript.jsonl")
+            with open(transcript, "w") as f:
+                f.write(json.dumps({
+                    "type": "USER_INPUT",
+                    "content": "You are Code Critic ... Strict Read-Only audit posture for PR review."
+                }) + "\n")
+                steps = [
+                    {"tool_calls": [{"name": "read_file", "args": {"Path": "src/a.ts"}}]},
+                    {"tool_calls": [{"name": "run_command", "args": {"CommandLine": "grep -n foo bar.ts"}}]},
+                    {"tool_calls": [{"name": "read_file", "args": {"Path": "src/b.ts"}}]},
+                    {"tool_calls": [{"name": "run_command", "args": {"CommandLine": "grep -n foo bar.ts"}}]},
+                    {"tool_calls": [{"name": "read_file", "args": {"Path": "src/c.ts"}}]},
+                    {"tool_calls": [{"name": "run_command", "args": {"CommandLine": "grep -n foo bar.ts"}}]},
+                ]
+                for s in steps:
+                    f.write(json.dumps(s) + "\n")
+
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    LIVE_WATCH_SCRIPT,
+                    "--transcript",
+                    transcript,
+                    "--interval",
+                    "0.05",
+                    "--read-tilt",
+                    "10",
+                    "--no-write-turns",
+                    "4",
+                    "--silent-grace",
+                    "0",
+                    "--max-runtime",
+                    "0.25",
+                ],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(proc.returncode, 0, f"Expected 0 for read-only role but got {proc.returncode}: {proc.stdout}")
+
     def test_completed_transcript_no_false_coma(self):
         with tempfile.TemporaryDirectory() as tmp_dir:
             transcript = os.path.join(tmp_dir, "transcript.jsonl")
