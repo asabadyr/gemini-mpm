@@ -2,7 +2,7 @@
 
 {{TWO_SENTENCE_WORKSPACE_OVERVIEW}}
 
-> **Профиль правил (`Full`-адаптер `v2.6.0` + `agy-mpm-core`)**: Универсальные правила MPM (`00..04`, `20..28`), `/kit-bootstrap`, `/kit-architecture`, `/kit-handoff` и ревьюер `code-critic` загружаются из глобального плагина `agy-mpm-core` (`agy-mpm-core-ru`). Правила CI/CD, выкатки и эксплуатации проекта находятся в [`.agents/rules/10-project-operations.md`](file://{{WORKSPACE_PATH}}/.agents/rules/10-project-operations.md) (а границы конфиденциальности — в [`.agents/rules/11-project-confidentiality.md`](file://{{WORKSPACE_PATH}}/.agents/rules/11-project-confidentiality.md), если модуль включён).
+> **Профиль правил (`Full`-адаптер `v2.6.1` + `agy-mpm-core`)**: Универсальные правила MPM (`00..04`, `20..28`), `/kit-bootstrap`, `/kit-architecture`, `/kit-handoff` и ревьюер `code-critic` загружаются из глобального плагина `agy-mpm-core` (`agy-mpm-core-ru`). Правила CI/CD, выкатки и эксплуатации проекта находятся в [`.agents/rules/10-project-operations.md`](file://{{WORKSPACE_PATH}}/.agents/rules/10-project-operations.md) (а границы конфиденциальности — в [`.agents/rules/11-project-confidentiality.md`](file://{{WORKSPACE_PATH}}/.agents/rules/11-project-confidentiality.md), если модуль включён).
 
 ---
 
@@ -10,7 +10,7 @@
 1. **{{RED_LINE_1_TITLE}}**: {{RED_LINE_1_SUMMARY}}
 2. **{{RED_LINE_2_TITLE}}**: {{RED_LINE_2_SUMMARY}}
 3. **{{RED_LINE_3_TITLE}}**: {{RED_LINE_3_SUMMARY}}
-4. **Топология Git и песочниц субагентов**: {{GIT_TOPOLOGY_RED_LINE}} <!-- Топология Git, индексация явных путей, скоростная 5-ролевая матрица (Оркестратор, Исследователь, Разработчик, Ревьюеры, Постановщик) + Promote-on-Review, запрет самоправки Main Agent/Оркестратора после BLOCK/WARN от Критика (Zero-Fix-On-Audit, 🔴, обязательное следование Rework Routing), обязательный фоновый 3-агентный воркфлоу синхронизации вики kit-wiki-sync после APPROVE (04 §5), прозрачность по вехам (ссылки conversation://), непрерывный mpm-live-watch (коды 10..18, ORPHANED_CHILD_TASKS) + аварийный 600s предохранитель в оркестраторах субагентов при 0 schedule на Main Agent (без лишних таймеров; советуйте Send Now / Alt+M, Send Immediately, /btw при Queue Mode в Antigravity App >= v2.36.0), Background Task Drain, Post-Acceptance Subagent Reap, гард shell_heredoc_write (PreToolUse), Pre-Wave снимок и Scope-Escape Kill Switch -->
+4. **Топология Git и песочниц субагентов**: {{GIT_TOPOLOGY_RED_LINE}} <!-- Топология Git, индексация явных путей, скоростная 5-ролевая матрица (Оркестратор, Исследователь, Разработчик, Ревьюеры, Постановщик) + Promote-on-Review, пре-триаж сложности (Pre-Execution Complexity Triage: T0 Simple Q&A vs teamwork/swarm Research/Audit & T0 Circuit-Breaker), запрет самоправки Main Agent/Оркестратора после BLOCK/WARN от Критика (Zero-Fix-On-Audit, 🔴, обязательное следование Rework Routing), обязательный фоновый 3-агентный воркфлоу синхронизации вики kit-wiki-sync после APPROVE (04 §5), прозрачность по вехам (ссылки conversation://), непрерывный mpm-live-watch (коды 10..18, ORPHANED_CHILD_TASKS) + аварийный 600s предохранитель в оркестраторах субагентов при 0 schedule на Main Agent (без лишних таймеров; советуйте Send Now / Alt+M, Send Immediately, /btw при Queue Mode в Antigravity App >= v2.36.0), Background Task Drain, Post-Acceptance Subagent Reap, гард shell_heredoc_write (PreToolUse), Pre-Wave снимок и Scope-Escape Kill Switch -->
 5. **Конфиденциальность и секреты**: {{CONFIDENTIALITY_OR_SECRET_RED_LINE}}
 
 ---
