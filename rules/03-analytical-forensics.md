@@ -86,6 +86,7 @@ Orchestrator (Triage & Model Pinning)
 
 2. **Stage 1 — `Data Collector` (Facts-Only, Read-Only)**:
    - **Mandate**: Collect raw, unvarnished runtime facts into `scratch/<slug>/evidence.md` (e.g. live pod versions, container restart logs, exact DB document counts, schema fields, telemetry rates, queue backlogs).
+   - **Bounded Queries & Secret/PII Scrubbing (`🔴`)**: Enforce explicit `LIMIT` / batch caps, narrow time windows, and capped log/transcript excerpts (never unbounded `.toArray()`, `SELECT *`, or multi-MB full-file dumps). Scrub secret patterns (`sk-`, `ghp_`, `AKIA`, `npm_`, `xox`, `AIza`, PEM, Bearer tokens) and sensitive PII before writing `evidence.md` (honoring `.agents/rules/11-*` if present).
    - **Strict Boundaries**:
      * **STRICTLY FORBIDDEN** to run broad cross-service codebase sweeps or read dozens of source files. Local file reads are restricted to 1–2 schema, config, or endpoint contract definitions only if absent from `knowledge_refs`.
      * **STRICTLY FORBIDDEN** to spawn nested sub-workers or helper agents.
@@ -108,4 +109,4 @@ Orchestrator (Triage & Model Pinning)
      * Check for missed operational factors: upstream dependencies, transient network splits, concurrency races, or schema version divergence.
      * Verify safety invariants before recommending production interventions.
      * Return `APPROVE` or `BLOCK` (`WARM_FIX` / re-collect).
-   - *Note on Code Fixes*: If code edits are required, they do NOT execute during incident diagnosis; they enter the standard `Maker -> Code Critic` implementation loop (`01`/`02`) only after user approval or when code modifications are explicitly in scope.
+   - *Note on Remediation & Specialized Tracks*: Code fixes do NOT run during diagnosis; after approval they enter `Maker -> Code Critic` (`01`/`02`). For stateful infra rollouts (**Track 4**), schema DDL/backfills (**Track 5**, `<frontier-model> (High)`), or multi-repo/multi-MB transcript archaeology (**Track 6**), load **`/kit-orchestration`** (`references/tracks-4-5-6.md`).

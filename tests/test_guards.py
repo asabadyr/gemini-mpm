@@ -1267,10 +1267,10 @@ class TestWikiSyncWorkflow(unittest.TestCase):
             self.assertIn("Trivial documentation typo", res.get("reason", ""))
             self.assertEqual(len(agent_calls), 1)
             self.assertEqual(agent_calls[0].get("role"), "Wiki Analyst")
-            self.assertEqual(agent_calls[0].get("model"), "flash")
+            self.assertEqual(agent_calls[0].get("model"), "pro")
 
     def test_approve_on_first_pass(self):
-        """(4) Test Analyst -> Editor (flash) -> Reviewer (pro, APPROVE) -> APPROVED in 1 round."""
+        """(4) Test Analyst (pro) -> Editor (flash) -> Reviewer (pro, APPROVE) -> APPROVED in 1 round."""
         agent_calls = []
 
         async def mock_agent(**kwargs):
@@ -1332,7 +1332,7 @@ class TestWikiSyncWorkflow(unittest.TestCase):
             self.assertEqual(len(agent_calls), 3)
 
             # Check models
-            self.assertEqual(agent_calls[0].get("model"), "flash")
+            self.assertEqual(agent_calls[0].get("model"), "pro")
             self.assertEqual(agent_calls[1].get("model"), "flash")
             self.assertEqual(agent_calls[2].get("model"), "pro")
 
@@ -1416,6 +1416,7 @@ class TestWikiSyncWorkflow(unittest.TestCase):
             self.assertEqual(len(agent_calls), 5)
 
             # Model progression
+            self.assertEqual(agent_calls[0].get("model"), "pro")    # Analyst
             self.assertEqual(agent_calls[1].get("model"), "flash")  # Editor Round 1
             self.assertEqual(agent_calls[2].get("model"), "pro")    # Reviewer Round 1
             self.assertEqual(agent_calls[3].get("model"), "pro")    # Editor Round 2 (promoted!)

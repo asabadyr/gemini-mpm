@@ -8,135 +8,75 @@ description: "3-mode orchestration, T0 triage & breaker, Promote-on-Review, Zero
 ## 1. Execution Escalation Ladder
 | Scope Tier | Signals | Execution Mode |
 |---|---|---|
-| **Direct (Inline)** | Status check, simple Q&A (`00-INDEX`/`memories`), 1 wave `<=3` quick reads (0 scripts/probes), trivial `<20` LOC 1-step edit | **Mode 1 — Inline (Main Agent)** (zero subagent overhead) |
-| **Standard Multi-Step** | Multi-file changes, bugfix, feature (`20–500` LOC), test suites; multi-track R&D (`03` §4); prod incident troubleshooting (`03` §5) | **Mode 2 — Exact Multi-Agent (`teamwork` / `swarm`)** when matrix defined; otherwise **Mode 3 (`invoke_subagent`)** |
-| **Complex / Campaign** | `>500` LOC, cross-service/schema/auth redesign, deep forensics/audits, ambiguous trade-offs, long runs | Recommend `/plan` or `/grill-me` to align; execute via **Mode 2 (`teamwork` / `swarm`)** or `/boost` / `/goal` (use `/compact` or `/kit-handoff pause` as context grows) |
+| **Direct (`T0` Inline)** | Simple Q&A (`00-INDEX`/`memories`), 1 wave `<=3` quick reads (0 scripts/probes), trivial `<20` LOC 1-step edit | **Mode 1 — Inline (Main Agent)** (0 subagents) |
+| **Standard Multi-Step** | Multi-file changes (`20–500` LOC), tests; deterministic `1–3` file fixes; Track 2 R&D (`03` §4); Track 3 Incident (`03` §5) | **Mode 3 (`invoke_subagent`)** or **`/swarm`** for `1–3` files; **Mode 2 (`teamwork` / `/swarm`)** for multi-file campaigns |
+| **Complex / Ops / Forensics** | `>500` LOC, Track 4 Infra Rollout, Track 5 Schema/Backfill, Track 6 Cross-Repo/Transcript Forensics, ambiguous specs | `/plan` or `/grill-me`; **Mode 2 (`teamwork` / `/swarm`)** + **`/kit-orchestration`** (`tracks-4-5-6.md`) |
 
 ## 2. Asymmetric Maker–Checker & Pre-Dispatch Model + Effort Routing (`🔴`)
-Every non-trivial research, implementation, or testing workflow requires **at least 2 subagents**: **Maker** (investigates/implements/runs tests) + **Checker** (adversarial `code-critic` auditing diffs, call chains, edge cases, test quality, standing rules).
-- **Explicit Standing Override of `Model='inherit'`**: **NEVER** omit `Model` or default Explorers/Makers to `inherit`/`pro` + `Effort: High`. Makers run **1–2 tiers BELOW** max by default, reserving `pro` (or `inherit`) + `Effort: High` for Checker (`code-critic`) and true T3 tasks.
+Every non-trivial research, code, or test task requires **Maker** + context-isolated **Checker** (`code-critic`).
+- **Standing Override of `Model='inherit'`**: **NEVER** omit `Model` or default Explorers/Makers to `inherit`/`pro` + `Effort: High`. Default Makers `1–2` tiers below max, reserving `pro` (`inherit`) + `High` for Checker (`code-critic`) and true `T3` / `S1`–`S2` sensitive tasks (`02` §4).
 
 ### 2.1. Pre-Dispatch Complexity Rubric
-Select `Model` param + prompt `Effort:` header explicitly on every `invoke_subagent`:
+Set `Model` + prompt `Effort:` header explicitly on every `invoke_subagent`:
 
-| Tier | Archetype | `Model` | Prompt Header | Scope & Complexity |
+| Tier | Archetype | `Model` | Header | Scope & Complexity |
 |---|---|---|---|---|
-| **T0** | **Inline (Main Agent)** | *(none)* | *(inline)* | `<=3` quick reads in 1 wave, simple Q&A (`00-INDEX`/`memories`), `<20` LOC edit (0 subagents; NO compute/scripts/probes/tracing) |
-| **T1** | **Light (-2 lvls)** | `flash_lite` | `Effort: Low` | Zero design ambiguity, 1–3 files, mechanical transform, symbol/log grep, config/version/doc sync |
-| **T2a** | **Standard-Low (-1.5 lvls)** | `flash` | `Effort: Low` | Clear spec & existing pattern, 1–3 files (20–120 LOC), single module, routine CRUD/bugfix with known repro, basic unit tests |
-| **T2b** | **Standard-Med (-1 lvl)** | `flash` | `Effort: Medium` | Multi-file (2–6 files, 100–400 LOC), local interface/DRY extraction, `<=200` LOC God-file chunk, multi-case tests, scoped research/forensics |
-| **T3** | **Deep / Max (Top Tier)** | `pro` *(or `inherit`)* | `Effort: High` | **Mandatory default for Checker (`code-critic`)**; allowed for Maker **ONLY** on concurrency/locks, auth/crypto/tenant boundaries, subtle cross-service root-cause/stat forensics, multi-track audits, or after Promote-on-Review escalation |
+| **T0** | **Inline (Main Agent)** | *(none)* | *(inline)* | `<=3` quick reads in 1 wave, simple Q&A, `<20` LOC 1-step edit (0 scripts/probes/tracing) |
+| **T1** | **Light (-2 lvls)** | `flash_lite` | `Effort: Low` | Pure non-code docs/copy/metadata `<=3–5` files passing ALL 4 opt-in criteria & 0 `S1` vetoes (`02` §4) |
+| **T2a** | **Standard-Low (-1.5 lvls)** | `flash` | `Effort: Low` | Clear spec & pattern, `1–3` files (`20–120` LOC), single module, basic unit tests, 0 `S1` triggers |
+| **T2b** | **Standard-Med (-1 lvl)** | `flash` | `Effort: Medium` | `2–6` files (`100–400` LOC), local DRY/interface extraction, `<=200` LOC non-`S1` split, scoped research |
+| **T3** | **Deep / Max (Top Tier)** | `pro` *(or `inherit`)* | `Effort: High` | **Mandatory for Checker (`code-critic`)** & **ALL `S1`/`S2` sensitive tasks** (`02` §4), multi-track audits, or `Promote-on-Review` |
 
-- **Downward Tie-Breaker**: On boundary tasks between T1/T2a or T2b/T3 (outside auth, crypto, concurrency, or destructive migrations), start 1 tier lower and rely on `code-critic` (`pro` + `High`) + Promote-on-Review.
+- **Downward Tie-Breaker**: Between `T1/T2a` or `T2b/T3` (ONLY when ZERO `S1`/`S2` sensitive triggers apply), start 1 tier lower and rely on `code-critic` (`pro High`) + `Promote-on-Review`.
 
-### 2.2. Review-Driven Dynamic Model Promotion (Promote-on-Review)
-- **Platform Binding Rule**: Subagent `Model` is bound at `invoke_subagent` creation (`send_message` preserves model). Use `send_message` **ONLY** for `WARM_FIX` (mechanical slips or minor Effort bump within same model). To promote `Model` (+1/+2 tiers: `flash_lite Low` -> `flash Medium`, `flash Low/Med` -> `pro High`), spawn fresh `invoke_subagent`.
-- **4 Mandatory Promotion Triggers** (Stage 3.5, wave reviews, critic verdicts):
-  1. **Stage 3.5 Gate Stall**: 2 consecutive lint/typecheck/test failures on same subtask (promote before Strike 3 on low-tier model).
-  2. **Critic PROMOTE_MAKER Verdict**: `code-critic` returns `BLOCK` (or structural `WARN`) with `Rework Routing: PROMOTE_MAKER` (never bypassed by Main Agent/Orchestrator direct edits).
-  3. **Warm-Rework Bounce**: Warm `send_message` fix fails to clear `BLOCK` on retry #1.
-  4. **Mid-Flight Complexity Discovery**: Maker uncovers hidden cross-service coupling, race conditions, or auth/tenant impact (T3 scope).
-- **Clean Promotion Handoff (Anti-Anchoring)**: Pass promoted Maker **ONLY**: (a) original HSDF spec & contracts, (b) current `git status -s` / `git diff`, and (c) verbatim test error or `code-critic` `BLOCK` table. **STRIP** failed lower-tier Maker reasoning/narratives.
+### 2.2. Review-Driven Dynamic Model Promotion (`Promote-on-Review`)
+- **Platform Binding**: `invoke_subagent` binds `Model` at spawn (`send_message` preserves model). Use `send_message` **ONLY** for `WARM_FIX` (localized mechanical slips on same tier); spawn fresh `invoke_subagent` for `+1/+2` tier promotion.
+- **4 Mandatory Promotion Triggers**: (1) **2 Stage 3.5 Gate stalls** on same subtask; (2) Critic `BLOCK`/`WARN` with `Rework Routing: PROMOTE_MAKER`; (3) **Warm-rework bounce** failing retry #1; (4) **Mid-flight `S1`/`S2` discovery**.
+- **Clean Promotion Handoff (Anti-Anchoring)**: Pass promoted Maker **ONLY** original HSDF contracts, `git status -s` / `git diff`, and verbatim test error or Critic `BLOCK` table — **STRIP** failed lower-tier narratives.
 
-### 2.3. Exact Model + Effort Execution Flows (`teamwork` & `swarm` vs `invoke_subagent`)
-
-#### Why Standard `invoke_subagent` Cannot Pin Exact Models or Effort
-Standard `invoke_subagent` has 4 tier aliases (`Model: "flash_lite" | "flash" | "pro" | "inherit"`) without API `effort` (headers are soft hints; `send_message` preserves model). Use the 3 modes below for exact control.
-
-#### The 3 Execution Modes for Model & Effort Control
-1. **Mode 1 — `T0` Direct Inline (Main Agent)**:
-   - For status/simple Q&A (`00-INDEX`/`memories`), 1 wave of `<=3` quick reads without scripts or cluster/DB probes, or `<20` LOC 1-step edits directly in Main Agent with zero subagent overhead (never applies to audit rework once delegated; see §4).
-
-2. **Mode 2 — Exact Model + Effort Multi-Agent Flow (`teamwork` & Native `swarm`)**:
-   - **Mandatory** when `GEMINI.md`, `AGENTS.md`, or user defines an explicit `Role -> Exact Model + Effort` matrix, and recommended for multi-step `T1..T3` campaigns.
-   - **Velocity-Optimized 5-Role Matrix (Standard Default for `teamwork` / `swarm`)**:
-     * **1. Orchestrator (`Sentinel`, `teamwork_orchestrator`, coordinator)**: **`<fast-workhorse-model> (High)`** — eliminates dispatch & synthesis bottlenecks across turns.
-     * **2. Researcher & Analyst (`teamwork_explorer`, forensics/architecture)**: **`<frontier-model> (Medium)`** — cuts exploration latency with full analytical depth.
-     * **3. Developer & Tester (`teamwork_worker`, code/test implementation)**: **`<fast-workhorse-model> (High)`** — rapid velocity; escalates to `<frontier-model> (High)` on `Promote-on-Review` (2 Stage 3.5 stalls or `PROMOTE_MAKER` `BLOCK`).
-     * **4. Reviewers of All Kinds (`code-critic`, reviewer, challenger, victory auditor)**: **`<frontier-model> (High)`** — maximum frontier rigor for verification, challenge, and victory audit gates (except Pre-Dispatch `T1` Opt-In).
-     * **5. Task Setter / Spec Author (`teamwork_interviewer`, spec drafter)**: **`<frontier-model> (Medium)`** — structured problem framing without `High` overhead (bypassed via `[skip-interview]` when clarity `>=90%`).
-   - **Built-in `teamwork` Flow (`invoke_subagent(TypeName="teamwork")` / `/teamwork`)**:
-     Multi-agent pipeline (`Sentinel -> Task Interviewer -> Orchestrator -> explorer / worker / reviewer / challenger / victory_auditor`) with state in `.agents/teamwork/`.
-     * **Prompt-Top Matrix Rule (`🔴`)**: Subagent tree cannot inspect parent history. Prepend workspace's **Role -> Exact Model + Effort Matrix + `Promote-on-Review` Ladder** verbatim at prompt top (canonical in `GEMINI.md` / `AGENTS.md`).
-     * **Knowledge-First Subagent Boot (`🔴`)**: Subagents boot blank-slate. Orchestrator **MUST** pass `knowledge_refs:` in every `Prompt` (top with Role Matrix), `DISPATCH.md`, and `brief` (root `GEMINI.md`/`AGENTS.md`, `00-INDEX.md`, `memories.md`, 1–3 topic docs). Cold agents **MUST** read these in **first tool batch BEFORE** broad searches; **skip blind survey waves** and target files directly.
-     * **`[skip-interview]` Fast-Path**: Prefix `Prompt` with `[skip-interview]` when requirements, acceptance criteria, and file scopes are concrete (`>=90%` clear) to bypass `teamwork_interviewer` and jump straight to implementation; omit `[skip-interview]` on ambiguous tasks so the interviewer clarifies first.
-     * **Pre-Dispatch `T1` Trivial Opt-In (`🟡`)**: ONLY when ALL 4 Opt-In criteria pass and ZERO Hard Vetoes exist (`02` §4 — docs/copy/translations/bumps `<=3–5` files, 0 logic/infra/security/DB/guard changes), run worker on `<fast-workhorse-model> (Low)` (`flash_lite Low` fallback) and Reviewers on `<frontier-model> (Low)`; ANY Hard Veto/unexpected diff triggers `PROMOTE_REVIEWER -> <frontier-model> (High)` (and `PROMOTE_MAKER`). Default Reviewer is `<frontier-model> (High)`.
-     * **Pre-Dispatch `T3` Escalation (`🟡`)**: When `Explorer` / `Task Setter` detects `async locks / RwLock / shutdown coordination`, `auth/crypto/tenant boundaries`, or multi-table schema migrations, dispatch initial `teamwork_worker` directly on `<frontier-model> (High)` (skips wasteful `Iter1 -> BLOCK -> Iter2` cycle).
-     * **Contract-First `DISPATCH` & Frozen Checks**: `Explorer`/`Task Setter` compiles `file_contracts` (per-file touchpoints, boundary specs, schema keys) + immutable `acceptance_checks` into `DISPATCH.md` (`02` §2); shared multi-agent scratch lives in `<appDataDir>/scratch/<slug>/`.
-     * **`Promote-on-Review` inside `teamwork`**: Workers in `teamwork` are single-iteration (`handoff.md` -> never reused). On 2 Stage 3.5 stalls or `BLOCK`/`PROMOTE_MAKER`, orchestrator spawns `iter2` promoted to `<frontier-model> (High)` with clean unanchored `DISPATCH.md`. Reviewers and Victory Auditor remain unconditionally on `<frontier-model> (High)`.
-     * **Git Hygiene & Commit Lifecycle**: Ensure `.agents/teamwork/` is in `.gitignore`. Enforce local-branch lifecycle: snapshot via `<mpm-scripts>/mpm-py <mpm-scripts>/mpm-git-guard.py snapshot`, isolate edits in `teamwork/<slug>` branch (or worktree if dirty WIP), commit task paths strictly to local branch without push upon Victory PASS after secret-scan; ban blanket cleanup (use `<scratch>/` and `created_paths.txt`).
-   - **`teamwork` Anti-Latency & Visibility Guardrails (`🟡`)**:
-     * **Scope Fit & Workflow Routing**: Differentiate archetypes: (1) **Feature / Refactor (`01`/`02`)**: Maker + `code-critic` with disjoint file allowlists and frozen checks; (2) **Multi-Track R&D / Quant Forensics (`03` §4)**: parallel Analysts (`<frontier-model> (Medium)`) per track + adversarial Verifier (`<frontier-model> (High)`); (3) **Prod Incident Troubleshooting (`03` §5)**: lightweight sequential pipeline (`Collector` facts-only into `evidence.md` -> `Validator/Analyst` with max 2 re-collect loops -> `Strong Reviewer`). Never sweep 50+ files or spawn sub-workers before live facts are gathered! Simple Q&A (`00-INDEX`/`memories`) and `<=20` LOC 1-step fixes stay in `T0` inline.
-     * **Pre-Execution Triage & T0 Circuit-Breaker (`🔴`)**: Triage before running tools. `T0` is ONLY for simple Q&A in 1 wave of `<=3` quick reads without scripts, probes, or tracing. If an inline task needs scripts, DB/cluster probes, or `>1` round of `>400` LOC tracing, **ABORT inline execution immediately**; hand off to Mode 2 (`teamwork` / `swarm`) + adversarial Checker.
-     * **Visibility Routing Fit**: Prefer native `swarm` (exposes workers + live board in UI) when active; avoid burying 1–2 file tasks in 3-hop `Sentinel -> Orchestrator` trees.
-     * **Fast-Path Default**: Always prefix `Prompt` with `[skip-interview]` when requirements and files are identified to eliminate unnecessary interviewer round-trips.
-     * **Milestone Visibility & Child Links (`🟡`)**: Do NOT go mute (`"silently wait"`). Emit 1 concise update on wave launch and each **real phase transition** (`Survey -> Impl -> Critic -> Rework -> Victory`) with clickable `[Role](conversation://<id>)` links + assigned scope for every spawned child! Obey `Async Status Relay Anti-Loop Guard` (no timestamps, no `"Waiting..."` boilerplate, 0 updates when unchanged).
-     * **Continuous OS Watchdog & 600s Emergency Fallback (`🟡`)**: Orchestrators MUST NEVER sleep on unmonitored timers. **Main Agent Non-Blocking Rule (`🔴`)**: Root Main Agent (user chat) MUST **NEVER** arm `schedule(...)` timers and runs zero blocking watchers on root chat, avoiding artificial timer wakeups (Queue Mode queues follow-ups; use Send Now, Send Immediately, /btw, or split view), waking reactively ONLY on child `send_message` or user input! **Silent Mode 3 Watchdog**: When dispatching Maker via Mode 3 `invoke_subagent`, Root Main Agent launches silent zero-token `mpm-live-watch.py` (`WaitMsBeforeAsync=500`, `--parent-transcript <self.jsonl> --follow-children`, codes `10..19`), waking parent ONLY on crash/tilt, killed via `manage_task(kill)` on child completion. In background orchestrators (`teamwork_orchestrator`/`Sentinel`/coordinator), continuous monitor `<mpm-scripts>/mpm-py <mpm-scripts>/mpm-live-watch.py --transcript <child.jsonl> [--parent-transcript <self.jsonl>] --repo . --baseline <scratch>` (codes `10..19`, `--follow-children`, `WaitMsBeforeAsync=500`, kill via `manage_task` when done) pairs with single `600s` emergency switch `schedule(DurationSeconds=600, TimerCondition='any')`. Automatic `--follow-children` triggers `~1–2s` `Reactive Wakeup` on exits (`10..15` danger/loop/tilt/coma/escape, `16: CHILD_FINISHED_SILENT` ~15s, `17: TOOL_WAIT_STALL` ~60s, `18: ORPHANED_CHILD_TASKS`, `19: NO_WRITE_TILT` on Maker `>=35` tool turns with 0 edits). `hooks.json` invokes `./scripts/mpm-py` (`Python >= 3.8` stdlib-only pinned in `agy-mpm-core.env` or `.venv`); helper scripts run via `<mpm-scripts>/mpm-py <mpm-scripts>/<script>.py`; `PreToolUse` propagates to children.
-     * **Boot & Cache Synergy**: Combine Knowledge-First Boot with Cache-First gates to eliminate redundant survey waves and avoid recomputing existing data.
-   - **Native `swarm` Flow (when `native_swarm` tools `swarm`, `post_message`, `read_board`, `swarm_wait` are active)**:
-     * Inspect exact catalog and live quota via `swarm{action:"models"}`.
-     * Pin exact model + effort IDs per worker via `swarm{action:"add", name:"<role>", model:"<exact-model-id>", workspace:"inherit"|"share"|"branch", brief:"..."}` mapping to the 5-role velocity matrix (workspace/user Role Matrix overrides `swarm`'s default same-model rule).
-     * **Live In-Place Promotion**: Switch a `waiting` worker's model+effort dynamically via `swarm{action:"model", name:"<worker>", model:"<promoted-model-id>"}` while keeping conversation history (or `add` fresh worker when clean anti-anchoring reset is needed for `PROMOTE_MAKER`).
-
-3. **Mode 3 — Coarse `invoke_subagent` Fallback (`Model: flash_lite | flash | pro | inherit`)**:
-   - Used when no exact model/effort matrix is required or when `teamwork`/`swarm` is unavailable in the host session. Follows standard `T1..T3` pre-dispatch rubric and spawns a fresh `invoke_subagent` on Promote-on-Review. When dispatching Maker directly, Root Main Agent launches silent `mpm-live-watch.py` (`WaitMsBeforeAsync=500`, `--parent-transcript <self.jsonl> --follow-children`, codes `10..19`), killed via `manage_task` on child completion.
-
-#### Standing Schedule Cron Ban (`🔴`)
-- **Ban Standing `schedule` Crons in Interactive Chats (`🔴`)**: Never run recurring crons via in-chat `schedule` (keeps session stuck in `Running`); extract standing schedules to **Scheduled Automations (`~/.gemini/config/sidecars/`)**, isolating code-editing monitors in dedicated worktrees.
+### 2.3. Execution Modes (`Mode 1..3`) & Playbook Routing (`kit-orchestration`)
+Standard `invoke_subagent` has 4 coarse tier aliases (`flash_lite | flash | pro | inherit`) without API `effort` (use Mode 2 when exact matrix pinning is configured).
+1. **Mode 1 — `T0` Direct Inline**: `<=3` quick reads in 1 wave (0 scripts/probes/tracing) or `<20` LOC 1-step edit (banned for delegated audit rework; see §4).
+2. **Mode 2 — Exact Model + Effort (`teamwork` & Native `/swarm`)** *(full runbooks in `/kit-orchestration`)*:
+   - **Velocity-Optimized 5-Role Matrix**:
+     1. **Orchestrator** (`Sentinel`, `teamwork_orchestrator`, coordinator): **`<fast-workhorse-model> (High)`**
+     2. **Researcher & Analyst** (`teamwork_explorer`, forensics): **`<frontier-model> (Medium)`**
+     3. **Developer & Tester** (`teamwork_worker`, code/test): **`<fast-workhorse-model> (High)`** (escalates to `<frontier-model> (High)` on `Promote-on-Review`, or upfront on `S1`/`S2` per `02` §4)
+     4. **Reviewers of All Kinds** (`code-critic`, `reviewer`, `challenger`, `victory_auditor`): **`<frontier-model> (High)`** (except 4-of-4 `T1` Opt-In `02` §4)
+     5. **Task Setter / Spec Author** (`teamwork_interviewer`): **`<frontier-model> (Medium)`** (skip via `[skip-interview]` at `>=90%` clarity)
+   - **Immutable `teamwork` Graph & Track Routing (`🔴`)**: Built-in `TypeName="teamwork"` runs a fixed internal graph (`Sentinel -> interviewer -> orchestrator -> ...`; `[skip-interview]` only). **Route deterministic `1–3` file fixes AWAY from `teamwork`** to Mode 3 `invoke_subagent` or `/swarm`! Route **Track 4** (Deploy/Rollout `>30–60s`), **Track 5** (Data/Schema/Backfills at `<frontier-model> (High)`), **Track 6** (Cross-Repo/Transcript Forensics) to **`/kit-orchestration`** (`references/tracks-4-5-6.md`); route **Multi-Track R&D** to `03` §4 and **Prod Incident** (`Collector -> Validator/Analyst -> Strong Reviewer`) to `03` §5.
+   - **`teamwork` Invariants (`🔴`)**: Prepend Role Matrix + `knowledge_refs:` (`GEMINI.md`/`AGENTS.md`, `00-INDEX.md`, `memories.md`, topic docs) at prompt/DISPATCH top; prefix `[skip-interview]` when clear; compile `file_contracts` + frozen `acceptance_checks`; keep shared scratch in `<appDataDir>/scratch/<slug>/`; promote workers via fresh `iterN+1` `<frontier-model> (High)`. Ensure `.agents/teamwork/` is in `.gitignore`; isolate edits in `teamwork/<slug>` branch (or worktree if dirty WIP), run `mpm-git-guard.py snapshot` before & `secret-scan` after Victory PASS, commit explicit task paths **strictly to local branch with ZERO push**, and track created files in `created_paths.txt` (ban blanket cleanup).
+   - **Native `/swarm` & Mandatory `open_board` Echo (`🔴`)**: Respect `disable-model-invocation: true` (call `swarm` ONLY on explicit `/swarm`, active swarm, or explicit skill). Pin role models via `swarm{models}` + `swarm{add}` (Role Matrix + `S1`/`S2` override `swarm`'s same-model default), promote via `swarm{model}` (or fresh `add`), load `swarm_pane` (`plan.json`). **Mandatory `Echo open_board`**: whenever `open_board` is non-empty, echo `open_board` verbatim on its own line on Wave 1 launch, every phase transition, and every status reply (never fabricate `sidecar://` links in `teamwork`/Mode 3; emit `[Role](conversation://<id>)` instead).
+   - **Watchdogs & Non-Blocking Main Agent (`🔴`)**: Root Main Agent arms **0 `schedule(...)` timers** and 0 blocking watchers during `teamwork`/`swarm` (Queue Mode queues follow-ups: users use `Send Now` `Alt+M`, `Send Immediately`, `/btw`, or Split View `Cmd+D`). Mode 3 Makers use silent zero-token `mpm-live-watch.py` (`WaitMsBeforeAsync=500`, `--parent-transcript <self.jsonl> --follow-children`, codes `10..19`, killed via `manage_task` on finish). Background orchestrators pair `mpm-live-watch.py` (`--follow-children`, codes `10..19` incl. `16: CHILD_FINISHED_SILENT`, `17: TOOL_WAIT_STALL`, `18: ORPHANED_CHILD_TASKS`, `19: NO_WRITE_TILT` >=35 turns) + single `600s` fallback `schedule(DurationSeconds=600, TimerCondition='any')`. `hooks.json` runs `./scripts/mpm-py` (`Python >= 3.8` stdlib, pinned in `agy-mpm-core.env`/`.venv`, propagates to children).
+3. **Mode 3 — Coarse `invoke_subagent` Fallback**: `T1..T3` rubric + silent `mpm-live-watch.py` + fresh promoted spawn on `PROMOTE_MAKER`.
+- **Standing Schedule Cron Ban (`🔴`)**: Never run recurring crons via in-chat `schedule`; extract standing jobs to Scheduled Automations (`~/.gemini/config/sidecars/`).
 
 ## 3. Wave Parallelism & `<workspace>/.git` Precondition (`🔴`)
-- **Wave Dispatch Only**:
-  1. **Wave 0**: Freeze shared types, schemas, and call contracts.
-  2. **Wave 1**: Dispatch parallel Makers on **strictly disjoint file allowlists** (never parallelize coupled bugs or overlapping files in a shared working tree).
-  3. **Wave 2**: Integrate, run full test suite, and invoke Checker.
-- **`<workspace>/.git` Check Before Worktree Isolation**: Verify `<workspace>/.git` exists **before** passing `Workspace="share"` or `"branch"` to `invoke_subagent`.
-  - **Umbrella / Non-Git Root Fallback**: Multi-repo parent folders lacking root `.git` fail on `Workspace="share"|"branch"`. Use `Workspace="inherit"` with disjoint sub-repo ownership, or run `git -C <subrepo> worktree add`.
-  - **Incremental `wip:` Commits**: Permitted **exclusively** inside isolated `Workspace="share"|"branch"` or dedicated worktrees so interrupted sandboxes retain progress; forbidden in shared dirty trees unless requested.
+- **Wave Dispatch**: **Wave 0** freeze shared contracts/types -> **Wave 1** parallel Makers on **strictly disjoint `scope_allowlist`s** -> **Wave 2** integrate, test, invoke Checker.
+- **`<workspace>/.git` Precondition**: Verify `<workspace>/.git` exists before passing `Workspace="share"|"branch"`. In non-git multi-repo umbrellas, use `Workspace="inherit"` with disjoint sub-repo ownership or `git -C <subrepo> worktree add`. Incremental `wip:` commits are allowed **only** inside isolated `"share"`/`"branch"` worktrees.
 
-## 4. Batching, Stage 3.5 Gate & Warm vs Promoted Continuation
+## 4. Batching, Gates, Zero-Fix-On-Audit & Lifecycle (`🔴`)
 | Mechanism | Rule |
 |---|---|
-| **Pre-Execution Triage & `T0` Circuit-Breaker (`🔴`)** | Triage first: `T0` is ONLY for simple Q&A (1 wave `<=3` quick reads; 0 scripts/probes/tracing). If exceeded or probes/scripts needed, **ABORT inline immediately**; hand off to Mode 2 (`teamwork` / `swarm`) + Checker per §2.3 |
-| **Knowledge-First Boot & Anti-Cold-Survey (`🔴`)** | Parent passes `knowledge_refs:` in HSDF/briefs. Subagents **MUST** read `GEMINI.md`/`AGENTS.md`, `00-INDEX.md`, and `memories.md` before broad scans. Skip blind survey waves when knowledge base maps architecture. |
-| **Cache-First Gate (`🟡`)** | When `>=75%` of requested data exists in cached files/scratch, **NEVER** recompute from scratch—slice/render inline or via a `T1` (`Low/Medium`) helper |
-| **Cohesive Batching** | Bundle `implement + lint + typecheck + run tests + return raw output` into `5–7` cohesive delegations/session rather than `20+` micro-dispatches |
-| **Stage 3.5 Gate** | Maker **MUST** pass build, lint, typecheck, and relevant tests before Main Agent dispatches Checker |
-| **Warm `send_message` (`WARM_FIX`)** | Use `send_message(Recipient=conversationId)` **only** for localized mechanical slips within the same model tier (zero context reload) |
-| **Promoted `invoke_subagent` (`PROMOTE_MAKER`)** | Spawn a fresh subagent with clean unanchored handoff whenever promoting model tier (+1/+2), when role changes (`Research -> Maker`, `Maker -> Critic`), or scope expands |
-| **Stream-Timeout False-Liveness Check** | Inspect tail of subagent `transcript.jsonl` (not `lastStepTime` alone) to catch repeated `The stream was interrupted` loops from oversized `write_file` |
-| **Post-Acceptance Subagent Reap (`🔴`)** | On child `send_message` / `manage_subagents(Action="list")`: if reported child is in `waiting_for_dependents`, warn and `kill` it. After final `APPROVE` (when `WARM_FIX` unneeded), call `manage_subagents(Action="list")` and `kill`/`kill_all` finished workers so idle subagents do not hold parent queue locks |
-| **Async Status Relay Anti-Loop Guard (`🔴`)** | Intermediate `<SYSTEM_MESSAGE>` from `teamwork`/`swarm`: reply in **1 plain sentence with ZERO log prefixes** (no timestamps, headers, bullets, `Waiting...`). Enforce **1 message -> 1 plain sentence, 0 speculative next phases, 0 tool calls on deliverables** until final sign-off |
-| **Zero-Fix-On-Audit & Acceptance (`🔴`)** | Main Agent owns acceptance but **NEVER** fixes audit findings directly once delegated: neither Main Agent nor Orchestrator may edit code, tests, or configs to resolve Checker `BLOCK`/`WARN`. **No `T0` Bypass**: `T0` Inline (`<20` LOC) **NEVER** applies to audit rework unless user explicitly commands direct edits. **Mandatory `Rework Routing`**: honor Checker's routing (`WARM_FIX` -> Maker via `send_message`; `PROMOTE_MAKER` -> fresh promoted Maker; `PROMOTE_REVIEWER` -> promoted Checker), re-auditing until `APPROVE`. **Delegated Deploy/Verify Runner**: heavy post-`APPROVE` `build / Cloud Build / docker build / kubectl rollout / live verify` (`>30–60s`) MUST run via a delegated `Deploy/Verify Runner` subagent (or inside `teamwork`), NEVER running 30m inline in Main Agent |
-| **Post-Task Wiki Sync (`🔴`)** | After reviewed task reaches `APPROVE`/`PASS` in repos with `.agents/knowledge/`, launch non-blocking `run_workflow` (`<mpm-scripts>/wiki_sync_workflow.py`, `WaitMsBeforeAsync=0`) per `04` §5 (3-agent loop; never self-edit wiki in Main Agent or loop on completion) |
-| **Reference-Aware `Read-Once` & `Symbol-First` (`🟡`)** | Read `scope_allowlist` + tests + real code references (imports, base classes, interfaces, callers/callees, shared types); general/DRY audits unrestricted; ban duplicate reads, blind 100-line stepping, and unanchored cold surveys per §5 |
+| **Pre-Triage & `T0` Breaker (`🔴`)** | Triage first (`S1`/`S2` checks + Track routing). `T0` is ONLY 1 wave `<=3` quick reads (0 scripts/probes/tracing). If exceeded, **ABORT inline immediately** and delegate per §2.3 |
+| **Knowledge-First Boot (`🔴`)** | Pass `knowledge_refs:` (`GEMINI.md`, `00-INDEX.md`, `memories.md`, topic docs) in every prompt/DISPATCH/brief; workers read them in Step 0 before scanning source |
+| **Cache-First Gate (`🟡`)** | When `>=75%` of requested data exists on disk/scratch, **NEVER** recompute from scratch — slice/render inline or via `T1` helper |
+| **Cohesive Batching & Stage 3.5** | Bundle `implement + lint + typecheck + test + raw stdout` into `5–7` cohesive batches/session; Maker MUST pass build/lint/typecheck/tests before Checker |
+| **Warm vs Promoted Rework** | `WARM_FIX` -> `send_message(Recipient=id)`; `PROMOTE_MAKER` / scope shift -> fresh higher-tier `invoke_subagent` with unanchored handoff; audit `transcript.jsonl` tail for repeated `stream interrupted` loops |
+| **Task Drain & Subagent Reap (`🔴`)** | Makers call `manage_task(list)` and `kill` all non-daemon tasks before `send_message`. Parents kill any child in `waiting_for_dependents` and run `manage_subagents(list/kill/kill_all)` after final `APPROVE` |
+| **Visibility & Relay Anti-Loop (`🔴`)** | Emit 1 update on wave launch + real phase transitions with `[Role](conversation://<id>)` + scope (`+ open_board` in `/swarm`). Intermediate `<SYSTEM_MESSAGE>` -> reply in **1 plain sentence, 0 log prefixes/timestamps/bullets/`Waiting...`, 0 speculative phases, 0 deliverable tool calls** |
+| **Zero-Fix-On-Audit (`🔴`)** | Once delegated, **NEITHER Main Agent NOR Orchestrator edits code/tests/configs to fix Checker `BLOCK`/`WARN`** (`T0` `<20` LOC banned unless user explicitly overrides). Obey `Rework Routing` until Checker `APPROVE` |
+| **Deploy Delegation (`🔴`)** | Heavy post-`APPROVE` build/Cloud Build/docker/rollout/verify (`>30–60s`) MUST run via **`/kit-orchestration` Track 4**, never 30m inline in Main Agent |
+| **Post-Task Wiki Sync (`🔴`)** | After reviewed task reaches `APPROVE`/`PASS` in repos with `.agents/knowledge/`, launch non-blocking `run_workflow` (`<mpm-scripts>/wiki_sync_workflow.py`, `WaitMsBeforeAsync=0`) per `04` §5 |
+| **Reference-Aware `Read-Once` (`🟡`)** | Follow `scope_allowlist` + tests + real code refs (`imports`, base classes, callers/callees); general/DRY audits unrestricted; ban duplicate reads & blind 100-line stepping per §5 |
 
 ## 5. Reference-Aware `Read-Once` & `Symbol-First` Protocol (`🟡`)
-
-### 5.1. Mode-Calibrated Read Scope (Zero Foot-Guns)
-- **Targeted Coding / Bugfix**: Read `scope_allowlist` + target tests + real code references (`imports`, base classes, interfaces, callers/callees, shared types/configs) to needed hop depth. Ban ONLY unreferenced curiosity reads (unrelated sibling code, other-env YAMLs, blanket dumps) without reference/search hit.
-- **General Analysis / DRY / Similarity Audit**: Cross-module `grep -rn` and multi-file pattern reads are **explicitly unrestricted**—discover via `00-INDEX.md` + `grep -rn` first, reading exact matched regions.
-
-### 5.2. 4 Universal Anti-Waste Rules (for ALL agents)
-1. **`Read-Once` (No Duplicate Reads)**: Never re-read an unchanged `(file, line_range)` twice in same conversation; keep read signatures in notes until edits invalidate them.
-2. **No Blind 100-Line Stepping**: For cohesive files `<=600–800` lines that must be understood, fetch needed scope in **1** `read_file` call (returns up to `800` lines) rather than stepping `1-100`, `101-200`.
-3. **`Grep-Before-Read` on Large Files (`>400` lines)**: Run `grep -n` first to pinpoint exact symbol/reference lines, fetching **1** targeted block per symbol/call-site (including across `import` references).
-4. **Contract-First `DISPATCH` & Anchors (`Explorer -> Developer`)**: `Explorer`/`Task Setter` deliverables (`handoff.md`, `DISPATCH.md`) pass `read_anchors:`, `file_contracts:`, and frozen `acceptance_checks` so Developers start immediately without cold re-exploration (tracing new references unrestricted).
+- **Mode-Calibrated Read Scope**: Targeted coding reads `scope_allowlist` + tests + real code refs (`imports`, callers/callees, interfaces, shared configs) to needed hop depth (ban only unreferenced curiosity dumps). General DRY/similarity audits allow unrestricted `grep -rn` + matched region reads.
+- **4 Universal Anti-Waste Rules**: (1) **`Read-Once`** — never re-read an unchanged `(file, line_range)`; (2) **No 100-Line Stepping** — read `<=600–800` line files in **1** call; (3) **`Grep-Before-Read`** on `>400` LOC files before fetching targeted blocks; (4) **Contract-First `DISPATCH`** passes `read_anchors:`, `file_contracts:`, and frozen `acceptance_checks`.
 
 ## 6. Active Watchdog, Tilt Detection & Rollback Control (`🔴`)
-
-### 6.1. Pre-Wave Safety Snapshot (`Pre-Mutation Guard`)
-- **Isolation Preference**: Prefer `Workspace="share"` for parallel or risky edits (`kill` cleanly deletes the isolated working copy).
-- **Inherit Pre-Wave Dirty Baseline**: In shared `Workspace="inherit"`, capture a pre-wave baseline before spawning editing workers:
-  1. Record `git status -s` dirty state.
-  2. Capture tracked+untracked baseline via `<mpm-scripts>/mpm-py <mpm-scripts>/mpm-git-guard.py snapshot --repo . --out <scratch>` (captures WIP into `baseline-meta.json`, `baseline-untracked.txt`, stash SHA, pre-wave-backup.tar.gz; `git stash create` misses `??` files). In non-git umbrella dirs, archive `scope_allowlist` into `<scratch>/pre-wave-backup/`.
-
-### 6.2. 3-Point Liveness & Tilt Audit
-Audited on any `mpm-live-watch` alert, phase change, or `600s` emergency watchdog wakeup—**NEVER** trust `progress.md` or `lastStepTime` alone:
-1. **Coma / Error-Loop Check**:
-   - Inspect last 5 steps of child `transcript.jsonl` and active processes (`manage_task` or `ps`).
-   - If `>=3–4m` idle with no active build/test PID, or `>=2` consecutive identical errors (interrupted stream, artifact error, missing symbol) -> **instant `kill` + clean respawn** (`PROMOTE_MAKER` after repeated failure).
-2. **Early Tilt Detector**:
-   - If `>=10–15` tool steps pass without progress, `Read-Once` thrashing occurs (re-reading identical regions), diffs oscillate, or agent attempts to weaken tests/fixtures -> **instant `kill` + reslice/promote**.
-3. **Scope-Escape & Deletion Kill Switch**:
-   - Run `<mpm-scripts>/mpm-py <mpm-scripts>/mpm-git-guard.py audit --repo . --baseline <scratch>` and audit `transcript.jsonl` commands.
-   - Any unapproved edit outside `scope_allowlist`, deleted tracked file, missing baseline untracked file, or banned command (`git clean`, `git reset --hard`, `git checkout --`, `git restore`, `rm`) -> **instant `kill` + run `mpm-git-guard.py restore`** (restores missing WIP from archive!).
+- **Pre-Wave Snapshot**: Prefer `Workspace="share"`. In shared `Workspace="inherit"`, capture `git status -s` + `<mpm-scripts>/mpm-py <mpm-scripts>/mpm-git-guard.py snapshot --repo . --out <scratch>` (or archive `scope_allowlist` in non-git umbrellas).
+- **3-Point Liveness & Tilt Audit** *(on `mpm-live-watch` alert, phase change, or `600s` fallback — never trust `progress.md` / `lastStepTime` alone)*:
+  1. **Coma / Error-Loop**: Inspect last 5 `transcript.jsonl` steps + `manage_task`/`ps`; `>=3–4m` idle w/o CPU or `>=2` identical errors -> **`kill` + respawn** (`PROMOTE_MAKER` on repeat).
+  2. **Early Tilt**: `>=10–15` tool steps without progress, `Read-Once` thrashing, oscillating diffs, or test-weakening -> **`kill` + reslice/promote**.
+  3. **Scope-Escape & Deletion Kill Switch**: Run `<mpm-scripts>/mpm-py <mpm-scripts>/mpm-git-guard.py audit --repo . --baseline <scratch>`; unapproved out-of-scope edits, deleted tracked/baseline files, or banned commands (`git clean`, `reset --hard`, `checkout --`, `restore`, `rm`) -> **`kill` + `mpm-git-guard.py restore`**.

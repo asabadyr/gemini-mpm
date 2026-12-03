@@ -42,7 +42,7 @@ run_workflow(
 
 ```mermaid
 flowchart TD
-    A["Входной контекст задачи\n(changed_files, task_summary, review_lessons)"] --> B["1. Wiki Analyst\n(flash / Low-Medium)\nАнализ 00-INDEX и документов"]
+    A["Входной контекст задачи\n(changed_files, task_summary, review_lessons)"] --> B["1. Wiki Analyst\n(pro / High)\nАнализ 00-INDEX и документов"]
     B --> C{"Требуется ли\nобновление базы знаний?"}
     C -- "needs_update: false" --> D["Завершение без правок"]
     C -- "needs_update: true\n(edit_plan)" --> E["2. Wiki Editor\n(flash / Medium -> pro при ретрае)\nТочечная правка документов"]
@@ -54,7 +54,7 @@ flowchart TD
     I -- "Нет (3-Strike)" --> J["Остановка и эскалация\nпользователю"]
 ```
 
-### 1. `Wiki Analyst` (`flash`, `Effort: Medium`)
+### 1. `Wiki Analyst` (`pro`, `Effort: High`)
 - **Задача**: читает `.agents/knowledge/00-INDEX.md`, `memories.md` и релевантные доменные документы.
 - **Анализ**: сопоставляет изменённые файлы и выводы задачи с текущими статьями базы знаний.
 - **Результат**: формирует структурированный `edit_plan` с точным перечнем файлов, разделов и изменений, либо возвращает `needs_update: false` (если изменения не затрагивают архитектуру, инварианты или правила).

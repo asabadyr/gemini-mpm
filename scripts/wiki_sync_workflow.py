@@ -222,7 +222,7 @@ async def run_wiki_sync(
 
     # Phase 1: Wiki Analyst
     _phase("Phase 1 — Wiki Analysis")
-    _log("Starting Phase 1: Wiki Analyst...")
+    _log("Starting Phase 1: Wiki Analyst (model=pro)...")
 
     analyst_prompt = (
         f"You are the Wiki Analyst in a background documentation synchronization workflow.\n"
@@ -250,7 +250,7 @@ async def run_wiki_sync(
         prompt=analyst_prompt,
         schema=ANALYST_SCHEMA,
         role="Wiki Analyst",
-        model="flash",
+        model="pro",
     )
 
     if not isinstance(analyst_result, dict):

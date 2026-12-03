@@ -38,7 +38,7 @@ Format every entry as a single line: `- [YYYY-MM-DD] <concise, actionable fact>`
 ## 5. Post-Task Hierarchical Wiki Sync (3-Agent Background Flow) (`🔴`)
 - **Mandatory Non-Blocking Trigger**: After any code-reviewed task reaches `APPROVE` / `PASS` in workspaces containing `.agents/knowledge/`, launch post-task wiki sync via non-blocking `run_workflow(ScriptPath="<mpm-scripts>/wiki_sync_workflow.py", WaitMsBeforeAsync=0, Args={...})` (where `<mpm-scripts> = ${AGY_PLUGINS_DIR:-$HOME/.gemini/config/plugins}/agy-mpm-core/scripts`, passing resolved absolute path).
 - **3-Agent Isolated Pipeline**:
-  1. **Wiki Analyst (`flash`, low effort)**: Inspects task summary, git diff, and authority index (`00-INDEX.md`) to produce a concrete `edit_plan` (or `{needs_update: false}` for cosmetic/no-op code refactors).
+  1. **Wiki Analyst (`pro`, high effort)**: Inspects task summary, git diff, and authority index (`00-INDEX.md`) to produce a concrete `edit_plan` (or `{needs_update: false}` for cosmetic/no-op code refactors).
   2. **Wiki Editor (`flash`, medium effort; promotes to `pro` on retry)**: Applies the `edit_plan` to `.agents/knowledge/`, `GEMINI.md`, `00-INDEX.md`, and `memories.md` adhering strictly to Section 2 FIFO caps and Section 3 timestamps.
   3. **Wiki Reviewer (`pro`, high effort, adversarial context-isolation)**: Audits edits against codebase truth and rule `04` standards. On `BLOCK`, returns structured `findings` to the Wiki Editor for up to 3 rework rounds.
 - **Doc-Only Boundary (`🔴`)**: Wiki sync agents MUST NEVER modify application source code, tests, or deployment configs, and MUST NEVER execute `git commit`, `push`, `checkout`, `reset`, or `rm`.

@@ -1,0 +1,37 @@
+---
+name: kit-orchestration
+description: "Расширенные плейбуки оркестрации для 6 дискретных треков (Деплой/Инфра, Миграции БД/Схем/Паритет, Глубокая кросс-репо/лог форензика), неизменяемости built-in teamwork, маршрутизации 1–3 файлов и нативного /swarm (обязательный Echo open_board и swarm_pane)."
+---
+
+# `/kit-orchestration` — Дискретные треки и плейбуки оркестрации (`v2.8.0`)
+
+Скилл выносит развёрнутые операционные, миграционные, форензик- и роевые плейбуки из всегда загруженного правила `01-orchestration.md` в режим прогрессивного раскрытия, удерживая `rules/` далеко ниже жёсткого лимита Antigravity в `24,000` байт.
+
+---
+
+## 1. Карта всех 6 дискретных треков (+ фоновый `kit-wiki-sync`)
+
+Перед запуском инструментов классифицируй задачу и выбери ровно тот трек, который соответствует риску и типу работы:
+
+| Трек | Триггер входа | Порядок стадий и профили моделей | Обязательные шлюзы и справочник |
+|---|---|---|---|
+| **Трек 1: Код, рефакторинг и багфикс** | Фичи, фиксы, тесты, безопасная декомпозиция God-файлов (`<=200` LOC за шаг) | `Explorer` (`<frontier-model> (Medium)`) -> `Maker` (`<fast-workhorse-model> (High)` или `<frontier-model> (High)` при `S1`/`S2`) -> `code-critic` (`<frontier-model> (High)`) | `01` + `02` (`Stage 3.5`, `Zero-Fix-On-Audit`, `Promote-on-Review`, `S1`/`S2`) |
+| **Трек 2: Многотрековое R&D и стат. форензика** | `>=2` независимых исследовательских трека, расчёты (`scipy`/`numpy`), сравнительные бенчмарки | Декомпозиция -> Параллельные `Analysts` (`<frontier-model> (Medium)`) -> Адверсарный `Verifier` (`<frontier-model> (High)`) | `03` §1–§4 (`Visible Self-Check`, сырые артефакты) |
+| **Трек 3: Траблшутинг прод-инцидентов** | Падение подов, деградация очередей, сбой вебхуков/интеграций, аномалия данных | `Collector` (`<fast-workhorse-model> (Low/Med/High)`, только факты -> `evidence.md`) -> `Validator/Analyst` (`<frontier-model> (Medium)`, макс. 2 добора) -> `Strong Reviewer` (`<frontier-model> (High)`) | `03` §5 (`LIMIT`, временное окно, редакция секретов/ПДн, 0 коврового чтения кода) |
+| **Трек 4: Деплой и инфра-роллаут** | Docker/Cloud Build, GKE/K8s rollout, Helm, Terraform, VPS/CI-CD, секреты/env, верификация `>30–60с` | `Pre-Flight Checker` (`<frontier-model> (High)`) -> Подтверждение Prod -> `Deploy Runner` (`<fast-workhorse-model> (High)`, стоп и эскалация при сбое) -> `Post-Deploy Verifier` (`<frontier-model> (High)`) | [`./references/tracks-4-5-6.md`](./references/tracks-4-5-6.md) (`rollout_plan.md`, снимок реплик, `rollback_cmd`) |
+| **Трек 5: Данные, схемы и стейтфул-миграции** | SQL/Mongo/ClickHouse DDL, TTL/индексы, **неэфемерные бэкфиллы**, переписывание паритета `Batch == Streaming` | `Impact & Invariant Analyst` (`<frontier-model> (High)`) -> `Migration Maker + Dry-Run` (`<frontier-model> (High)`, 0 даунгрейда на `workhorse`!) -> `DBA / Parity Critic` (`<frontier-model> (High)`) | [`./references/tracks-4-5-6.md`](./references/tracks-4-5-6.md) (`migration_plan.md`, бэкап/базовый снимок, подтверждение Prod) |
+| **Трек 6: Глубокая кросс-репо / транскрипт-форензика** | Поиск по истории чатов (`transcript.jsonl` на десятки МБ), кросс-аудит `>5` репо | `Index Surveyor` (`<fast-workhorse-model> (High)`, только `rg`/`grep`/`find` + редакция секретов -> `search_targets.json`) -> `Partitioned Analysts` (`<frontier-model> (Medium)`) -> `Synthesizer & Verifier` (`<frontier-model> (High)`) | [`./references/tracks-4-5-6.md`](./references/tracks-4-5-6.md) (`search_targets.json` с капами строк/байт) |
+| **Фоновый: `kit-wiki-sync`** | После `APPROVE`/`PASS` любой задачи в репо с `.agents/knowledge/` | `run_workflow(WaitMsBeforeAsync=0)`: `Wiki Analyst (pro)` -> `Wiki Editor (flash -> pro)` <-> `Wiki Reviewer (pro)` | `04` §5 и `kit-wiki-sync` (0 блокировки Main Agent) |
+
+---
+
+## 2. Маршрутизация режимов: 1–3 файла vs `teamwork` vs `/swarm` (`🔴`)
+
+- **Неизменяемость графа `teamwork`**: `invoke_subagent(TypeName="teamwork")` запускает встроенный в платформу контур (`Sentinel -> teamwork_interviewer -> teamwork_orchestrator -> explorer / worker / reviewer / challenger / victory_auditor`). Единственный распознаваемый параметр запуска — префикс `[skip-interview]` при ясности ТЗ `>=90%`.
+- **Отвод детерминированных задач в 1–3 файлах от `teamwork`**: не прогоняй мелкие фиксы (1–3 файла с понятным ТЗ/воспроизведением) через `TypeName="teamwork"`, чтобы не платить за многохоповый оверхед и 3-этапную приёмку. Направляй их сразу в **Режим 3 (`invoke_subagent`: `Maker -> code-critic`)** или в **`/swarm`** (если сессия уже работает в режиме роя).
+- **Единый эскалатор чувствительных доменов `S1`/`S2` (`02` §4)**: перед выбором модели проверь 6 доменов `S1` (конкурентность/локи, auth/крипто/тенанты, финансовая/торговая риск-математика, DDL/неэфемерные бэкфиллы/K8s, внешние необратимые эффекты, мета-гарды) и односторонний эскалатор `S2` — при любом совпадении стартуй сразу с `<frontier-model> (High)` без понижения в `T1`/`T2`.
+- **Обязательное эхо Swarm UI (`Echo open_board`)**: в активном `/swarm` координатор обязан загрузить `swarm_pane` (`plan.json`) и печатать точный `open_board` отдельной строкой при запуске Wave 1, на каждом переходе фазы и в статус-ответах.
+
+Подробные инструкции:
+- Для **Треков 4, 5 и 6**: читай [`./references/tracks-4-5-6.md`](./references/tracks-4-5-6.md).
+- Для **built-in `teamwork`, нативного `/swarm`, `DISPATCH.md` и `mpm-live-watch`**: читай [`./references/swarm-and-teamwork.md`](./references/swarm-and-teamwork.md).

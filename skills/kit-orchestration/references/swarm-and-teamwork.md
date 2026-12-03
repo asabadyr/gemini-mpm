@@ -1,0 +1,65 @@
+# Engine Playbooks: `teamwork`, Native `/swarm`, Mode 3 & Watchdogs
+
+Operational details externalized from `rules/01-orchestration.md` to preserve rule-budget headroom (`<24,000 B` cap).
+
+---
+
+## 1. Engine Boundary & Deterministic 1–3 File Routing (`🔴`)
+
+- **Immutable Internal Graph in `TypeName="teamwork"`**: Antigravity's built-in `invoke_subagent(TypeName="teamwork")` runs a fixed runtime pipeline (`Sentinel -> teamwork_interviewer -> teamwork_orchestrator -> explorer / worker / reviewer / challenger / victory_auditor`). Only `[skip-interview]` is a recognized launch parameter; kit rules cannot strip `Sentinel`, `Orchestrator`, `Challenger`, or `Victory Auditor` from `teamwork`.
+- **Mandatory Routing Rule (`🔴`)**:
+  - **1–3 file deterministic fixes / narrow bugfixes / single-module tasks**: Route **AWAY from `TypeName="teamwork"`** — use **Mode 3 `invoke_subagent`** (`Maker -> code-critic`) or **`/swarm`** to avoid paying multi-hop 3-stage verification overhead on simple changes.
+  - **Multi-file / cross-module campaigns (`>=3` files)**: Use **`/swarm`** (when user invoked `/swarm` or live board UI is desired) or **`teamwork`** (prefix `Prompt` with **`[skip-interview]`** whenever specs, acceptance criteria, and files are `>=90%` concrete; omit `[skip-interview]` only on genuinely ambiguous tasks).
+
+---
+
+## 2. Built-in `teamwork` Playbook (`/teamwork` & `TypeName="teamwork"`)
+
+1. **Prompt-Top Matrix & Knowledge-First Boot (`🔴`)**:
+   - Subagents start blank-slate and cannot read parent history. Prepend the workspace's **Role -> Exact Model + Effort Matrix + `Promote-on-Review` Ladder** + `knowledge_refs:` (`GEMINI.md`/`AGENTS.md`, `00-INDEX.md`, `memories.md`, 1–3 topic docs) verbatim at the top of `Prompt`, `DISPATCH.md`, and worker briefs.
+   - Cold workers MUST read `knowledge_refs` in their first tool batch before running broad searches; skip blind survey waves when architecture docs already map the target.
+2. **Contract-First `DISPATCH.md` & Frozen Checks**:
+   - `Explorer` / `Task Setter` compiles `read_anchors:`, `file_contracts:` (`touchpoints`, `boundary_specs`, `schema_keys`), and immutable `acceptance_checks:` in `DISPATCH.md` (`02` §2).
+   - Shared multi-agent scratch deliverables MUST live under `<appDataDir>/scratch/<slug>/` (never parent `brain/<uuid>/scratch/`).
+3. **Single-Iteration Workers & `Promote-on-Review`**:
+   - Workers in `teamwork` write `handoff.md` and are never reused. On 2 consecutive Stage 3.5 stalls or `BLOCK`/`PROMOTE_MAKER`, Orchestrator spawns fresh `iterN+1` promoted to `<frontier-model> (High)` with unanchored `DISPATCH.md` (stripped failed narrative).
+   - Reviewers (`reviewer`, `challenger`, `victory_auditor`, `code-critic`) run unconditionally on `<frontier-model> (High)` except under strict 4-of-4 `T1` Trivial Opt-In (`02` §4). Any `S1`/`S2` sensitive domain forces `<frontier-model> (High)` upfront (`02` §4).
+4. **Git Hygiene & Mandatory Local-Branch Commit Lifecycle (Zero Push)**:
+   - Ensure `.agents/teamwork/` (and `.agents/handoffs/`) are in `.gitignore`.
+   - Snapshot pre-wave tracked + untracked WIP via `<mpm-scripts>/mpm-py <mpm-scripts>/mpm-git-guard.py snapshot --repo . --out <scratch>` (or archive `scope_allowlist` in non-git umbrella dirs).
+   - Isolate edits in local branch `teamwork/<slug>` (or dedicated `git worktree` when dirty WIP exists); track worker-created repo files explicitly in `created_paths.txt` (ban blanket cleanup).
+   - After `Victory Audit PASS` + `code-critic PASS`, run `mpm-git-guard.py secret-scan` and commit explicit task paths **strictly to the local branch with zero `git push`** unless user explicitly requested push.
+
+---
+
+## 3. Native `/swarm` Playbook & Mandatory `open_board` Echo (`🔴`)
+
+1. **`disable-model-invocation: true` Discipline (`🔴`)**:
+   - Native `swarm` (and any user-invoked swarm launcher skill) enforces `disable-model-invocation: true`. **NEVER** invoke `swarm` tools unprompted unless the user explicitly ran `/swarm`, the conversation already has an active swarm, or a read skill explicitly instructs it.
+2. **Startup Sequence (`swarm{models}`, `title`, `add`, `swarm_pane`)**:
+   - Inspect live model availability and quota via `swarm{action:"models"}`.
+   - Name the swarm immediately: `swarm{action:"title", title:"..."}`.
+   - Pin exact role models/effort via `swarm{action:"add", name:"<role>", model:"<exact-model-id>", workspace:"inherit"|"share"|"branch", brief:"..."}` using the Velocity-Optimized 5-Role Matrix (`01` §2.3) + `S1`/`S2` locks (`02` §4). Workspace/kit Role Matrix overrides `swarm`'s default same-model rule.
+   - **Workspace Isolation**: Verify `<workspace>/.git` exists before passing `"share"` or `"branch"` for parallel editors; keep readers and verifiers on `"inherit"`. Aim for 1 verifier per 2–4 workers.
+   - **`swarm_pane` (`plan.json`)**: Load `swarm_pane` before briefing/adding workers when available and write `<appData>/brain/<conversation-id>/.system_generated/swarm/plan.json` (`goal.title` 4–8 words, `goal.line` `<=12` words, `tasks`, `threads` 1–6 outcome groups). Rewrite only on worker/goal changes; instruct UI screenshot flagging (`Screenshot: <path> | ...`) only for visual UI tasks.
+3. **Mandatory Swarm UI `Echo open_board` Rule (`🔴`)**:
+   - Whenever `/swarm` is active and `swarm{action:"add"}` or `swarm{action:"status"}` returns a non-empty `open_board` string, the coordinator **MUST echo `open_board` verbatim on its own line** in:
+     1. **Initial Wave 1 launch reply**,
+     2. **Every phase transition update**, and
+     3. **Every status reply** to the user (call `swarm{action:"status"}` if `open_board` is not currently in context).
+   - **Strict Non-Fabrication Guard (`🔴`)**: If `open_board` is empty, OR when running `teamwork` / Mode 3 `invoke_subagent` (which have NO `swarm_board` backend), **NEVER fabricate a `sidecar://swarm/...` board link** — output clickable `[Role](conversation://<id>)` child links instead.
+4. **Board Loop & Live In-Place Promotion**:
+   - Reference earlier board messages by sequence (`#4`) instead of re-summarizing; use `swarm_wait{since:N}` instead of polling `read_board`.
+   - Promote a `waiting` worker in-place via `swarm{action:"model", name:"<worker>", model:"<promoted-model-id>"}` preserving its history, OR `add` a fresh unanchored worker for `PROMOTE_MAKER` anti-anchoring resets.
+   - Land `share`/`branch` edits (review/merge/cherry-pick into working copy) before calling `swarm{action:"kill"}` (`kill` permanently deletes the worker's workspace).
+
+---
+
+## 4. Watchdogs, Visibility & Queue Guardrails (`🔴`)
+
+- **Main Agent Non-Blocking Rule (`🔴`)**: Root Main Agent MUST **NEVER** arm `schedule(...)` timers and runs 0 blocking watchers during `teamwork`/`swarm` (avoids idle timer wakeups). While child subagents run, Antigravity's default Queue Mode queues user follow-ups — users can click **`Send Now`** (`Alt+M`), enable **`Send Immediately`** in Settings, ask side questions via **`/btw`**, or use Split View (`Cmd+D`).
+- **Silent Mode 3 Watchdog**: When Root Main Agent dispatches a Maker directly via Mode 3 `invoke_subagent`, launch silent zero-token `mpm-live-watch.py` (`WaitMsBeforeAsync=500`, `--parent-transcript <self.jsonl> --follow-children`, codes `10..19`), waking parent ONLY on crash/tilt and killing via `manage_task(Action="kill")` upon normal child completion.
+- **Background Orchestrator Continuous Watchdog**: Inside `teamwork_orchestrator` / `Sentinel` / coordinators, pair `<mpm-scripts>/mpm-py <mpm-scripts>/mpm-live-watch.py --transcript <child.jsonl> [--parent-transcript <self.jsonl>] --repo . --baseline <scratch> --follow-children` (`WaitMsBeforeAsync=500`, codes `10..19`, kill via `manage_task` when finished) with **1** `600s` emergency switch `schedule(DurationSeconds=600, TimerCondition='any')`.
+  - Exit codes: `10..15` (deletion, dangerous command, error loop, read-only tilt, idle coma, scope escape), `16: CHILD_FINISHED_SILENT` (~15s), `17: TOOL_WAIT_STALL` (~60s), `18: ORPHANED_CHILD_TASKS`, `19: NO_WRITE_TILT` (Maker `>=35` tool turns with 0 edits).
+- **Milestone Visibility & Async Status Relay Anti-Loop Guard (`🔴`)**: Emit 1 concise update on wave launch and each real phase transition (`Survey -> Impl -> Critic -> Rework -> Victory`) with clickable `[Role](conversation://<id>)` links + scope (plus `open_board` in `/swarm`). On intermediate `<SYSTEM_MESSAGE>` updates, reply in **1 plain sentence with ZERO log prefixes** (no timestamps, headers, bullets, `Waiting...`), 0 speculative next phases, and 0 tool calls on deliverables until final sign-off.
+- **Task Drain, Reap & Cron Ban (`🔴`)**: Makers drain non-daemon `manage_task` before `send_message`; parents reap `waiting_for_dependents`/finished children via `manage_subagents(Action="kill")` after `APPROVE`. Never run recurring crons via in-chat `schedule` — move standing jobs to Scheduled Automations (`~/.gemini/config/sidecars/`).

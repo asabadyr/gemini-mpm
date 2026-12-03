@@ -50,13 +50,13 @@ The background workflow orchestrates three context-isolated subagents to elimina
 
 ```mermaid
 flowchart TD
-    A["Wiki Analyst (flash, low)"] -->|edit_plan or needs_update: false| B["Wiki Editor (flash, med -> pro)"]
+    A["Wiki Analyst (pro, high)"] -->|edit_plan or needs_update: false| B["Wiki Editor (flash, med -> pro)"]
     B -->|applied doc diffs| C["Wiki Reviewer (pro, high)"]
     C -->|BLOCK + findings| B
     C -->|APPROVE| D["Workflow Complete (Notification)"]
 ```
 
-1. **Wiki Analyst (`flash`, low effort)**:
+1. **Wiki Analyst (`pro`, high effort)**:
    - Scans `changed_files`, live git diff, `00-INDEX.md`, and affected documentation files.
    - Determines whether documentation updates are needed. If purely internal cosmetic refactoring with zero architectural or contract impact, emits `{"needs_update": false}` and exits immediately.
    - If updates are required, produces an exact `edit_plan` specifying target documentation paths, sections, and concise bullet points to add or update.
