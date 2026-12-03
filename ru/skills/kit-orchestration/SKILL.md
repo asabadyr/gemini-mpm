@@ -3,7 +3,7 @@ name: kit-orchestration
 description: "Расширенные плейбуки оркестрации для 6 дискретных треков (Деплой/Инфра, Миграции БД/Схем/Паритет, Глубокая кросс-репо/лог форензика), неизменяемости built-in teamwork, маршрутизации 1–3 файлов и нативного /swarm (обязательный Echo open_board и swarm_pane)."
 ---
 
-# `/kit-orchestration` — Дискретные треки и плейбуки оркестрации (`v2.8.0`)
+# `/kit-orchestration` — Дискретные треки и плейбуки оркестрации (`v2.9.0`)
 
 Скилл выносит развёрнутые операционные, миграционные, форензик- и роевые плейбуки из всегда загруженного правила `01-orchestration.md` в режим прогрессивного раскрытия, удерживая `rules/` далеко ниже жёсткого лимита Antigravity в `24,000` байт.
 
@@ -31,7 +31,21 @@ description: "Расширенные плейбуки оркестрации д�
 - **Отвод детерминированных задач в 1–3 файлах от `teamwork`**: не прогоняй мелкие фиксы (1–3 файла с понятным ТЗ/воспроизведением) через `TypeName="teamwork"`, чтобы не платить за многохоповый оверхед и 3-этапную приёмку. Направляй их сразу в **Режим 3 (`invoke_subagent`: `Maker -> code-critic`)** или в **`/swarm`** (если сессия уже работает в режиме роя).
 - **Единый эскалатор чувствительных доменов `S1`/`S2` (`02` §4)**: перед выбором модели проверь 6 доменов `S1` (конкурентность/локи, auth/крипто/тенанты, финансовая/торговая риск-математика, DDL/неэфемерные бэкфиллы/K8s, внешние необратимые эффекты, мета-гарды) и односторонний эскалатор `S2` — при любом совпадении стартуй сразу с `<frontier-model> (High)` без понижения в `T1`/`T2`.
 - **Обязательное эхо Swarm UI (`Echo open_board`)**: в активном `/swarm` координатор обязан загрузить `swarm_pane` (`plan.json`) и печатать точный `open_board` отдельной строкой при запуске Wave 1, на каждом переходе фазы и в статус-ответах.
+- **Универсальная гигиена старта субагентов (`🔴`)**: передавай `knowledge_refs:`, `role_preset:` (`/kit-roles`) и общий `<appDataDir>/scratch/<slug>/` в каждом `brief`/`DISPATCH.md`; воркеры выполняют `manage_task` drain до `send_message`, а родитель — `manage_subagents(kill)` после `APPROVE`.
 
 Подробные инструкции:
 - Для **Треков 4, 5 и 6**: читай [`./references/tracks-4-5-6.md`](./references/tracks-4-5-6.md).
 - Для **built-in `teamwork`, нативного `/swarm`, `DISPATCH.md` и `mpm-live-watch`**: читай [`./references/swarm-and-teamwork.md`](./references/swarm-and-teamwork.md).
+
+---
+
+## 3. Пре-тюнинг ролей и агенты с маской инструментов (`/kit-roles`)
+
+Используй двухуровневую библиотеку [`/kit-roles`](../kit-roles/SKILL.md), чтобы исключить холодный дрейф во всех 3 движках:
+
+1. **Переносимый стартовый контракт `role_preset:` (Все 3 движка: `teamwork`, `/swarm`, `invoke_subagent`)**:
+   - Вставляй `role_preset: "skills/kit-roles/references/<role>.md"` вместе с `knowledge_refs:` в `DISPATCH.md`, `swarm{add}` `brief` и промпты HSDF.
+   - Доступные пресеты: `spec-architect`, `code-researcher`, `incident-collector`, `incident-verifier`, `infra-deployer`, `deploy-verifier`, `dba-parity-critic`, `security-auditor`, `qa-user-tester`.
+2. **Встроенные агенты с маской и `define_subagent` (Только `invoke_subagent`)**:
+   - Встроенные read-only верификаторы (`agents/code-critic.md`, `agents/incident-verifier.md`, `agents/security-auditor.md`) ограничивают `tools` до `[read_file, run_command, manage_task, send_message]` (ноль `edit_file`/`write_file`, запрет записи в репо).
+   - Для ролей с ограниченным выполнением (`incident-collector`, `index-surveyor`, `deploy-runner`, `spec-architect`) сочетай `role_preset:` с `define_subagent(..., EnableSubagentTools=false)` по `/kit-roles` §4.

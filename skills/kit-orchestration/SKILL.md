@@ -30,6 +30,19 @@ Progressive-disclosure companion to `rules/01-orchestration.md`, `rules/02-code-
 3. **Sensitive Domains (`S1` / `S2` Floor Escalator in `02` §4)**:
    - Any diff or task touching Concurrency/Locks, Security/Auth/Crypto/Tenant, Financial/Trading/Risk Math & Lookahead, Data/Storage DDL & Backfills, Stateful Infra/Pre-Flight/Post-Deploy Verify, Outbound Irreversible Side-Effects, or Guards/Hooks locks **Maker + Checker to `<frontier-model> (High)` (`pro High`)**. `S2` is strictly a one-way upward floor — zero hits never authorize downgrades to `T1`.
 4. **Universal Subagent Hygiene (`🔴`)**:
-   - Pass `knowledge_refs:` (`GEMINI.md`/`AGENTS.md`, `00-INDEX.md`, `memories.md`, topic docs) and `<appDataDir>/scratch/<slug>/` in every brief/DISPATCH.
+   - Pass `knowledge_refs:` (`GEMINI.md`/`AGENTS.md`, `00-INDEX.md`, `memories.md`, topic docs), `role_preset:` (`/kit-roles`), and `<appDataDir>/scratch/<slug>/` in every brief/DISPATCH.
    - Makers drain non-daemon `manage_task` before `send_message`; parents reap finished/waiting children via `manage_subagents(Action="kill")` after `APPROVE`.
    - Zero `schedule(...)` timers on root Main Agent chat; use `mpm-live-watch.py` (`10..19`) strictly per mode (`01` §2.3 & §6).
+
+---
+
+## Role Pre-Tuning & Tool-Masked Agents (`/kit-roles`)
+
+Use the 2-layer Role Pre-Tuning system from [`/kit-roles`](../kit-roles/SKILL.md) to eliminate cold-start drift across all 3 engines:
+
+1. **Portable `role_preset:` Boot Contract (All 3 Engines: `teamwork`, `/swarm`, `invoke_subagent`)**:
+   - Inject `role_preset: "skills/kit-roles/references/<role>.md"` alongside `knowledge_refs:` in `DISPATCH.md`, `swarm{add}` `brief`, and Mode 3 HSDF prompts.
+   - Available presets: `spec-architect`, `code-researcher`, `incident-collector`, `incident-verifier`, `infra-deployer`, `deploy-verifier`, `dba-parity-critic`, `security-auditor`, `qa-user-tester`.
+2. **Hard Tool-Masked Built-Ins & `define_subagent` (`invoke_subagent` Only)**:
+   - Built-in read-only verifiers (`agents/code-critic.md`, `agents/incident-verifier.md`, `agents/security-auditor.md`) restrict `tools` to `[read_file, run_command, manage_task, send_message]` (zero `edit_file`/`write_file`, zero repo-tree writes).
+   - For bounded execution roles (`incident-collector`, `index-surveyor`, `deploy-runner`, `spec-architect`), pair `role_preset:` with `define_subagent(..., EnableSubagentTools=false)` per `/kit-roles` §4.

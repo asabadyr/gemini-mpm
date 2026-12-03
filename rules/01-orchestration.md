@@ -60,6 +60,7 @@ Standard `invoke_subagent` has 4 coarse tier aliases (`flash_lite | flash | pro 
 |---|---|
 | **Pre-Triage & `T0` Breaker (`🔴`)** | Triage first (`S1`/`S2` checks + Track routing). `T0` is ONLY 1 wave `<=3` quick reads (0 scripts/probes/tracing). If exceeded, **ABORT inline immediately** and delegate per §2.3 |
 | **Knowledge-First Boot (`🔴`)** | Pass `knowledge_refs:` (`GEMINI.md`, `00-INDEX.md`, `memories.md`, topic docs) in every prompt/DISPATCH/brief; workers read them in Step 0 before scanning source |
+| **Role Pre-Tuning (`🟡`)** | Inject `role_preset:` (`/kit-roles` `references/<role>.md`) in `DISPATCH`/`swarm brief`/HSDF; use `agents/{code-critic,incident-verifier,security-auditor}` or `define_subagent(..., EnableSubagentTools=false)` for tool-masked `invoke_subagent` |
 | **Cache-First Gate (`🟡`)** | When `>=75%` of requested data exists on disk/scratch, **NEVER** recompute from scratch — slice/render inline or via `T1` helper |
 | **Cohesive Batching & Stage 3.5** | Bundle `implement + lint + typecheck + test + raw stdout` into `5–7` cohesive batches/session; Maker MUST pass build/lint/typecheck/tests before Checker |
 | **Warm vs Promoted Rework** | `WARM_FIX` -> `send_message(Recipient=id)`; `PROMOTE_MAKER` / scope shift -> fresh higher-tier `invoke_subagent` with unanchored handoff; audit `transcript.jsonl` tail for repeated `stream interrupted` loops |

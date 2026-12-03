@@ -2,7 +2,7 @@
 
 {{TWO_SENTENCE_WORKSPACE_OVERVIEW}}
 
-> **Профиль правил (`Full`-адаптер `v2.8.0` + `agy-mpm-core`)**: Универсальные правила MPM (`00..04`, `20..28`), `/kit-bootstrap`, `/kit-architecture`, `/kit-orchestration`, `/kit-handoff` и ревьюер `code-critic` загружаются из глобального плагина `agy-mpm-core` (`agy-mpm-core-ru`). Правила CI/CD, выкатки и эксплуатации проекта находятся в [`.agents/rules/10-project-operations.md`](file://{{WORKSPACE_PATH}}/.agents/rules/10-project-operations.md) (а границы конфиденциальности — в [`.agents/rules/11-project-confidentiality.md`](file://{{WORKSPACE_PATH}}/.agents/rules/11-project-confidentiality.md), если модуль включён).
+> **Профиль правил (`Full`-адаптер `v2.9.0` + `agy-mpm-core`)**: Универсальные правила MPM (`00..04`, `20..28`), `/kit-bootstrap`, `/kit-architecture`, `/kit-handoff`, `/kit-wiki-sync`, `/kit-orchestration`, `/kit-roles` и read-only проверяющие (`code-critic`, `incident-verifier`, `security-auditor`) загружаются из глобального плагина `agy-mpm-core` (`agy-mpm-core-ru`). Правила CI/CD, выкатки и эксплуатации проекта находятся в [`.agents/rules/10-project-operations.md`](file://{{WORKSPACE_PATH}}/.agents/rules/10-project-operations.md) (а границы конфиденциальности — в [`.agents/rules/11-project-confidentiality.md`](file://{{WORKSPACE_PATH}}/.agents/rules/11-project-confidentiality.md), если модуль включён).
 
 ---
 
@@ -34,7 +34,9 @@
 
 ## 4. Иерархическая база знаний (`.agents/knowledge/`)
 
-Перед широким поиском по кодовой базе сверяйтесь с [`.agents/knowledge/00-INDEX.md`](file://{{WORKSPACE_PATH}}/.agents/knowledge/00-INDEX.md) и [`.agents/knowledge/memories.md`](file://{{WORKSPACE_PATH}}/.agents/knowledge/memories.md) (после приёмки каждой задачи `APPROVE`/`PASS` запускается фоновый 3-агентный `kit-wiki-sync` через `run_workflow` по `04` §5 без блокировки Main Agent):
+> **Boot субагентов и `teamwork` (`🔴`)**: Передавай `knowledge_refs:` (`GEMINI.md`, `00-INDEX.md`, `memories.md`, целевые доки) и `role_preset:` (путь пресета `/kit-roles`) в каждом `Prompt` / `DISPATCH.md` / `brief`; воркеры обязаны прочитать их до широкого поиска по коду. Соблюдай `Read-Once` и передавай точные `read_anchors`; трассировка реальных референсов кода (`imports`, callers/callees, интерфейсы) и общие DRY-аудиты не ограничены. После `APPROVE`/`PASS` запускай фоновый `kit-wiki-sync` (`run_workflow`, `WaitMsBeforeAsync=0` по `04` §5).
+
+Перед широким поиском по кодовой базе сверяйтесь с [`.agents/knowledge/00-INDEX.md`](file://{{WORKSPACE_PATH}}/.agents/knowledge/00-INDEX.md) и [`.agents/knowledge/memories.md`](file://{{WORKSPACE_PATH}}/.agents/knowledge/memories.md):
 - **Главный индекс и матрица авторитетности**: [`.agents/knowledge/00-INDEX.md`](file://{{WORKSPACE_PATH}}/.agents/knowledge/00-INDEX.md)
 - **Ограниченная память проекта (`FIFO`)**: [`.agents/knowledge/memories.md`](file://{{WORKSPACE_PATH}}/.agents/knowledge/memories.md)
 - **Регламент эксплуатации и CI/CD**: [`.agents/rules/10-project-operations.md`](file://{{WORKSPACE_PATH}}/.agents/rules/10-project-operations.md)

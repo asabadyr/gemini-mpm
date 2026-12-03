@@ -29,7 +29,7 @@ Runs a quantitative codebase hygiene scan on the specified path (or current dire
 
 ### 2. `/kit-architecture refactor <target>`
 Executes behavior-preserving chunked decomposition of the target file or module.
-- Loads `references/refactoring-god-files.md`.
+- Loads `references/refactoring-god-files.md` (plus `references/stack-deep-dives.md` §6 git pre-checkpoint & LOC-delta rules).
 - Applies safe, chunked steps (`<=200` LOC per step).
 - Requires characterization or existing tests to pass green before and after each step.
 - Ensures zero dead or parallel implementations.
@@ -44,8 +44,14 @@ Diagnoses coupling and complexity smells to select the minimal foundational or s
 
 ### 4. `/kit-architecture lang <stack>`
 Provides idiomatic modularity, OOP/traits/composition patterns, error handling, concurrency, and canonical build/lint/test commands across 12 tech stacks.
-- Loads `references/language-best-practices.md`.
+- Loads `references/language-best-practices.md` AND `references/stack-deep-dives.md` (base engineering habits, Python DI/SOA vs `<200`-LOC script tree + `asyncio`/Pydantic v2, Rust MSRV + `tokio` + 4-command bar, TS/React/Next boundary validation + watch-mode guard + CWV, Go consumer interfaces + `-race`, and safe refactoring).
 - Integrates with standard rules (21..28) when applicable.
+
+## Reference Library (`references/`)
+- [`references/refactoring-god-files.md`](./references/refactoring-god-files.md) — 5-step chunked decomposition (`<=200` LOC/step) & Wrong-DRY rules
+- [`references/design-patterns-and-solid.md`](./references/design-patterns-and-solid.md) — SOLID matrix, smell-to-pattern diagnostic tree & anti-patterns
+- [`references/language-best-practices.md`](./references/language-best-practices.md) — 12-stack polyglot baseline & cross-cutting telemetry
+- [`references/stack-deep-dives.md`](./references/stack-deep-dives.md) — High-density decision trees (Python DI/script, Rust MSRV/4-cmd gate, TS/React/Next watch-mode & CWV, Go `-race`, base habits)
 
 ## Automatic Activation Triggers
 - When the agent detects a file growing beyond `400` LOC.

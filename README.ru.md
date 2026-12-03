@@ -6,11 +6,11 @@
 
 **[🇬🇧 English](README.md) | [🇷🇺 Русский](README.ru.md)**
 
-`v2.8.0` · **Лицензия MIT** · **0 строк внешних CLI-обёрток** · **Стартовый бюджет `<25%` лимита `20K`** · **Редакции EN + RU**
+`v2.9.0` · **Лицензия MIT** · **0 строк внешних CLI-обёрток** · **Стартовый бюджет `~5.5K` токенов Ур. 1 (`~27%` лимита `20K`)** · **Редакции EN + RU**
 
 ---
 
-`gemini-mpm` (`agy-mpm-kit`) упаковывает проверенные продакшеном практики мультиагентной разработки в **100% нативные примитивы Google Antigravity**: нативный `PreToolUse` хук Deletion Shield и гард `shell_heredoc_write` (`hooks.json` -> `scripts/mpm-py` -> `scripts/destructive-cmd-guard.py`) с авто-пиннингом Python, устойчивым к окружению, бескомпромиссные инструменты Git-снимков, аудита и отката без внешних зависимостей (`scripts/mpm-git-guard.py`), сжатые по методу Caveman правила `rules/` (с 3 режимами исполнения и 6 дискретными треками: `T0` inline, точные модели `teamwork`/`/swarm` и резервный `invoke_subagent`, отвод детерминированных правок 1–3 файлов мимо `teamwork`, единая матрица чувствительных доменов `S1` и односторонний эскалатор `S2` на `frontier High`, обязательное эхо `open_board` и `swarm_pane` в `/swarm`, пре-триаж сложности и предохранитель `T0 Circuit-Breaker`, динамическое повышение `Promote-on-Review`, прозрачность по вехам Milestone Visibility, непрерывный `mpm-live-watch` коды 10..19 + тихий вотчдог в Mode 3 и 600s предохранитель в фоновых оркестраторах при 0 `schedule` на Main Agent с советами `Send Now` / `Alt+M`, `Send Immediately`, `/btw` и `Cmd+D` в Antigravity App `>= v2.36.0`, `Background Task Drain`, `Subagent Reap`, `Deploy/Verify Runner`, запрет редиректов `code-critic` в репо, Pre-Wave снимок и Kill Switch, безопасный многоядерный параллелизм, `Read-Once`, `Knowledge-First Boot` и языковые пакеты `20..28` с нулевым расходом токенов в простое), кросс-интерфейсные слэш-скиллы `/kit-bootstrap`, `/kit-architecture`, `/kit-orchestration` (Треки 4–6), `/kit-handoff` и `/kit-wiki-sync` (`skills/`) и контекстно-изолированного субагента-ревьюера `code-critic` (`agents/code-critic.md`). Установите ядро один раз глобально как локальный плагин, разворачивайте тонкие проектные адаптеры за ~90 секунд и сохраняйте архитектурную чистоту, экономию бюджета моделей и строгий контроль качества во всех репозиториях без раздувания контекстного окна.
+`gemini-mpm` (`agy-mpm-kit`) упаковывает проверенные продакшеном практики мультиагентной разработки в **100% нативные примитивы Google Antigravity**: нативный `PreToolUse` хук Deletion Shield и гард `shell_heredoc_write` (`hooks.json` -> `scripts/mpm-py` -> `scripts/destructive-cmd-guard.py`) с авто-пиннингом Python, устойчивым к окружению, бескомпромиссные инструменты Git-снимков, аудита и отката без внешних зависимостей (`scripts/mpm-git-guard.py`), сжатые по методу Caveman правила `rules/` (с 3 режимами исполнения и 6 дискретными треками: `T0` inline, точные модели `teamwork`/`/swarm` и резервный `invoke_subagent`, отвод детерминированных правок 1–3 файлов мимо `teamwork`, обязательное эхо `open_board` и `swarm_pane` в `/swarm`, единая матрица чувствительных доменов `S1` и односторонний эскалатор `S2` на `frontier High`, пре-триаж сложности и предохранитель `T0 Circuit-Breaker`, динамическое повышение `Promote-on-Review`, прозрачность по вехам Milestone Visibility, непрерывный `mpm-live-watch` коды 10..19 + тихий вотчдог в Mode 3 и 600s предохранитель в фоновых оркестраторах при 0 `schedule` на Main Agent с советами `Send Now` / `Alt+M`, `Send Immediately`, `/btw` и `Cmd+D` в Antigravity App `>= v2.36.0`, `Background Task Drain`, `Subagent Reap`, `Deploy/Verify Runner`, запрет записи в репо для read-only проверяющих, Pre-Wave снимок и Kill Switch, безопасный многоядерный параллелизм, `Read-Once`, `Knowledge-First Boot` и языковые пакеты `20..28` с нулевым расходом токенов в простое), кросс-интерфейсные слэш-скиллы `/kit-bootstrap`, `/kit-architecture` (с глубокими стековыми пакетами для Python, Rust, TS/React/Next, Go и безопасного рефакторинга), `/kit-orchestration` (Треки 4–6), `/kit-roles` (9 переносимых контрактов `role_preset:` для всех 3 движков и рецепты `define_subagent`), `/kit-handoff` и `/kit-wiki-sync` (`skills/`) и три контекстно-изолированных read-only субагента (`agents/code-critic.md`, `agents/incident-verifier.md`, `agents/security-auditor.md`). Установите ядро один раз глобально как локальный плагин, разворачивайте тонкие проектные адаптеры за ~90 секунд и сохраняйте архитектурную чистоту, экономию бюджета моделей и строгий контроль качества во всех репозиториях без раздувания контекстного окна.
 
 ### Быстрый старт за 30 секунд
 
@@ -30,6 +30,9 @@ cd ~/Projects/gemini-mpm
 /kit-bootstrap --full       # Проектный адаптер для продакшен-сервисов, монорепо и K8s/облака
 /kit-bootstrap --lite       # Лёгкий адаптер для библиотек, CLI и небольших утилит
 /kit-architecture audit     # Поиск God-файлов (>400/600 LOC), копипаста и нарушений SOLID/OOP
+/kit-wiki-sync              # Фоновая синхронизация иерархической вики и доков (3 агента)
+/kit-orchestration          # Плейбуки Треков 4-6 (Деплой, Миграции БД, Глубокая форензика)
+/kit-roles                  # 9 переносимых пресетов ролей (role_preset:) и рецепты масок тулов
 ```
 
 ---
@@ -38,7 +41,7 @@ cd ~/Projects/gemini-mpm
 
 1. [Мотивация: почему монолитные файлы инструкций ломаются при масштабировании](#1-мотивация-почему-монолитные-файлы-инструкций-ломаются-при-масштабировании)
 2. [Истоки и вдохновение (`bobmatnyc/claude-mpm`) — почему нужно `0` строк обёрток](#2-истоки-и-вдохновение-bobmatnycclaude-mpm--почему-нужно-0-строк-обёрток)
-3. [Двадцать пять ключевых инноваций `agy-mpm-kit`](#3-двадцать-пять-ключевых-инноваций-agy-mpm-kit)
+3. [Двадцать шесть ключевых инноваций `agy-mpm-kit`](#3-двадцать-шесть-ключевых-инноваций-agy-mpm-kit)
 4. [Диаграмма архитектуры и бюджет токенов](#4-диаграмма-архитектуры-и-бюджет-токенов)
 5. [Нативная двуязычность (`EN` в корне vs `RU` в `./ru/`)](#5-нативная-двуязычность-en-в-корне-vs-ru-в-ru)
 6. [Четыре топологии установки и мультипроектной работы (гид по `realpath`)](#6-четыре-топологии-установки-и-мультипроектной-работы-гид-по-realpath)
@@ -76,26 +79,26 @@ cd ~/Projects/gemini-mpm
 2. Из-за апстрим-бага маршрутизации поле `model:` во фронтматтере субагентов игнорировалось, требуя Python-хука `PreToolUse` (`model_tier_hook.py`).
 3. Субагенты были одноразовыми вызовами без сохранения состояния (перезагрузка `~95K` токенов на каждую правку по линтеру/тестам), а для мониторинга требовался отдельный Socket.IO + Svelte веб-сервер.
 
-**Google Antigravity решает оркестрацию, стейтфул-субагентов и слэш-UI нативно.** Вместо монолитной внешней Python CLI-обёртки и веб-сервера `agy-mpm-kit v2.8.0` опирается на нативные примитивы плагина плюс лёгкий zero-dependency **`PreToolUse`-хук Deletion Shield и гард `shell_heredoc_write` (`hooks.json` -> `scripts/mpm-py` -> `scripts/destructive-cmd-guard.py`)** и git-хелпер (`scripts/mpm-git-guard.py`):
+**Google Antigravity решает оркестрацию, стейтфул-субагентов и слэш-UI нативно.** Вместо монолитной внешней Python CLI-обёртки и веб-сервера `agy-mpm-kit v2.9.0` опирается на нативные примитивы плагина плюс лёгкий zero-dependency **`PreToolUse`-хук Deletion Shield и гард `shell_heredoc_write` (`hooks.json` -> `scripts/mpm-py` -> `scripts/destructive-cmd-guard.py`)** и git-хелпер (`scripts/mpm-git-guard.py`):
 
-| Механизм | `claude-mpm` (`v6.5+`) | `agy-mpm-kit` в Google Antigravity (`v2.8.0`) |
+| Механизм | `claude-mpm` (`v6.5+`) | `agy-mpm-kit` в Google Antigravity (`v2.9.0`) |
 |---|---|---|
 | **Загрузка правил до хода и прогрессивное раскрытие** | Python CLI-обёртка сборки промпта + скрипт `build-agent.py` | Нативная загрузка `GEMINI.md` / `.agents/rules/*.md` / `rules/` плагина с триггерами `always_on`, `model_decision`, `glob`, `manual` и `@[label](path)` |
 | **Маршрутизация моделей и песочниц субагентов** | Python-хук `PreToolUse` (`model_tier_hook.py`) | Нативный `invoke_subagent(Model="flash_lite"\|"flash"\|"pro"\|"inherit", Workspace="inherit"\|"branch"\|"share")` |
 | **Доработка замечаний и UI мониторинга агентов** | Повторный холодный запуск + внешний Socket.IO/Svelte сервер | Тёплые субагенты с реактивным пробуждением через **`send_message(Recipient=conversationId)`** (0 токенов на перезагрузку!) + `mpm-live-watch.py` + нативный UI Subagents/Tasks |
-| **Планирование, автономные кампании и обучение** | Собственные CLI-команды и хуки | Нативные `/plan`, `/grill-me`, `/boost`, `/teamwork`, `/goal`, `/compact`, `/learn` + кросс-интерфейсные скиллы `/kit-bootstrap`, `/kit-architecture` и `/kit-handoff` |
+| **Планирование, автономные кампании и обучение** | Собственные CLI-команды и хуки | Нативные `/plan`, `/grill-me`, `/boost`, `/teamwork`, `/goal`, `/compact`, `/learn` + кросс-интерфейсные скиллы `/kit-bootstrap`, `/kit-architecture`, `/kit-handoff`, `/kit-wiki-sync`, `/kit-orchestration` и `/kit-roles` |
 | **PreToolUse Deletion Shield и защита файлов** | Внешняя CLI-обёртка и промпт-проверки | Нативный **`hooks.json` (`PreToolUse` -> `scripts/destructive-cmd-guard.py`)** с автопробросом в субагенты: жёсткий `deny` на `git clean`, `git reset --hard`, `git checkout --`, `git restore`, `rm -rf`; принудительный `force_ask` на `rm` вне `<scratch>/` и `/tmp/` |
 | **Безопасность грязного Git-дерева и мультирепо** | Догма `ONE FILE PER COMMIT`, авто-коммит после каждой фазы и допущение корневого `.git` | **Усилено**: `scripts/mpm-git-guard.py` (`snapshot`, `audit`, `restore`, `secret-scan`), обязательный локальный коммит без push в ветку `teamwork/<slug>`, стейджинг строго по явным путям и проверка `<workspace>/.git` |
 
 ---
 
-## 3. Двадцать пять ключевых инноваций `agy-mpm-kit`
+## 3. Двадцать шесть ключевых инноваций `agy-mpm-kit`
 
 ### 1. Табличное Caveman-сжатие промптов и формат делегирования HSDF
 Основано на эмпирических бенчмарках MPM, где перевод многословных инструкций (`47 KB` / `~12.7K` токенов) в плотные таблицы решений (`10.8 KB` / `~2.7K` токенов) сократил системный промпт на **`-77%`**, общий расход токенов сессии — на **`-47%`**, и **повысил соблюдение критериев качества на `+17%` (`3.75/5 -> 4.40/5`)**. Задачи субагентам передаются в формате **HSDF (Hybrid Structured Delegation Format)** (`tier`, `Effort`, `task`, `scope_allowlist`, `contracts`, `observable`, `return`, `context`), который никогда не сжимает точные пути к файлам, номера строк, имена инструментов и стектрейсы.
 
 ### 2. Двухуровневая архитектура (Универсальное Ядро vs Тонкий Проектный Адаптер)
-Разделяет **Уровень 1 (глобальный плагин `agy-mpm-core`)** — побайтово идентичный для проектов на Python, TypeScript, Go, Rust, JVM/.NET, Frontend UI и Kubernetes — и **Уровень 2 (тонкий адаптер конкретного репозитория)**, создаваемый через `/kit-bootstrap`. Стартовый бюджет сессии удерживается на уровне **`~3.8K` токенов** (`<20%` от лимита Antigravity `defaultRulesBudget = 20,000`), а предметные и языковые `glob`-правила (`20..28`) стоят **`0` токенов** в простое и подключаются только при работе с соответствующими файлами.
+Разделяет **Уровень 1 (глобальный плагин `agy-mpm-core`)** — побайтово идентичный для проектов на Python, TypeScript, Go, Rust, JVM/.NET, Frontend UI и Kubernetes — и **Уровень 2 (тонкий адаптер конкретного репозитория)**, создаваемый через `/kit-bootstrap`. Стартовый бюджет Уровня 1 удерживается на уровне **`~5.5K` токенов** (`~27%` от лимита Antigravity `defaultRulesBudget = 20,000`), а предметные и языковые `glob`-правила (`20..28`) стоят **`0` токенов** в простое и подключаются только при работе с соответствующими файлами.
 
 ### 3. Контекстно-изолированный ревьюер `code-critic`
 `agents/code-critic.md` задаёт специализированного субагента-проверяющего (Checker) с урезанной поверхностью инструментов `[read_file, run_command, manage_task, send_message]` (без `edit_file` и `write_file`). При вызове оркестратор **удаляет словесные оправдания автора кода (Maker)**, передавая только ТЗ, контракты, `git diff`, сырой вывод тестов и проверяемый рантайм-артефакт. `code-critic` публикует только находки с уверенностью **`>=80%`**, применяет ужесточённую матрицу вердиктов (**любой дефект `CRITICAL` или `HIGH` => обязательный `BLOCK`**) и автоматически включает **OWASP + multi-tenant аудит безопасности** при изменениях в auth/JWT, криптографии/секретах, SQL/NoSQL-запросах, запуске shell-процессов, путях/загрузке файлов, десериализации или изоляции тенантов.
@@ -129,7 +132,7 @@ cd ~/Projects/gemini-mpm
 - **Жёсткие лимиты размера и сложности (`02` + `code-critic`)**: планирование декомпозиции файла на **`400` LOC** (жёсткий потолок **`600` LOC**), **`<=300` LOC** на класс (`<=200` LOC для UI-компонентов), **`<=30/50` LOC** на функцию, цикломатическая сложность **`<=10`** и глубина вложенности **`<=3`** за счёт ранних выходов (guard clauses).
 - **Поиск перед созданием и DRY-дедупликация**: обязательный поиск существующих хелперов до написания нового кода, принцип **Одна реализация на фичу** (немедленное удаление устаревших параллельных веток) и вынос переиспользуемых функций/коллабораторов при совпадении **`2+` блоков на `>80%`** или **`>=30` LOC** (с защитой от ложного DRY между разными бизнес-доменами).
 - **Практические OOP, SOLID и паттерны проектирования**: композиция вместо глубокого наследования (`глубина <=2`), Constructor Dependency Injection и таблица перевода запахов кода в паттерны (`3+` повторяющихся веток `if/else`/`switch` -> **Strategy / Реестр обработчиков**, утечка SQL/ORM в домен -> **Repository**, внешние API/SDK -> **Adapter / Anti-Corruption Layer**, сложная сборка объектов -> **Factory / Builder**, циклические зависимости -> **Domain Events**, каскадные отказы -> **Circuit Breaker**).
-- **Языковые пакеты лучших практик без расхода токенов в простое**: `9` `glob`-правил (`20..28`: Тесты/Контракты, Python, TypeScript/Node.js, K8s/Infra, SQL/MongoDB, Go, Rust, Java/Kotlin/C# `.NET` и Frontend UI React/Next/Vue/Svelte) плюс скилл `/kit-architecture` со справочниками по **12 языковым экосистемам** (`+ PHP, Ruby, Elixir/OTP, Swift/Dart, C/C++`) и протоколом безопасного пошагового рефакторинга God-файлов чанками `<=200` LOC.
+- **Языковые пакеты лучших практик без расхода токенов в простое**: `9` `glob`-правил (`20..28`: Тесты/Контракты, Python, TypeScript/Node.js, K8s/Infra, SQL/MongoDB, Go, Rust, Java/Kotlin/C# `.NET` и Frontend UI React/Next/Vue/Svelte) плюс скилл `/kit-architecture` со справочниками по **12 языковым экосистемам** (`+ PHP, Ruby, Elixir/OTP, Swift/Dart, C/C++`), глубокими таблицами решений `stack-deep-dives.md` (дерево DI/скрипт для Python, MSRV + 4-командная планка для Rust, TS/React/Next watch-mode и CWV, потребительские интерфейсы + `-race` для Go, базовые привычки инженера) и протоколом безопасного пошагового рефакторинга God-файлов чанками `<=200` LOC.
 
 ### 11. Асимметричная маршрутизация `Maker < Checker` (`T0..T3`), скоростная 5-ролевая матрица и динамическое повышение модели (`Promote-on-Review`)
 Переопределяет встроенный дефолт Antigravity `Model="inherit"` (из-за которого даже тривиальные задачи уходят на максимальную модель и `Effort: High`) трёхуровневым протоколом оркестрации в `01-orchestration.md` и `agents/code-critic.md`:
@@ -278,21 +281,29 @@ cd ~/Projects/gemini-mpm
 - **Отвод 1–3 файлов от `teamwork` + обязательный `Echo open_board` в `/swarm` (`🔴`)**: встроенный граф `TypeName="teamwork"` жёстко фиксирован платформой (доступен только `[skip-interview]`), поэтому детерминированные правки 1–3 файлов направляются в Режим 3 `invoke_subagent` или `/swarm`. В активном `/swarm` координатор обязан загрузить `swarm_pane` (`plan.json`) и выводить точный `open_board` **отдельной строкой** при запуске Wave 1, каждом переходе фаз и статус-ответах.
 - **Усиление `Wiki Analyst` (`flash -> pro`)**: фоновый воркфлоу `kit-wiki-sync` использует `pro` для `Wiki Analyst`, предотвращая ложные `NO_OP` после сложных архитектурных изменений.
 
+### 26. Библиотека пре-тюнинга ролей (`/kit-roles`), агенты с маской инструментов и глубокие стековые/PM/QA-пакеты (`v2.9.0`, `🔴`)
+Устраняет холодный дрейф типовых субагентов во всех 3 движках и переносит глубокие инженерные, продуктовые, защитные и UX-эвристики в режим по требованию без нагрузки на 24-килобайтный бюджет правил:
+- **Двухуровневая архитектура пре-тюнинга с учётом движков (`/kit-roles`)**:
+  * *Уровень 1 — 9 переносимых пресетов ролей (`skills/kit-roles/references/*.md`)*: поскольку `teamwork` и нативный `/swarm` не принимают `TypeName`, `agents/*.md` и `define_subagent`, оркестраторы внедряют компактный стартовый контракт `role_preset:` (`Архетип и уровень`, `Якоря первого шага`, `Границы допустимого`, `Чек-лист эвристик`, `Планка качества`, `Формат вывода`) во **все 3 движка** (`DISPATCH.md`, `swarm{add}` `brief` и HSDF-промпты `invoke_subagent`).
+  * *Уровень 2 — Встроенные агенты с маской инструментов и рецепты `define_subagent`*: к `code-critic.md` добавлены **2 новых read-only проверяющих** — [`ru/agents/incident-verifier.md`](ru/agents/incident-verifier.md) (`5.2 KB`, верификатор инцидентов Этапа 3 / Трека 6) и [`ru/agents/security-auditor.md`](ru/agents/security-auditor.md) (`5.2 KB`, аудитор OWASP/STRIDE/изоляции тенантов/цепочки поставок), оба с жёстким набором `[read_file, run_command, manage_task, send_message]` без `edit_file`/`write_file` и с запретом записи в репозиторий — плюс рецепты `define_subagent(..., EnableSubagentTools=false)` для `incident-collector`, `index-surveyor`, `deploy-runner` и `spec-architect`.
+- **9 калиброванных пресетов ролей**: `spec-architect` (JTBD, RICE/WSJF/ICE, Epics/Issues/Tasks, `file_contracts` + замороженные `acceptance_checks`), `code-researcher` (сэмплинг 3–5 файлов, `rg` перед чтением, 7 уровней приоритета ревью, связность/мок-тесты/транзитивные импорты, Mermaid, `search_targets.json` Трека 6), `incident-collector` и `incident-verifier` (`03` §5 ограниченный сбор фактов и фальсификация Этапа 3), `infra-deployer` и `deploy-verifier` (Pre-Flight `rollout_plan.md`, стоп-и-эскалация Runner, `frontier High` пост-деплой проверка), `dba-parity-critic` (блокировки/идемпотентность/`tenantId`/`s` vs `ms`/ноль lookahead), `security-auditor` (OWASP/STRIDE/гигиена секретов/поставки) и `qa-user-tester` (`CI=true`/`--run` защита от watch-режима, очистка процессов, AAA, UX-тест по персонам на 3 вьюпортах).
+- **Глубокие стековые пакеты (`skills/kit-architecture/references/stack-deep-dives.md`)**: объединяют базовые инженерные привычки (`git log --oneline -5`, отчёт Search-Before-Implement, Enum/константы вместо магических строк, Fail-Fast валидация на входе с сохранением порогов `02` §1.3 `400/600` LOC), Python (дерево DI/SOA vs лёгкий скрипт `<200` LOC, `asyncio`-таймауты, Pydantic v2), Rust (MSRV по самой требовательной транзитивной зависимости, `tokio`, 4-командная планка `cargo check && cargo clippy --all-targets -- -D warnings && cargo test && cargo fmt --check`), TypeScript/React/Next (ноль `any`, Zod/TypeBox/Valibot, защита от watch-режима, хуки/CWV), Go (потребительские интерфейсы 1–3 методов, `context.Context`, `go test -race`) и безопасный пошаговый рефакторинг (`<=200` LOC + `git` пре-чекпоинт + дельта `Added/Removed/Net` LOC).
+
 ---
 
 ## 4. Диаграмма архитектуры и бюджет токенов
 
 ```mermaid
 flowchart TD
-    subgraph Tier1["Уровень 1: Глобальный плагин agy-mpm-core (~3.4K стартовых токенов)"]
+    subgraph Tier1["Уровень 1: Глобальный плагин agy-mpm-core (~5.5K стартовых токенов)"]
         A00["00-core-guardrails.md (always_on: приоритеты, верификация, Git/WIP, 3-Strike)"]
-        A01["01-orchestration.md (always_on: 3 режима, отвод 1-3 ф., Echo open_board, mpm-live-watch 10..19, 600s, Pre-Wave)"]
+        A01["01-orchestration.md (always_on: 3 режима, отвод 1-3 ф., role_preset, Echo open_board, mpm-live-watch 10..19, 600s)"]
         M02["02-code-debug-and-critic.md (model_decision: Чистая арх., DRY, OOP/паттерны, 5 фаз, S1/S2 матрица)"]
         M03["03-analytical-forensics.md (model_decision: Visible Self-Check, T0 Breaker, Collector LIMIT/PII)"]
         M04["04-memory-knowledge-adr.md (model_decision: FIFO memories.md, 00-INDEX, ADR, Wiki Sync)"]
         G20["20..28-domain-*.md (glob: Тесты, Py, TS, K8s, БД, Go, Rust, JVM/.NET, UI - 0 ток. в простое)"]
-        SK["Слэш-скиллы: /kit-bootstrap, /kit-architecture, /kit-orchestration, /kit-handoff, /kit-wiki-sync"]
-        CC["Субагент: code-critic (без edit/write, фильтр >=80%, Rework Routing: WARM_FIX | PROMOTE_MAKER)"]
+        SK["Слэш-скиллы: /kit-bootstrap, /kit-architecture, /kit-orchestration, /kit-roles, /kit-handoff, /kit-wiki-sync"]
+        CC["Read-only субагенты: code-critic, incident-verifier, security-auditor (0 записи в репо, фильтр >=80%)"]
     end
 
     subgraph Tier2["Уровень 2: Тонкий проектный адаптер репозитория (~0.5K-0.9K стартовых токенов)"]
@@ -321,12 +332,12 @@ flowchart TD
 
 ### Полная таблица файлов и бюджета токенов
 
-Каждый файл правил в обеих редакциях (`EN` и `RU`) держится существенно ниже жёсткого лимита Antigravity (`24,000` байт на файл — не более `~16.7 KB` даже на кириллице в `RU`), а тяжёлые плейбуки вынесены в слэш-скиллы прогрессивного раскрытия (`0` токенов тела до вызова):
+Каждый файл правил в обеих редакциях (`EN` и `RU`) держится существенно ниже жёсткого лимита Antigravity (`24,000` байт на файл — не более `~16.7 KB` даже на кириллице в `RU`), а тяжёлые плейбуки и пресеты ролей вынесены в слэш-скиллы прогрессивного раскрытия (`0` токенов тела до вызова):
 
 | Слой | Файл | Триггер | Размер на диске (RU) | Бюджет загрузки |
 |---|---|---|---|---|
 | **Ядро (Ур. 1)** | `rules/00-core-guardrails.md` | `always_on` | `11,099 B` (`11.1 KB`) | Загружен на старте |
-| **Ядро (Ур. 1)** | `rules/01-orchestration.md` | `always_on` | `15,748 B` (`15.7 KB`) | Загружен на старте *(сжато с `23.8 KB`!)* |
+| **Ядро (Ур. 1)** | `rules/01-orchestration.md` | `always_on` | `16,033 B` (`16.0 KB`) | Загружен на старте *(сжато с `23.8 KB`!)* |
 | **Ядро (Ур. 1)** | `rules/02-code-debug-and-critic.md` | `model_decision` | `16,740 B` (`16.7 KB`) | Описание на старте, тело по задаче *(сжато с `23.0 KB`!)* |
 | **Ядро (Ур. 1)** | `rules/03-analytical-forensics.md` | `model_decision` | `13,290 B` (`13.3 KB`) | Описание на старте, тело по задаче *(сжато с `20.1 KB`!)* |
 | **Ядро (Ур. 1)** | `rules/04-memory-knowledge-adr.md` | `model_decision` | `9,425 B` (`9.4 KB`) | Описание на старте, тело по задаче |
@@ -339,12 +350,15 @@ flowchart TD
 | **Домены (Ур. 1)** | `rules/26-domain-rust.md` | `glob` (`*.rs`, `Cargo.toml`) | `6,353 B` (`6.4 KB`) | **`0`** в простое |
 | **Домены (Ур. 1)** | `rules/27-domain-jvm-and-dotnet.md` | `glob` (`*.java`, `*.kt`, `*.cs`, `pom.xml`, `*.csproj`) | `6,573 B` (`6.6 KB`) | **`0`** в простое |
 | **Домены (Ур. 1)** | `rules/28-domain-frontend-ui.md` | `glob` (`*.tsx`, `*.jsx`, `*.vue`, `*.svelte`, `*.css`) | `6,597 B` (`6.6 KB`) | **`0`** в простое |
-| **Скиллы (Ур. 1)** | `skills/kit-orchestration/SKILL.md` (+ 2 справочника) | `/kit-orchestration` / по требованию | По требованию | Только метаданные на старте |
-| **Скиллы (Ур. 1)** | `skills/kit-architecture/SKILL.md` (+ 3 справочника) | Слэш `/kit-architecture` | По требованию | Только метаданные на старте |
-| **Скиллы (Ур. 1)** | `skills/kit-bootstrap/SKILL.md` (+ 8 шаблонов) | Слэш `/kit-bootstrap` | По требованию | Только метаданные на старте |
-| **Скиллы (Ур. 1)** | `skills/kit-handoff/SKILL.md` (+ 1 шаблон) | Слэш `/kit-handoff` | По требованию | Только метаданные на старте |
-| **Скиллы (Ур. 1)** | `skills/kit-wiki-sync/SKILL.md` | Слэш `/kit-wiki-sync` | По требованию | Только метаданные на старте |
-| **Агент (Ур. 1)** | `agents/code-critic.md` | Субагент `code-critic` | Изолированно | Описание в реестре субагентов |
+| **Скиллы (Ур. 1)** | `skills/kit-orchestration/SKILL.md` (+ 2 справочника) | `/kit-orchestration` / по требованию | `9,505 B` (`9.5 KB`) | Только метаданные на старте |
+| **Скиллы (Ур. 1)** | `skills/kit-roles/SKILL.md` (+ 9 пресетов ролей) | `/kit-roles` / по требованию | `12,543 B` (`12.5 KB`) | Только метаданные на старте |
+| **Скиллы (Ур. 1)** | `skills/kit-architecture/SKILL.md` (+ 4 справочника) | Слэш `/kit-architecture` | `10,679 B` (`10.7 KB`) | Только метаданные на старте |
+| **Скиллы (Ур. 1)** | `skills/kit-bootstrap/SKILL.md` (+ 8 шаблонов) | Слэш `/kit-bootstrap` | `32,009 B` (`32.0 KB`) | Только метаданные на старте |
+| **Скиллы (Ур. 1)** | `skills/kit-handoff/SKILL.md` (+ 1 шаблон) | Слэш `/kit-handoff` | `7,098 B` (`7.1 KB`) | Только метаданные на старте |
+| **Скиллы (Ур. 1)** | `skills/kit-wiki-sync/SKILL.md` | Слэш `/kit-wiki-sync` | `8,239 B` (`8.2 KB`) | Только метаданные на старте |
+| **Агент (Ур. 1)** | `agents/code-critic.md` | Субагент `code-critic` | `17,700 B` (`17.7 KB`) | Описание в реестре субагентов |
+| **Агент (Ур. 1)** | `agents/incident-verifier.md` | Субагент `incident-verifier` | `5,198 B` (`5.2 KB`) | Описание в реестре субагентов |
+| **Агент (Ур. 1)** | `agents/security-auditor.md` | Субагент `security-auditor` | `5,176 B` (`5.2 KB`) | Описание в реестре субагентов |
 | **Фоллбэк (Ур. 1)** | `extras/manual-rules-fallback/90..92` | `manual` (`@90...`, `@91...`, `@92...`) | По вызову | **`0`** в простое |
 | **Адаптер (Ур. 2)** | `<repo>/GEMINI.md` *(или `AGENTS.md`)* | Plain MD (`always_on`) | `~1.8–3.8 KB` | Загружен на старте |
 | **Адаптер (Ур. 2)** | `.agents/rules/10-project-operations.md` | `model_decision` *(`--full`)* | `~2.0–5.0 KB` | Описание на старте, тело по задаче |
@@ -356,14 +370,14 @@ flowchart TD
 ## 5. Нативная двуязычность (`EN` в корне vs `RU` в `./ru/`)
 
 Репозиторий `agy-mpm-kit` содержит две полностью автономные редакции плагина:
-- **Английская редакция (`/` — корень репозитория)** — правила (`00..04`, `20..28`), скиллы (`/kit-bootstrap`, `/kit-architecture`, `/kit-handoff`), `code-critic` и шаблоны проектного адаптера на английском языке.
-- **Русская редакция (`./ru/` — каталог `ru`)** — 100% нативная русская версия всех правил, скиллов, `code-critic`, manual-плейбуков и шаблонов `/kit-bootstrap` + `/kit-handoff` (`GEMINI.md`, `memories.md`, `00-INDEX.md`, `LATEST.md`).
+- **Английская редакция (`/` — корень репозитория)** — правила (`00..04`, `20..28`), скиллы (`/kit-bootstrap`, `/kit-architecture`, `/kit-orchestration`, `/kit-roles`, `/kit-handoff`, `/kit-wiki-sync`), read-only агенты (`code-critic`, `incident-verifier`, `security-auditor`) и шаблоны проектного адаптера на английском языке.
+- **Русская редакция (`./ru/` — каталог `ru`)** — 100% нативная русская версия всех правил, скиллов, read-only проверяющих агентов, manual-плейбуков и шаблонов `/kit-bootstrap` + `/kit-handoff` (`GEMINI.md`, `memories.md`, `00-INDEX.md`, `LATEST.md`).
 
 Поскольку слот плагина `~/.gemini/config/plugins/agy-mpm-core` представляет собой **один симлинк**, указывающий *либо* на `<repo>` (`EN`), *либо* на `<repo>/ru` (`RU`), **две редакции никогда не загружаются одновременно** — задвоение правил полностью исключено.
 
 | Критерий | Редакция `EN` (`--lang en`, по умолчанию) | Редакция `RU` (`--lang ru`, `./ru/`) |
 |---|---|---|
-| **Стартовый расход токенов** | **`~3.8K` токенов** (на ~35–40% компактнее в BPE-токенизаторах LLM) | **`~5.1K–5.8K` токенов** (кириллическая токенизация; всё ещё `<29%` от бюджета `20K`) |
+| **Стартовый расход токенов** | **`~5.5K` стартовых токенов Ур. 1** (на ~35–40% компактнее в BPE-токенизаторах LLM) | **`~6.8K–7.5K` стартовых токенов Ур. 1** (кириллическая токенизация; всё ещё уверенно ниже бюджета `20K`) |
 | **Язык общения в чате** | Агент свободно отвечает **на русском, английском или любом языке** вашего запроса | Агент отвечает на русском с русскими заголовками отчётов и самопроверок |
 | **Шаблоны адаптера (`/kit-bootstrap`)** | Генерирует `GEMINI.md`, `memories.md`, `00-INDEX.md`, `LATEST.md` **на английском** | Генерирует `GEMINI.md`, `memories.md`, `00-INDEX.md`, `LATEST.md` **на русском** |
 | **Когда выбирать** | Максимальная экономия контекста, международные/OSS-репозитории, смешанные проекты | Русскоязычные команды, предпочитающие вести проектную базу знаний и память на русском |
@@ -508,7 +522,7 @@ Antigravity запускает хуки жизненного цикла `PreTool
 
 - **`/kit-architecture audit [путь]`**: количественно сканирует файлы `>400/600` LOC, классы `>300` LOC, функции `>50` LOC, вложенность `>3`, дублирующиеся блоки `>80%`, прямое создание клиентов БД/HTTP внутри бизнес-логики и повторяющиеся цепочки `if/else`/`switch`, отделяя **Основной продакшен-код** от прототипов в `scratch/`.
 - **`/kit-architecture refactor <цель>`**: декомпозирует монолитные God-файлы на `600–5,000+` LOC безопасными, сохраняющими поведение шагами по **`<=200` LOC** с прогоном тестов до и после каждого шага, удалением устаревшего кода по принципу **Одна реализация на фичу** и отчётом `Added / Removed / Net LOC`.
-- **`/kit-architecture patterns [задача]` и `/kit-architecture lang <стек>`**: подгружает по запросу справочники по выбору паттернов проектирования от реальной проблемы (SOLID, Composition over Inheritance, DI) и идиоматическим практикам для **12 языковых экосистем** (`Python`, `TypeScript/Node`, `Go`, `Rust`, `Java/Kotlin`, `C#/.NET`, `React/Next/Vue/Svelte`, `PHP`, `Ruby`, `Elixir/OTP`, `Swift/Dart`, `C/C++`).
+- **`/kit-architecture patterns [задача]` и `/kit-architecture lang <стек>`**: подгружает по запросу справочники (`design-patterns-and-solid.md`, `language-best-practices.md`, `stack-deep-dives.md`) по выбору паттернов проектирования от реальной проблемы (SOLID, Composition over Inheritance, DI), базовым инженерным привычкам (`git log`, Search-Before-Implement, Fail-Fast) и глубоким таблицам Python/Rust/TS/React/Next/Go для **12 языковых экосистем** (`+ PHP, Ruby, Elixir/OTP, Swift/Dart, C/C++`).
 
 ### 7.5 Синергия со встроенными слэш-командами Antigravity
 
@@ -517,13 +531,14 @@ Antigravity запускает хуки жизненного цикла `PreTool
 | Согласование сложной архитектуры или неясных требований до написания кода (`>500` LOC) | `/plan` или `/grill-me` |
 | Глубокий многосторонний анализ и строгая верификация нетривиальных задач | `/boost` |
 | Координированная автономная работа команды агентов над крупным проектом | `/teamwork` или `/goal` |
+| Инъекция калиброванных стартовых контрактов ролей для `/swarm`, `teamwork` и `invoke_subagent` | `/kit-roles` |
 | Сжатие контекста длинной сессии (отлично работает в паре с `/kit-handoff pause`) | `/compact` |
 | Закрепление важного исправления в виде переиспользуемого скилла или правила | `/learn` |
 
-### 7.6 Обновление и миграция существующих установок (версии до v2.0 v1.x / v2.0–v2.7 -> v2.8.0)
+### 7.6 Обновление и миграция существующих установок (версии до v2.0 v1.x / v2.0–v2.8 -> v2.9.0)
 
 #### Пошаговый маршрут миграции для пользователей версий до `v2.0` (`v1.x`)
-В версиях до `v2.0` (`v1.x`) отсутствовал слой Python, плагин мог быть скопирован в каталог конфигурации вручную без симлинка, а хуки жизненного цикла `hooks.json` ещё не поддерживались. Следуйте проверенному 4-шаговому маршруту для безопасного перехода на `v2.8.0`:
+В версиях до `v2.0` (`v1.x`) отсутствовал слой Python, плагин мог быть скопирован в каталог конфигурации вручную без симлинка, а хуки жизненного цикла `hooks.json` ещё не поддерживались. Следуйте проверенному 4-шаговому маршруту для безопасного перехода на `v2.9.0`:
 
 1. **Получите актуальный релиз**:
    ```bash
@@ -556,9 +571,9 @@ Antigravity запускает хуки жизненного цикла `PreTool
 
 | Уровень | Обновляется само после `git pull`? | Что нужно сделать пользователю / в проекте |
 |---|---|---|
-| **Глобальный плагин (`00..04`, `20..28`, `hooks.json`, `scripts/`, `code-critic`, `/kit-*`)** | **Да** *(если подключён симлинком через `./install.sh`)* | Выполните `git pull --ff-only` в клоне `gemini-mpm` (или `./install.sh --force`, если копировали папку без симлинка; проверить: `./install.sh --status`, подтвердив `Hook Guard: ACTIVE` и запиненный Python). Для Режима D обновите скопированные плейбуки `90..92`. |
+| **Глобальный плагин (`00..04`, `20..28`, `hooks.json`, `scripts/`, `agents/`, `/kit-*`)** | **Да** *(если подключён симлинком через `./install.sh`)* | Выполните `git pull --ff-only` в клоне `gemini-mpm` (или `./install.sh --force`, если копировали папку без симлинка; проверить: `./install.sh --status`, подтвердив `Hook Guard: ACTIVE` и запиненный Python). Для Режима D обновите скопированные плейбуки `90..92`. |
 | **Хук Deletion Shield в PreToolUse (`hooks.json` -> `scripts/mpm-py`)** | **Сразу же** | Автоматически перехватывает `run_command` во всех сессиях и дочерних субагентах через обёртку `./scripts/mpm-py`. Пинит `Python >= 3.8` stdlib без изменения файлов репозитория и без конфликтов с проектными виртуальными окружениями. В патче `v2.3.1` устранены ложные срабатывания `parse_failure` при комментариях `#`, переносах строк `\`, heredoc (`<<EOF`), bash-массивах, безопасных glob `/tmp/prefix_*` и недеструктивных непарсируемых командах. |
-| **Уже настроенные проекты (`GEMINI.md`, `.gitignore`)** | **Нет** *(локальные файлы репозитория остаются на версии установки)* | Откройте проект и запустите **`/kit-bootstrap --migrate`** — сохранит бэкап в `scratch/`, допишет `.agents/teamwork/` в `.gitignore` и без потерь обновит `GEMINI.md` (`PreToolUse` Deletion Shield, переносимая обёртка `mpm-py`, `mpm-git-guard` snapshot/audit/restore, непрерывный монитор `mpm-live-watch` (коды выхода 10..19, `ORPHANED_CHILD_TASKS`, `NO_WRITE_TILT`; тихий вотчдог в Mode 3) + аварийный 600s предохранитель в фоновых оркестраторах при 0 `schedule` на Main Agent, `Read-Once`, локальный цикл коммитов `teamwork` без push, `v2.4.1` Contract-First DISPATCH, замороженные проверки, шлюз Pre-Dispatch T1 opt-in, `v2.4.2` Zero-Fix-On-Audit, `v2.5.0` фоновый kit-wiki-sync, `v2.5.1` Queue Mode и рекомендации `Send Now`/`Alt+M`/`Send Immediately`/`/btw`/`Cmd+D` в Antigravity App `>= v2.36.0`, `v2.6.0` Task Drain, Subagent Reap и гард `shell_heredoc_write`, `v2.6.1` пре-триаж сложности и `T0 Circuit-Breaker`, `v2.6.2` Deploy/Verify Runner и запрет редиректов `code-critic` в репо, `v2.7.0` траблшутинг прод-инцидентов `Collector -> Validator/Analyst -> Strong Reviewer`, а также `v2.8.0` скилл `kit-orchestration` с Треками 4–6, сжатие правил `<17 KB`, единая матрица `S1`/`S2` (вкл. финансовую риск-математику и необратимые эффекты; 0 даунгрейда на бэкфиллы), отвод 1–3 файлов мимо `teamwork`, лимиты `LIMIT` + редакция секретов в `Data Collector`, `Wiki Analyst pro` и эхо `open_board` + `swarm_pane` в `/swarm`). |
+| **Уже настроенные проекты (`GEMINI.md`, `.gitignore`)** | **Нет** *(локальные файлы репозитория остаются на версии установки)* | Откройте проект и запустите **`/kit-bootstrap --migrate`** — сохранит бэкап в `scratch/`, допишет `.agents/teamwork/` в `.gitignore` и без потерь обновит `GEMINI.md` (`PreToolUse` Deletion Shield, переносимая обёртка `mpm-py`, `mpm-git-guard` snapshot/audit/restore, непрерывный монитор `mpm-live-watch` (коды выхода 10..19, `ORPHANED_CHILD_TASKS`, `NO_WRITE_TILT`; тихий вотчдог в Mode 3) + аварийный 600s предохранитель в фоновых оркестраторах при 0 `schedule` на Main Agent, `Read-Once`, локальный цикл коммитов `teamwork` без push, `v2.4.1` Contract-First DISPATCH, замороженные проверки, шлюз Pre-Dispatch T1 opt-in, `v2.4.2` Zero-Fix-On-Audit, `v2.5.0` фоновый kit-wiki-sync, `v2.5.1` Queue Mode и рекомендации `Send Now`/`Alt+M`/`Send Immediately`/`/btw`/`Cmd+D` в Antigravity App `>= v2.36.0`, `v2.6.0` Task Drain, Subagent Reap и гард `shell_heredoc_write`, `v2.6.1` пре-триаж сложности и `T0 Circuit-Breaker`, `v2.6.2` Deploy/Verify Runner и запрет редиректов `code-critic` в репо, `v2.7.0` траблшутинг прод-инцидентов `Collector -> Validator/Analyst -> Strong Reviewer`, `v2.8.0` скилл `kit-orchestration` с Треками 4–6, сжатие правил `<17 KB`, единая матрица `S1`/`S2` (вкл. финансовую риск-математику и необратимые эффекты; 0 даунгрейда на бэкфиллы), отвод 1–3 файлов мимо `teamwork`, лимиты `LIMIT` + редакция секретов в `Data Collector`, `Wiki Analyst pro` и эхо `open_board` + `swarm_pane` в `/swarm`, а также `v2.9.0` библиотеку ролей `/kit-roles` (`role_preset:` + агенты `incident-verifier` и `security-auditor`) и глубокие стековые пакеты `/kit-architecture` без потери инвариантов репо). |
 | **Старые длинные чаты и ветки worktree** | Правила перечитываются на следующем ходе | В длинном старом чате выполните `/compact` (или откройте новый чат); в долгоживущие ветки `git worktree` подлейте `main` по готовности обновить `GEMINI.md`. |
 
 ---
@@ -568,7 +583,7 @@ Antigravity запускает хуки жизненного цикла `PreTool
 ```text
 gemini-mpm/
 ├── pyproject.toml                                  # Метаданные пакета Python (Python >=3.8, опциональные dev-зависимости)
-├── plugin.json                                     # Манифест EN-плагина (agy-mpm-core v2.8.0)
+├── plugin.json                                     # Манифест EN-плагина (agy-mpm-core v2.9.0)
 ├── hooks.json                                      # Хук PreToolUse Deletion Shield для run_command (вызывает ./scripts/mpm-py)
 ├── install.sh                                      # Установщик и переключатель (--lang, --venv, --doctor, --migrate, --check-projects)
 ├── LICENSE                                         # Лицензия MIT + атрибуция концепций claude-mpm
@@ -587,7 +602,7 @@ gemini-mpm/
 │   └── test_guards.py                              # Сквозные юнит-тесты для хуков, git-guard и live-watch
 ├── rules/                                          # ПЛОСКИЙ каталог 1 уровня (Antigravity сканирует ровно 1 уровень!)
 │   ├── 00-core-guardrails.md                       # always_on: уровни критичности, item-by-item, верификация, Git/WIP, deletion shield, 3-strike
-│   ├── 01-orchestration.md                         # always_on: T0..T3 Maker<Checker, отвод 1-3 ф., Echo open_board, mpm-live-watch (10..19), 600s, Pre-Wave
+│   ├── 01-orchestration.md                         # always_on: T0..T3 Maker<Checker, role_preset, отвод 1-3 ф., Echo open_board, mpm-live-watch (10..19), 600s, Pre-Wave
 │   ├── 02-code-debug-and-critic.md                 # model_decision: чистая арх., LOC/DRY, OOP, HSDF, 5 фаз отладки, единая матрица S1/S2, Шлюз 6
 │   ├── 03-analytical-forensics.md                  # model_decision: 6-пунктный Visible Self-Check, T0 Breaker, Collector LIMIT/PII, прод-пайплайн
 │   ├── 04-memory-knowledge-adr.md                  # model_decision: FIFO memories.md (<=4KB), матрица 00-INDEX, 3-критериальные ADR, kit-wiki-sync
@@ -603,7 +618,7 @@ gemini-mpm/
 ├── skills/                                         # Кросс-интерфейсные слэш-скиллы (IDE, Antigravity 2.0 App и agy CLI)
 │   ├── kit-architecture/
 │   │   ├── SKILL.md                                # /kit-architecture [audit | refactor | patterns | lang]
-│   │   └── references/                             # SOLID/паттерны, рефакторинг God-файлов <=200 LOC, гид по 12 языкам
+│   │   └── references/                             # SOLID/паттерны, рефакторинг <=200 LOC, 12 стеков и stack-deep-dives.md
 │   ├── kit-bootstrap/
 │   │   ├── SKILL.md                                # /kit-bootstrap [--lite | --full | --migrate]
 │   │   └── resources/                              # Шаблоны GEMINI.{lite,full}.md, 10/11 правил и базы знаний knowledge/*
@@ -611,25 +626,30 @@ gemini-mpm/
 │   │   ├── SKILL.md                                # /kit-handoff [pause | resume | postmortem]
 │   │   └── resources/LATEST.template.md            # 7-секционный шаблон слепка сессии с очисткой секретов (<=10K токенов)
 │   ├── kit-orchestration/
-│   │   ├── SKILL.md                                # /kit-orchestration (6 дискретных треков, маршрутизация 1-3 ф., S1/S2)
+│   │   ├── SKILL.md                                # /kit-orchestration (6 дискретных треков, маршрутизация 1-3 ф., S1/S2, /kit-roles)
 │   │   └── references/                             # Плейбуки Треков 4-6 (Деплой, Миграции/Бэкфиллы, Форензика) и /swarm/teamwork
+│   ├── kit-roles/
+│   │   ├── SKILL.md                                # /kit-roles (стартовые контракты role_preset: для 3 движков + рецепты define_subagent)
+│   │   └── references/                             # 9 пресетов (spec-architect, code-researcher, incident-{collector,verifier}, infra-deployer, deploy-verifier, dba-parity-critic, security-auditor, qa-user-tester)
 │   └── kit-wiki-sync/
 │       └── SKILL.md                                # /kit-wiki-sync (фоновая 3-агентная синхронизация вики, Wiki Analyst pro)
 ├── agents/
-│   └── code-critic.md                              # Контекстно-изолированный Checker (без edit_file и write_file)
+│   ├── code-critic.md                              # Контекстно-изолированный Checker (без edit_file и write_file)
+│   ├── incident-verifier.md                        # Контекстно-изолированный верификатор Этапа 3 / Трека 6 (read-only)
+│   └── security-auditor.md                         # Контекстно-изолированный аудитор OWASP/STRIDE/тенантов/секретов (read-only)
 ├── extras/
 │   └── manual-rules-fallback/                      # Опциональный фоллбэк без скиллов (trigger: manual, @упоминания в IDE/App)
 │       ├── 90-playbook-bootstrap.md
 │       ├── 91-playbook-handoff.md
 │       └── 92-playbook-architecture.md
 └── ru/                                             # Полная автономная русская редакция плагина (--lang ru)
-    ├── plugin.json                                 # Манифест RU-плагина (agy-mpm-core-ru v2.8.0)
+    ├── plugin.json                                 # Манифест RU-плагина (agy-mpm-core-ru v2.9.0)
     ├── scripts -> ../scripts                       # Симлинк на общие скрипты (чистый Python stdlib и mpm-py)
     ├── hooks.json                                  # Хук PreToolUse Deletion Shield (русскоязычные сообщения)
     ├── assets/logo.svg
     ├── rules/{00..04,20..28}-*.md                  # Нативные ядро и языковые правила на русском языке (<17 KB на файл)
-    ├── skills/{kit-architecture,kit-bootstrap,kit-handoff,kit-orchestration,kit-wiki-sync}/ # Нативные русские скиллы, гайды и шаблоны адаптера
-    ├── agents/code-critic.md                       # Нативный русский ревьюер code-critic
+    ├── skills/{kit-architecture,kit-bootstrap,kit-handoff,kit-orchestration,kit-roles,kit-wiki-sync}/ # Нативные русские скиллы, пресеты ролей, гайды и шаблоны
+    ├── agents/{code-critic,incident-verifier,security-auditor}.md # Нативные русские read-only проверяющие агенты
     └── extras/manual-rules-fallback/{90..92}-*.md  # Нативные русские manual-плейбуки
 ```
 

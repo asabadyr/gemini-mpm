@@ -65,6 +65,7 @@ description: "Пре-триаж, T0 Circuit-Breaker, 3 режима и 6 тре�
 | Механизм | Обязательное правило |
 |---|---|
 | **Knowledge-First Boot (`🔴`)** | Передавать `knowledge_refs`; читать `GEMINI.md`, `00-INDEX.md`, `memories.md` до поиска (0 обзорных волн) |
+| **Тюнинг ролей (`🟡`)** | Задавай `role_preset:` (`/kit-roles` `references/<role>.md`) в `DISPATCH`/`swarm brief`/HSDF; в `invoke_subagent` — `agents/{code-critic,incident-verifier,security-auditor}` или `define_subagent(..., EnableSubagentTools=false)` |
 | **Read-Once (`🟡`)** | По §5: 1 чтение диапазона, модули `<=800` за раз, `Grep-Before-Read` (`>400`), проход по референсам кода |
 | **Связный батчинг** | Объединять `код + lint + typecheck + тесты + вывод` в `5–7` делегирований вместо `20+` микро-вызовов |
 | **Cache-First (`🟡`)** | При `>=75%` данных в кэше/scratch резать/рендерить инлайн или `T1`-хелпером вместо пересчёта |

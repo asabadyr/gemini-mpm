@@ -2,7 +2,7 @@
 
 {{ONE_SENTENCE_PROJECT_PURPOSE}}
 
-> **Профиль правил (`Lite`-адаптер `v2.8.0` + `agy-mpm-core`)**: Универсальные правила MPM (`00..04`, `20..28`), `/kit-bootstrap`, `/kit-architecture`, `/kit-orchestration`, `/kit-handoff` и ревьюер `code-critic` подгружаются автоматически из глобального плагина `agy-mpm-core` (`agy-mpm-core-ru`). Долгоживущие факты о проекте хранятся в [`.agents/knowledge/memories.md`](file://{{WORKSPACE_PATH}}/.agents/knowledge/memories.md).
+> **Профиль правил (`Lite`-адаптер `v2.9.0` + `agy-mpm-core`)**: Универсальные правила MPM (`00..04`, `20..28`), `/kit-bootstrap`, `/kit-architecture`, `/kit-handoff`, `/kit-wiki-sync`, `/kit-orchestration`, `/kit-roles` и read-only проверяющие (`code-critic`, `incident-verifier`, `security-auditor`) подгружаются автоматически из глобального плагина `agy-mpm-core` (`agy-mpm-core-ru`). Долгоживущие факты о проекте хранятся в [`.agents/knowledge/memories.md`](file://{{WORKSPACE_PATH}}/.agents/knowledge/memories.md).
 
 ---
 
@@ -32,3 +32,5 @@
 | `{{DIR_1}}` | {{DIR_1_ROLE}} |
 | `{{DIR_2}}` | {{DIR_2_ROLE}} |
 | [`.agents/knowledge/memories.md`](file://{{WORKSPACE_PATH}}/.agents/knowledge/memories.md) | Типизированная `FIFO`-память проекта (`<=4 KB`) |
+
+> **Boot субагентов и `teamwork` (`🔴`)**: Передавай `knowledge_refs:` (`GEMINI.md`, `memories.md`, целевые доки) и `role_preset:` (путь пресета `/kit-roles`) в каждом `Prompt` / `DISPATCH.md` / `brief`; воркеры обязаны прочитать их до широкого поиска по коду. Соблюдай `Read-Once` и передавай точные `read_anchors`; трассировка реальных референсов кода (`imports`, callers/callees, интерфейсы) и общие DRY-аудиты не ограничены. При наличии `.agents/knowledge/` после `APPROVE`/`PASS` запускай фоновый `kit-wiki-sync` (`run_workflow`, `WaitMsBeforeAsync=0` по `04` §5).

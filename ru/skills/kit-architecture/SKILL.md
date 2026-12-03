@@ -29,7 +29,7 @@ description: "Чистая архитектура, паттерны проект
 
 ### 2. `/kit-architecture refactor <цель>`
 Выполняет поэтапную декомпозицию целевого файла или модуля с сохранением поведения.
-- Загружает `references/refactoring-god-files.md`.
+- Загружает `references/refactoring-god-files.md` (а также правила `git` пре-чекпоинта и отчёта по дельте LOC из `references/stack-deep-dives.md` §6).
 - Применяет безопасные, поэтапные шаги (`<=200` строк кода за шаг).
 - Требует, чтобы характеризационные или существующие тесты проходили успешно (были зелеными) до и после каждого шага.
 - Гарантирует отсутствие мертвого кода или параллельных реализаций.
@@ -44,8 +44,14 @@ description: "Чистая архитектура, паттерны проект
 
 ### 4. `/kit-architecture lang <стек>`
 Предоставляет идиоматичную модульность, паттерны ООП/трейтов/композиции, обработку ошибок, параллелизм и канонические команды сборки/линтинга/тестирования для 12 технологических стеков.
-- Загружает `references/language-best-practices.md`.
+- Загружает `references/language-best-practices.md` И `references/stack-deep-dives.md` (базовые привычки инженера, дерево DI/SOA vs скрипт `<200` LOC + `asyncio`/Pydantic v2 для Python, MSRV + `tokio` + 4-командная планка для Rust, рантайм-валидация + защита от watch-режима + CWV для TS/React/Next, потребительские интерфейсы + `-race` для Go и безопасный рефакторинг).
 - Интегрируется со стандартными правилами (21..28), когда это применимо.
+
+## Библиотека справочников (`references/`)
+- [`references/refactoring-god-files.md`](./references/refactoring-god-files.md) — 5-шаговая декомпозиция (`<=200` LOC/шаг) и правила против Wrong-DRY
+- [`references/design-patterns-and-solid.md`](./references/design-patterns-and-solid.md) — матрица SOLID, дерево диагностики «запах -> паттерн» и антипаттерны
+- [`references/language-best-practices.md`](./references/language-best-practices.md) — базовый полиглот-гайд для 12 стеков и сквозная телеметрия
+- [`references/stack-deep-dives.md`](./references/stack-deep-dives.md) — плотные таблицы решений (Python DI/скрипт, Rust MSRV/4 команды, TS/React/Next watch-mode и CWV, Go `-race`, базовые привычки)
 
 ## Триггеры автоматической активации
 - Когда агент обнаруживает, что файл разрастается за пределы `400` строк кода.
