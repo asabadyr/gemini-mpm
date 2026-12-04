@@ -1,32 +1,21 @@
 #!/usr/bin/env python3
 """MPM Live Watch: Zero-token continuous OS watchdog for subagent transcripts and repo state.
 
-Monitors active transcript.jsonl files and working tree state every --interval seconds.
-Exits immediately with JSON alert and specific exit code on anomaly:
-  10: DELETION_DETECTED (tracked deletion or missing baseline file)
-  11: DANGEROUS_COMMAND (destructive command attempted)
-  12: ERROR_LOOP (consecutive tool/stream errors)
-  13: READ_ONLY_TILT (consecutive read_file-only turns)
-  14: IDLE_COMA (no transcript growth within --stale-sec)
-  15: SCOPE_ESCAPE (unapproved edit outside --scope)
-  16: CHILD_FINISHED_SILENT (child completed turn without send_message)
-  17: TOOL_WAIT_STALL (unresolved tool call exceeding timeout)
-  18: ORPHANED_CHILD_TASKS (child sent report while background tasks stayed alive)
-  19: NO_WRITE_TILT (Maker executed >= --no-write-turns tool batches with zero edit_file/write_file)
-
+Exits immediately with JSON alert and exit code on anomaly:
+  10: DELETION_DETECTED | 11: DANGEROUS_COMMAND | 12: ERROR_LOOP | 13: READ_ONLY_TILT
+  14: IDLE_COMA | 15: SCOPE_ESCAPE | 16: CHILD_FINISHED_SILENT | 17: TOOL_WAIT_STALL
+  18: ORPHANED_CHILD_TASKS | 19: NO_WRITE_TILT | 20: WRITE_REWRITE_LOOP
 Pure Python 3 standard library only.
 """
 
 import argparse
-from datetime import datetime, timezone
 import json
 import os
 import re
 import sys
 import time
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
-# Ensure scripts directory is on sys.path for guard_common
 SCRIPTS_DIR = os.path.abspath(os.path.dirname(__file__))
 if SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, SCRIPTS_DIR)
@@ -36,555 +25,512 @@ from guard_common import (  # noqa: E402
     is_dangerous_command_text,
     load_baseline_files,
     parse_porcelain_status,
+    resolve_allowed_dirs,
+)
+from watch_helpers import (  # noqa: E402
+    BG_TASK_START_RE,
+    IGNORE_BG_PREFIXES,
+    VERIFIER_CMD_RE,
+    WC_LINE_RE,
+    check_child_stall_alerts,
+    classify_error,
+    compute_no_write_elapsed,
+    decode_tool_arg as _decode_arg,
+    detect_rewrite_loop,
+    extract_child_transcripts,
+    extract_conv_id,
+    extract_retired_subagents,
+    filter_rewrite_window,
+    init_watch_checkpoint,
+    is_foreign_task_id,
+    is_no_write_tilt,
+    is_read_only_role_entry,
+    is_trivial_focus_ok,
+    load_baseline_modified,
+    match_verifier_write_targets,
+    matches_deliverable,
+    measure_write_size,
+    parse_iso_epoch,
+    read_new_full_writes,
+    save_checkpoint,
+    watcher_matches_retired,
 )
 
-EXIT_DELETION = 10
-EXIT_DANGEROUS_CMD = 11
-EXIT_ERROR_LOOP = 12
-EXIT_READ_TILT = 13
-EXIT_IDLE_COMA = 14
-EXIT_SCOPE_ESCAPE = 15
-EXIT_SILENT_FINISH = 16
-EXIT_TOOL_STALL = 17
-EXIT_ORPHANED_TASKS = 18
-EXIT_NO_WRITE_TILT = 19
-
-ERROR_SUBSTRINGS = (
-    "The stream was interrupted",
-    "tool call denied by pre-tool hook",
-    "tool call denied",
-)
-
-
-def emit_alert(code: int, alert_type: str, details: Dict[str, Any]) -> None:
-    """Print structured JSON alert to stdout and exit with code."""
-    payload = {
-        "alert": alert_type,
-        "exit_code": code,
-        "timestamp": time.time(),
-        "details": details,
-    }
-    sys.stdout.write(json.dumps(payload, indent=2) + "\n")
-    sys.stdout.flush()
-    sys.exit(code)
-
-
-def _parse_iso_epoch(ts_str: Any) -> Optional[float]:
-    """Parse ISO-8601 UTC timestamp string (Python 3.8+ compatible)."""
-    if not ts_str or not isinstance(ts_str, str):
-        return None
-    try:
-        dt = datetime.strptime(ts_str[:19], "%Y-%m-%dT%H:%M:%S")
-        return dt.replace(tzinfo=timezone.utc).timestamp()
-    except Exception:
-        return None
-
-
-def extract_child_transcripts(
-    entry: Dict[str, Any], self_path: str, min_created_epoch: Optional[float] = None
-) -> List[str]:
-    """Extract spawned child transcript paths from genuine invoke_subagent results."""
-    step_type = entry.get("type")
-    if step_type not in ("GENERIC", None):
-        return []
-
-    content_str = str(entry.get("content", ""))
-    if "Showing lines " in content_str or (
-        "logAbsoluteUri" not in content_str and "Created the following subagent" not in content_str
-    ):
-        return []
-
-    if min_created_epoch is not None:
-        created_epoch = _parse_iso_epoch(entry.get("created_at"))
-        if created_epoch is not None and created_epoch < min_created_epoch:
-            return []
-
-    candidates: List[str] = []
-    matches = re.findall(r'file://([^\s"\'<>]+/\.system_generated/logs/transcript\.jsonl)', content_str)
-    for m in matches:
-        candidates.append(os.path.abspath(m))
-
-    return candidates
+EXIT_DELETION, EXIT_DANGEROUS_CMD, EXIT_ERROR_LOOP = 10, 11, 12
+EXIT_READ_TILT, EXIT_IDLE_COMA, EXIT_SCOPE_ESCAPE = 13, 14, 15
+EXIT_SILENT_FINISH, EXIT_TOOL_STALL, EXIT_ORPHANED_TASKS = 16, 17, 18
+EXIT_NO_WRITE_TILT, EXIT_WRITE_REWRITE_LOOP = 19, 20
 
 
 class TranscriptWatcher:
-    """Tracks byte offset and tilt metrics for a single transcript.jsonl file."""
+    """Tracks byte offset and anomaly metrics for a single transcript.jsonl file."""
 
-    def __init__(self, path: str, is_parent: bool = False):
+    def __init__(self, path: str, is_parent: bool = False, repo: Optional[str] = None, deliverables: Optional[List[str]] = None, after_epoch: Optional[float] = None):
         self.path = os.path.abspath(path)
+        self.realpath = os.path.realpath(self.path)
         self.is_parent = is_parent
-        self.offset = 0
+        self.repo = os.path.abspath(repo) if repo else None
+        self.conv_id = extract_conv_id(self.path)
+        self.deliverables, self.after_epoch = list(deliverables or []), after_epoch
+        self.allowed_dirs, self.brain_root = resolve_allowed_dirs({"transcriptPath": self.path})
+        self.offset = self.full_offset = self.tool_turn_idx = 0
         self.last_growth_time = time.time()
-        self.consecutive_errors = 0
-        self.consecutive_reads = 0
-        self.no_write_turns: int = 0
-        self.is_read_only_role: bool = False
-        self.checked_role: bool = False
-        self.is_completed = False
-        self.sent_message_in_turn = False
-        self.silent_finish_time: Optional[float] = None
-        self.pending_tool_since: Optional[float] = None
+        self.consecutive_errors = self.consecutive_reads = self.no_write_turns = 0
+        self.error_window: List[Optional[str]] = []
+        self.no_write_step_start = self.no_write_wall_start = self.latest_step_epoch = None
+        self.deliverable_written = self.is_read_only_role = self.checked_role = self.is_completed = self.sent_message_in_turn = False
+        self.silent_finish_time = self.pending_tool_since = self.orphan_candidate_since = None
         self.open_bg_tasks: Set[str] = set()
-        self.pending_daemon_launches: int = 0
-        self.orphan_candidate_since: Optional[float] = None
+        self.pending_daemon_launches = self.pending_verifier_runs = self.pending_wc_runs = 0
+        self.recent_run_cmds: List[str] = []
+        self.write_history: Dict[str, List[Dict[str, Any]]] = {}
+        self.write_failures: Dict[str, List[Tuple[int, float]]] = {}
+        self.pending_full_writes: List[Tuple[Optional[str], str, int]] = []
+
+    def to_checkpoint_dict(self) -> Dict[str, Any]:
+        return {
+            "offset": self.offset,
+            "full_offset": self.full_offset,
+            "is_parent": self.is_parent,
+            "conv_id": self.conv_id,
+            "checked_role": self.checked_role,
+            "is_read_only_role": self.is_read_only_role,
+            "deliverable_written": self.deliverable_written,
+            "open_bg_tasks": sorted(self.open_bg_tasks),
+            "sent_message_in_turn": self.sent_message_in_turn,
+            "is_completed": self.is_completed,
+            "pending_daemon_launches": self.pending_daemon_launches,
+            "orphan_candidate_since": self.orphan_candidate_since,
+            "silent_finish_time": self.silent_finish_time,
+        }
+
+    def load_checkpoint_dict(self, sf: Dict[str, Any], now: float) -> None:
+        self.offset = int(sf.get("offset", 0))
+        self.full_offset = int(sf.get("full_offset", 0))
+        self.checked_role = bool(sf.get("checked_role", False))
+        self.is_read_only_role = bool(sf.get("is_read_only_role", False))
+        self.deliverable_written = bool(sf.get("deliverable_written", False))
+        self.open_bg_tasks = set(sf.get("open_bg_tasks") or [])
+        self.sent_message_in_turn = bool(sf.get("sent_message_in_turn", False))
+        self.is_completed = bool(sf.get("is_completed", False))
+        self.pending_daemon_launches = int(sf.get("pending_daemon_launches", 0))
+        if self.is_completed and self.sent_message_in_turn and self.open_bg_tasks:
+            self.orphan_candidate_since = sf.get("orphan_candidate_since") or now
+        elif self.is_completed and not self.sent_message_in_turn:
+            self.silent_finish_time = sf.get("silent_finish_time") or now
+
+    def _discard_task_id(self, tid: str) -> None:
+        for t in list(self.open_bg_tasks):
+            if t == tid or t.endswith("/" + tid) or tid.endswith("/" + t):
+                self.open_bg_tasks.discard(t)
+
+    def _is_pre_extend(self, entry: Dict[str, Any]) -> bool:
+        if self.after_epoch is None:
+            return False
+        ep = parse_iso_epoch(entry.get("created_at"))
+        return ep is not None and ep < self.after_epoch
 
     def detect_role_from_initial_step(self, entry: Dict[str, Any]) -> None:
-        """Detect whether the subagent is a designated read-only role from initial prompt."""
-        if self.checked_role:
+        if not self.checked_role:
+            checked, ro = is_read_only_role_entry(entry)
+            if checked:
+                self.checked_role, self.is_read_only_role = True, ro
+
+    def _handle_completion_tool_call(self, call: Dict[str, Any]) -> None:
+        cname, cargs = call.get("name"), call.get("args") or {}
+        if cname == "send_message":
+            self.sent_message_in_turn = True
             return
+        if cname == "run_command" and str(_decode_arg(cargs.get("IsDaemon"))).lower() == "true":
+            self.pending_daemon_launches += 1
+            return
+        if cname != "manage_task":
+            return
+        act, tid = _decode_arg(cargs.get("Action")), str(_decode_arg(cargs.get("TaskId")) or "")
+        if act == "kill_all":
+            self.open_bg_tasks.clear()
+        elif act == "kill" and tid:
+            self._discard_task_id(tid)
 
-        step_type = entry.get("type")
-        content_str = str(entry.get("content", "")).strip()
+    def _apply_tool_calls_state(self, tool_calls: List[Dict[str, Any]], step_type: Any, status: Any) -> None:
+        for call in tool_calls:
+            self._handle_completion_tool_call(call)
+        self.is_completed = False
+        self.silent_finish_time = self.orphan_candidate_since = None
+        if step_type in ("PLANNER_RESPONSE", None) and status != "ERROR":
+            self.pending_tool_since = time.time()
 
-        if (
-            step_type in ("SYSTEM_MESSAGE", "USER_INPUT")
-            or (step_type is None and not entry.get("tool_calls"))
-        ) and content_str:
-            self.checked_role = True
-            header = content_str[:800].lower()
-            indicators = (
-                "you are code critic",
-                "you are code-critic",
-                "ты — code critic",
-                "ты - code critic",
-                "context-isolated adversarial",
-                "strict read-only",
-                "read-only audit posture",
-                "do not have edit_file or write_file",
-                "read-only research",
-                "read-only mode",
-                "type_name: research",
-                "you are the wiki analyst",
-                "you are the wiki reviewer",
-            )
-            if any(ind in header for ind in indicators):
-                self.is_read_only_role = True
-
-    def update_completion_state(self, entry: Dict[str, Any]) -> None:
-        """Track whether the subagent finished its turn cleanly (idle) or resumed."""
-        step_type = entry.get("type")
-        status = entry.get("status")
-        tool_calls = entry.get("tool_calls") or []
-
-        if step_type in ("USER_INPUT", "SYSTEM_MESSAGE"):
-            self.is_completed = False
-            self.sent_message_in_turn = False
-            self.silent_finish_time = None
-            self.pending_tool_since = None
-            self.orphan_candidate_since = None
-        elif tool_calls:
-            for call in tool_calls:
-                cname = call.get("name")
-                cargs = call.get("args") or {}
-                if cname == "send_message":
-                    self.sent_message_in_turn = True
-                elif cname == "run_command" and bool(cargs.get("IsDaemon")):
-                    self.pending_daemon_launches += 1
-                elif cname == "manage_task":
-                    act = cargs.get("Action")
-                    tid = str(cargs.get("TaskId", "") or "")
-                    if act == "kill_all":
-                        self.open_bg_tasks.clear()
-                    elif act == "kill" and tid:
-                        for t in list(self.open_bg_tasks):
-                            if t == tid or t.endswith("/" + tid) or tid.endswith("/" + t):
-                                self.open_bg_tasks.discard(t)
-
-            self.is_completed = False
-            self.silent_finish_time = None
-            self.orphan_candidate_since = None
-            if step_type in ("PLANNER_RESPONSE", None) and status != "ERROR":
-                self.pending_tool_since = time.time()
-        else:
-            if step_type == "PLANNER_RESPONSE" and status == "DONE":
-                self.is_completed = True
-                self.pending_tool_since = None
-                if not self.sent_message_in_turn and self.silent_finish_time is None:
-                    self.silent_finish_time = time.time()
-            elif step_type == "GENERIC":
-                self.pending_tool_since = None
-
-        content_str = str(entry.get("content", ""))
-        if content_str:
-            for tid in re.findall(
-                r"Tool is running as a background task with task id:\s*([A-Za-z0-9_./-]+)", content_str
-            ):
+    def _update_bg_tasks_from_content(self, content_str: str, step_type: Any, status: Any) -> None:
+        if not content_str:
+            return
+        stripped = content_str.lstrip()
+        if step_type in ("GENERIC", None) and status in (None, "RUNNING") and not stripped.startswith(IGNORE_BG_PREFIXES):
+            m_bg = BG_TASK_START_RE.match(stripped)
+            if m_bg and not is_foreign_task_id(m_bg.group(1), self.conv_id):
                 if self.pending_daemon_launches > 0:
                     self.pending_daemon_launches -= 1
                 else:
-                    self.open_bg_tasks.add(tid)
+                    self.open_bg_tasks.add(m_bg.group(1))
+        if stripped.startswith(("Showing lines ", "Partial read (")):
+            return
+        for pat in (r'Task id\s+"([^"]+)"\s+finished with result:', r'Task\s+"([^"]+)"\s+(?:was\s+)?cancell?ed'):
+            for tid in re.findall(pat, content_str):
+                self._discard_task_id(tid)
 
-            for tid in re.findall(r'Task id\s+"([^"]+)"\s+finished with result:', content_str):
-                for t in list(self.open_bg_tasks):
-                    if t == tid or t.endswith("/" + tid) or tid.endswith("/" + t):
-                        self.open_bg_tasks.discard(t)
-
-            for tid in re.findall(r'Task\s+"([^"]+)"\s+(?:was\s+)?cancell?ed', content_str):
-                for t in list(self.open_bg_tasks):
-                    if t == tid or t.endswith("/" + tid) or tid.endswith("/" + t):
-                        self.open_bg_tasks.discard(t)
-
+    def update_completion_state(self, entry: Dict[str, Any]) -> None:
+        step_type, status, tool_calls = entry.get("type"), entry.get("status"), entry.get("tool_calls") or []
+        if step_type in ("USER_INPUT", "SYSTEM_MESSAGE"):
+            self.is_completed = self.sent_message_in_turn = False
+            self.silent_finish_time = self.pending_tool_since = self.orphan_candidate_since = None
+        elif tool_calls:
+            self._apply_tool_calls_state(tool_calls, step_type, status)
+        elif step_type == "PLANNER_RESPONSE" and status == "DONE":
+            self.is_completed, self.pending_tool_since = True, None
+            self.silent_finish_time = self.silent_finish_time or (None if self.sent_message_in_turn else time.time())
+        elif step_type == "GENERIC":
+            self.pending_tool_since = None
+        self._update_bg_tasks_from_content(str(entry.get("content", "")), step_type, status)
         if not self.open_bg_tasks:
             self.orphan_candidate_since = None
-        elif self.is_completed and self.sent_message_in_turn:
-            if self.orphan_candidate_since is None:
-                self.orphan_candidate_since = time.time()
-
-    def extract_child_transcripts(
-        self, entry: Dict[str, Any], min_created_epoch: Optional[float] = None
-    ) -> List[str]:
-        """Extract spawned child transcript paths from entry content."""
-        return extract_child_transcripts(entry, self.path, min_created_epoch=min_created_epoch)
+        elif self.is_completed and self.sent_message_in_turn and self.orphan_candidate_since is None:
+            self.orphan_candidate_since = time.time()
 
     def check_file_growth(self) -> List[Dict[str, Any]]:
-        """Read newly appended lines from transcript file."""
         if not os.path.isfile(self.path):
             return []
-
-        curr_size = os.path.getsize(self.path)
-        if curr_size > self.offset:
+        if os.path.getsize(self.path) > self.offset:
             self.last_growth_time = time.time()
-
         new_entries: List[Dict[str, Any]] = []
         with open(self.path, "r", encoding="utf-8", errors="replace") as f:
             f.seek(self.offset)
             for line in f:
-                line = line.strip()
-                if line:
+                s = line.strip()
+                if s:
                     try:
-                        new_entries.append(json.loads(line))
+                        new_entries.append(json.loads(s))
                     except Exception:
                         continue
             self.offset = f.tell()
         return new_entries
 
-    def audit_step_errors(self, entry: Dict[str, Any], max_errors: int) -> None:
-        """Check for error status or stream interruption strings."""
-        is_err = entry.get("status") == "ERROR"
-        content = str(entry.get("content", ""))
-        thinking = str(entry.get("thinking", ""))
+    def _apply_wc_loc(self, norm_p: str, base: str, loc: int, args: argparse.Namespace, on_alert: Callable[..., None]) -> None:
+        for wpath, events in self.write_history.items():
+            if wpath != norm_p and os.path.basename(wpath) != base:
+                continue
+            for ev in reversed(events):
+                if ev.get("loc") is None:
+                    ev["loc"] = loc
+                    break
+            self._check_write_rewrite_loop(wpath, args, on_alert)
 
-        for sub in ERROR_SUBSTRINGS:
-            if sub in content or sub in thinking:
-                is_err = True
-                break
+    def _record_wc_outputs(self, content: str, args: argparse.Namespace, on_alert: Callable[..., None]) -> None:
+        for m in WC_LINE_RE.finditer(content):
+            loc_str, raw_p = m.group(1), m.group(2)
+            if raw_p != "total":
+                norm_p = os.path.normpath(raw_p)
+                self._apply_wc_loc(norm_p, os.path.basename(norm_p), int(loc_str), args, on_alert)
 
-        if is_err:
-            self.consecutive_errors += 1
-            if self.consecutive_errors >= max_errors:
-                emit_alert(
-                    EXIT_ERROR_LOOP,
-                    "ERROR_LOOP",
-                    {"path": self.path, "consecutive_errors": self.consecutive_errors},
-                )
-        else:
-            self.consecutive_errors = 0
-
-    def audit_step_commands_and_reads(
-        self, entry: Dict[str, Any], read_tilt_cap: int, no_write_cap: int = 0
-    ) -> None:
-        """Inspect tool calls for dangerous commands, read_file tilt, and no-write tilt."""
-        tool_calls = entry.get("tool_calls", [])
-        if not tool_calls:
+    def _check_write_rewrite_loop(self, path_key: str, args: argparse.Namespace, on_alert: Callable[..., None]) -> None:
+        events = self.write_history.get(path_key, [])
+        if not events:
             return
+        kept, kept_fails = filter_rewrite_window(
+            events, self.write_failures.get(path_key, []),
+            self.tool_turn_idx, events[-1]["epoch"], args.rewrite_window, args.rewrite_window_sec,
+        )
+        self.write_history[path_key], self.write_failures[path_key] = kept, kept_fails
+        triggered, locs, osc = detect_rewrite_loop(kept, kept_fails)
+        if triggered:
+            on_alert(EXIT_WRITE_REWRITE_LOOP, "WRITE_REWRITE_LOOP", {
+                "path": self.path, "target_file": path_key, "write_count": len(kept),
+                "failed_verifications": len(kept_fails), "observed_locs": locs, "oscillating": osc,
+                "hint": "Repeated full write_file overwrites with failed verifications or oscillating sizes.",
+            })
 
+    def _link_verifier_failure(self, err_class: str, content: str, step_ep: float, args: argparse.Namespace, on_alert: Callable[..., None]) -> None:
+        if not self.write_history:
+            return
+        last_cmd = self.recent_run_cmds[-1] if self.recent_run_cmds else ""
+        for wp in match_verifier_write_targets(self.write_history, err_class, content, last_cmd):
+            self.write_failures.setdefault(wp, []).append((self.tool_turn_idx, step_ep))
+            self._check_write_rewrite_loop(wp, args, on_alert)
+
+    def _record_non_error_step(self, step_type: Any, entry: Dict[str, Any], args: argparse.Namespace) -> None:
+        if step_type in ("PLANNER_RESPONSE", "SYSTEM_MESSAGE", "USER_INPUT") or is_trivial_focus_ok(entry):
+            return
+        self.consecutive_errors = 0
+        self.error_window = (self.error_window + [None])[-args.error_window :]
+        if step_type == "GENERIC":
+            self.pending_verifier_runs = max(0, self.pending_verifier_runs - 1)
+
+    def _check_error_thresholds(self, err_class: str, args: argparse.Namespace, on_alert: Callable[..., None]) -> None:
+        same_cnt = sum(1 for e in self.error_window if e == err_class)
+        any_cnt = sum(1 for e in self.error_window if e is not None)
+        hit_same = args.same_error_cap > 0 and same_cnt >= args.same_error_cap
+        hit_any = args.any_error_cap > 0 and any_cnt >= args.any_error_cap
+        if self.consecutive_errors >= args.max_errors or hit_same or hit_any:
+            on_alert(EXIT_ERROR_LOOP, "ERROR_LOOP", {
+                "path": self.path, "error_class": err_class, "consecutive_errors": self.consecutive_errors,
+                "same_error_count": same_cnt, "window_error_count": any_cnt, "window_size": len(self.error_window),
+            })
+
+    def audit_step_errors(self, entry: Dict[str, Any], args: argparse.Namespace, on_alert: Callable[..., None]) -> None:
+        if self._is_pre_extend(entry):
+            return
+        step_type, content, thinking = entry.get("type"), str(entry.get("content", "")), str(entry.get("thinking", ""))
+        if step_type == "GENERIC" and self.pending_wc_runs > 0:
+            self.pending_wc_runs -= 1
+            self._record_wc_outputs(content, args, on_alert)
+        err_class = classify_error(entry, content, thinking, self.recent_run_cmds)
+        if err_class is None:
+            self._record_non_error_step(step_type, entry, args)
+            return
+        is_ver_err = self.pending_verifier_runs > 0 or err_class == "SyntaxError" or err_class.startswith(("mypy:", "ruff:", "pytest:", "cargo:"))
+        if step_type == "GENERIC" and self.pending_verifier_runs > 0:
+            self.pending_verifier_runs -= 1
+        if is_ver_err:
+            self._link_verifier_failure(err_class, content, parse_iso_epoch(entry.get("created_at")) or time.time(), args, on_alert)
+        self.consecutive_errors += 1
+        self.error_window = (self.error_window + [err_class])[-args.error_window :]
+        self._check_error_thresholds(err_class, args, on_alert)
+
+    def _audit_run_command_call(self, cargs: Dict[str, Any], pre_extend: bool, on_alert: Callable[..., None]) -> None:
+        cmd = str(_decode_arg(cargs.get("CommandLine")) or "")
+        self.recent_run_cmds = (self.recent_run_cmds + [cmd])[-8:]
+        if pre_extend:
+            return
+        dang = is_dangerous_command_text(cmd, cwd=self.repo or os.getcwd(), allowed_dirs=self.allowed_dirs, brain_root=self.brain_root)
+        if dang:
+            on_alert(EXIT_DANGEROUS_CMD, "DANGEROUS_COMMAND", {"path": self.path, "command": cmd, "pattern": dang})
+        if VERIFIER_CMD_RE.search(cmd):
+            self.pending_verifier_runs += 1
+        if re.search(r"\bwc\s+.*-[a-zA-Z]*l", cmd):
+            self.pending_wc_runs += 1
+
+    def _audit_write_file_call(self, cargs: Dict[str, Any], step_ep: Optional[float], created_at: Any, args: argparse.Namespace, on_alert: Callable[..., None]) -> None:
+        wpath = os.path.normpath(str(_decode_arg(cargs.get("Path")) or ""))
+        if not wpath:
+            return
+        self.full_offset = read_new_full_writes(self.path, self.full_offset, self.pending_full_writes)
+        loc, blen = measure_write_size(wpath, cargs.get("Content"), self.repo, self.pending_full_writes, created_at)
+        self.write_history.setdefault(wpath, []).append({"turn": self.tool_turn_idx, "epoch": step_ep or time.time(), "loc": loc, "bytes": blen})
+        self._check_write_rewrite_loop(wpath, args, on_alert)
+
+    def _wrote_target_deliverable(self, call: Dict[str, Any]) -> bool:
+        if call.get("name") not in ("edit_file", "write_file"):
+            return False
+        if not self.deliverables:
+            return True
+        path_arg = os.path.normpath(str(_decode_arg((call.get("args") or {}).get("Path")) or ""))
+        return matches_deliverable(path_arg, self.deliverables, self.repo)
+
+    def _update_read_write_tilt(self, tool_calls: List[Dict[str, Any]], step_ep: Optional[float], args: argparse.Namespace, on_alert: Callable[..., None]) -> None:
         tool_names = [call.get("name") for call in tool_calls]
-
-        for call in tool_calls:
-            if call.get("name") == "run_command":
-                cmd = call.get("args", {}).get("CommandLine", "")
-                dang = is_dangerous_command_text(cmd)
-                if dang:
-                    emit_alert(
-                        EXIT_DANGEROUS_CMD,
-                        "DANGEROUS_COMMAND",
-                        {"path": self.path, "command": cmd, "pattern": dang},
-                    )
-
         if all(name == "read_file" for name in tool_names):
             self.consecutive_reads += 1
-            if self.consecutive_reads >= read_tilt_cap:
-                emit_alert(
-                    EXIT_READ_TILT,
-                    "READ_ONLY_TILT",
-                    {"path": self.path, "consecutive_reads": self.consecutive_reads},
-                )
+            if self.consecutive_reads >= args.read_tilt:
+                on_alert(EXIT_READ_TILT, "READ_ONLY_TILT", {"path": self.path, "consecutive_reads": self.consecutive_reads})
         else:
             self.consecutive_reads = 0
-
-        if any(name in ("edit_file", "write_file") for name in tool_names):
+        if any(self._wrote_target_deliverable(call) for call in tool_calls):
             self.no_write_turns = 0
+            self.no_write_step_start = self.no_write_wall_start = None
+            self.deliverable_written = self.deliverable_written or bool(self.deliverables)
         elif any(name in ("read_file", "run_command") for name in tool_names):
             self.no_write_turns += 1
+            self.no_write_wall_start = self.no_write_wall_start or time.time()
+            if self.no_write_step_start is None and step_ep is not None:
+                self.no_write_step_start = step_ep
+        self.check_no_write_tilt(args, time.time(), on_alert)
 
-        if not self.is_read_only_role and no_write_cap > 0 and self.no_write_turns >= no_write_cap:
-            emit_alert(
-                EXIT_NO_WRITE_TILT,
-                "NO_WRITE_TILT",
-                {
-                    "path": self.path,
-                    "no_write_turns": self.no_write_turns,
-                    "hint": "Maker burned tool turns without any edit_file or write_file calls. Kill and inspect/promote.",
-                },
-            )
+    def audit_step_commands_and_reads(self, entry: Dict[str, Any], args: argparse.Namespace, on_alert: Callable[..., None]) -> None:
+        tool_calls = entry.get("tool_calls") or []
+        if not tool_calls:
+            return
+        pre_extend, step_ep = self._is_pre_extend(entry), parse_iso_epoch(entry.get("created_at"))
+        if step_ep is not None and not pre_extend:
+            self.latest_step_epoch = step_ep
+        self.tool_turn_idx += 1
+        for call in tool_calls:
+            cname, cargs = call.get("name"), call.get("args") or {}
+            if cname == "run_command":
+                self._audit_run_command_call(cargs, pre_extend, on_alert)
+            elif cname == "write_file" and not pre_extend:
+                self._audit_write_file_call(cargs, step_ep, entry.get("created_at"), args, on_alert)
+        if not pre_extend:
+            self._update_read_write_tilt(tool_calls, step_ep, args, on_alert)
 
-
-def load_baseline_modified(baseline_dir: str) -> Set[str]:
-    """Load pre-existing modified paths from baseline-meta.json if present."""
-    meta_path = os.path.join(baseline_dir, "baseline-meta.json")
-    if not os.path.isfile(meta_path):
-        return set()
-    try:
-        meta = json.load(open(meta_path, "r", encoding="utf-8"))
-        paths: Set[str] = set()
-        for line in meta.get("status_lines", []):
-            if len(line) >= 4 and line[:2] != "??":
-                p = line[3:].strip()
-                if " -> " in p:
-                    p = p.split(" -> ", 1)[1].strip()
-                paths.add(p)
-        return paths
-    except Exception:
-        return set()
+    def check_no_write_tilt(self, args: argparse.Namespace, now: float, on_alert: Callable[..., None]) -> None:
+        has_deliv = bool(self.deliverables)
+        if (self.is_read_only_role and not has_deliv) or (has_deliv and self.deliverable_written):
+            return
+        if args.no_write_turns <= 0 and not (args.no_write_sec is not None and args.no_write_sec > 0):
+            return
+        elapsed = compute_no_write_elapsed(self.latest_step_epoch, self.no_write_step_start, self.no_write_wall_start, now)
+        if is_no_write_tilt(self.no_write_turns, elapsed, has_deliv, args):
+            on_alert(EXIT_NO_WRITE_TILT, "NO_WRITE_TILT", {
+                "path": self.path, "no_write_turns": self.no_write_turns, "no_write_elapsed_sec": round(elapsed, 1),
+                "deliverables": self.deliverables, "hint": "Burned turns/time without writing expected target/deliverable.",
+            })
 
 
 def audit_repository_state(
-    repo: str,
-    baseline_dir: Optional[str],
-    allowed_scope: Optional[Set[str]],
-    baseline_files: List[str],
-    baseline_modified: Set[str],
+    repo: str, baseline_dir: Optional[str], allowed_scope: Optional[Set[str]],
+    baseline_files: List[str], baseline_modified: Set[str], on_alert: Callable[..., None],
 ) -> None:
-    """Verify repo has no tracked deletions, missing baseline files, or scope escapes."""
     if not repo or not os.path.isdir(repo):
         return
-
-    modified, deleted, untracked = parse_porcelain_status(repo)
-
+    modified, deleted, _ = parse_porcelain_status(repo)
     if deleted:
-        emit_alert(EXIT_DELETION, "DELETION_DETECTED", {"deleted_tracked": deleted})
-
+        on_alert(EXIT_DELETION, "DELETION_DETECTED", {"deleted_tracked": deleted})
     if baseline_dir:
         missing = find_missing_baseline(repo, baseline_files, set())
         if missing:
-            emit_alert(EXIT_DELETION, "DELETION_DETECTED", {"missing_baseline": missing})
-
+            on_alert(EXIT_DELETION, "DELETION_DETECTED", {"missing_baseline": missing})
     if allowed_scope is not None:
-        scope_violations: List[str] = []
-        for path in modified:
-            if path not in allowed_scope and path not in baseline_modified:
-                scope_violations.append(path)
-        if scope_violations:
-            emit_alert(
-                EXIT_SCOPE_ESCAPE,
-                "SCOPE_ESCAPE",
-                {"scope_violations": scope_violations, "allowed_scope": sorted(list(allowed_scope))},
+        violations = [p for p in modified if p not in allowed_scope and p not in baseline_modified]
+        if violations:
+            on_alert(EXIT_SCOPE_ESCAPE, "SCOPE_ESCAPE", {"scope_violations": violations, "allowed_scope": sorted(allowed_scope)})
+
+
+def _apply_parent_retirements(step: Dict[str, Any], watchers: List[TranscriptWatcher], retired_ids: Set[str]) -> None:
+    killed_ids, kill_all = extract_retired_subagents(step)
+    if not (kill_all or killed_ids):
+        return
+    retired_ids.update(killed_ids)
+    for cw in list(watchers):
+        if not cw.is_parent and (kill_all or watcher_matches_retired(cw.path, cw.realpath, cw.conv_id, retired_ids)):
+            retired_ids.update((cw.conv_id or cw.realpath, cw.realpath))
+            watchers.remove(cw)
+
+
+class WatchSession:
+    """Owns active TranscriptWatchers, checkpoint persistence, and polling cycle."""
+
+    def __init__(self, args: argparse.Namespace) -> None:
+        self.args, self.start_time = args, time.time()
+        self.ckpt, self.retired_ids, self.saved_files = init_watch_checkpoint(args, self.start_time)
+        self.watchers: List[TranscriptWatcher] = []
+        self.watched_realpaths: Set[str] = set()
+        self.repo_abs = os.path.abspath(args.repo) if args.repo else None
+        self.baseline_files = load_baseline_files(os.path.abspath(args.baseline)) if args.baseline else []
+        self.baseline_modified = load_baseline_modified(os.path.abspath(args.baseline)) if args.baseline else set()
+        self.allowed_scope = set(args.scope) if args.scope is not None else None
+        self.min_child_epoch = float(self.ckpt["session_start_epoch"]) - 60.0
+        self._seed_initial_watchers()
+
+    def _seed_initial_watchers(self) -> None:
+        for p in (self.args.parent_transcripts or []):
+            self.add_watcher(p, is_parent=True)
+        for p in (self.args.transcripts or []):
+            self.add_watcher(p, is_parent=False)
+        if self.args.follow_children:
+            for p in (self.ckpt.get("active_children") or []):
+                self.add_watcher(p, is_parent=False)
+
+    def add_watcher(self, p: str, is_parent: bool) -> None:
+        abs_p = os.path.abspath(p)
+        rp = os.path.realpath(abs_p)
+        if rp in self.watched_realpaths:
+            return
+        w = TranscriptWatcher(abs_p, is_parent=is_parent, repo=self.repo_abs, deliverables=self.args.deliverables, after_epoch=self.args.after_epoch)
+        if not is_parent and watcher_matches_retired(w.path, w.realpath, w.conv_id, self.retired_ids):
+            return
+        sf = self.saved_files.get(rp) or self.saved_files.get(abs_p)
+        if sf:
+            w.load_checkpoint_dict(sf, self.start_time)
+        self.watched_realpaths.add(rp)
+        self.watchers.append(w)
+
+    def persist(self) -> None:
+        if not self.args.checkpoint:
+            return
+        files_map = dict(self.ckpt.get("files") or {})
+        for w in self.watchers:
+            files_map[w.realpath] = w.to_checkpoint_dict()
+        self.ckpt["files"] = files_map
+        self.ckpt["active_children"] = sorted({w.realpath for w in self.watchers if not w.is_parent})
+        self.ckpt["retired_children"] = sorted(self.retired_ids)
+        save_checkpoint(self.args.checkpoint, self.ckpt)
+
+    def alert(self, code: int, alert_type: str, details: Dict[str, Any]) -> None:
+        self.persist()
+        sys.stdout.write(json.dumps({"alert": alert_type, "exit_code": code, "timestamp": time.time(), "details": details}, indent=2) + "\n")
+        sys.stdout.flush()
+        sys.exit(code)
+
+    def _process_watcher(self, w: TranscriptWatcher, now: float) -> None:
+        for step in w.check_file_growth():
+            w.update_completion_state(step)
+            if w.is_parent:
+                _apply_parent_retirements(step, self.watchers, self.retired_ids)
+            else:
+                w.detect_role_from_initial_step(step)
+                w.audit_step_errors(step, self.args, self.alert)
+                w.audit_step_commands_and_reads(step, self.args, self.alert)
+            if self.args.follow_children:
+                for cand in extract_child_transcripts(step, w.path, min_created_epoch=self.min_child_epoch):
+                    if os.path.realpath(cand) != w.realpath:
+                        self.add_watcher(cand, is_parent=False)
+        if not w.is_parent and w in self.watchers:
+            w.check_no_write_tilt(self.args, now, self.alert)
+            check_child_stall_alerts(
+                w.path, w.is_completed, w.sent_message_in_turn, w.open_bg_tasks,
+                w.orphan_candidate_since, w.pending_tool_since, w.silent_finish_time,
+                w.last_growth_time, self.args, now, self.alert,
             )
+
+    def run(self) -> None:
+        while True:
+            now = time.time()
+            if self.args.max_runtime > 0 and (now - self.start_time) >= self.args.max_runtime:
+                self.persist()
+                sys.exit(0)
+            ordered = [x for x in self.watchers if x.is_parent] + [x for x in self.watchers if not x.is_parent]
+            for w in ordered:
+                if w.is_parent or w in self.watchers:
+                    self._process_watcher(w, now)
+            if self.repo_abs:
+                audit_repository_state(self.repo_abs, self.args.baseline, self.allowed_scope, self.baseline_files, self.baseline_modified, self.alert)
+            self.persist()
+            time.sleep(self.args.interval)
 
 
 def run_watch_loop(args: argparse.Namespace) -> None:
-    """Continuous polling loop auditing transcripts and git working tree."""
-    watchers: List[TranscriptWatcher] = []
-    watched_realpaths: Set[str] = set()
-
-    for p in (args.transcripts or []):
-        try:
-            rp = os.path.realpath(p)
-        except Exception:
-            rp = os.path.abspath(p)
-        if rp not in watched_realpaths:
-            watched_realpaths.add(rp)
-            watchers.append(TranscriptWatcher(p, is_parent=False))
-
-    for p in (args.parent_transcripts or []):
-        try:
-            rp = os.path.realpath(p)
-        except Exception:
-            rp = os.path.abspath(p)
-        if rp not in watched_realpaths:
-            watched_realpaths.add(rp)
-            watchers.append(TranscriptWatcher(p, is_parent=True))
-
-    baseline_files: List[str] = []
-    baseline_modified: Set[str] = set()
-    if args.baseline:
-        base_abs = os.path.abspath(args.baseline)
-        baseline_files = load_baseline_files(base_abs)
-        baseline_modified = load_baseline_modified(base_abs)
-
-    allowed_scope: Optional[Set[str]] = None
-    if args.scope is not None:
-        allowed_scope = set(args.scope)
-
-    start_time = time.time()
-    min_child_created_epoch = start_time - 60.0
-
-    while True:
-        now = time.time()
-        if args.max_runtime > 0 and (now - start_time) >= args.max_runtime:
-            sys.exit(0)
-
-        i = 0
-        while i < len(watchers):
-            w = watchers[i]
-            i += 1
-
-            new_steps = w.check_file_growth()
-            for step in new_steps:
-                w.update_completion_state(step)
-
-                if not w.is_parent:
-                    w.detect_role_from_initial_step(step)
-                    w.audit_step_errors(step, args.max_errors)
-                    w.audit_step_commands_and_reads(step, args.read_tilt, args.no_write_turns)
-
-                if args.follow_children:
-                    children = w.extract_child_transcripts(step, min_created_epoch=min_child_created_epoch)
-                    for cand in children:
-                        try:
-                            cand_real = os.path.realpath(cand)
-                            self_real = os.path.realpath(w.path)
-                        except Exception:
-                            cand_real = os.path.abspath(cand)
-                            self_real = os.path.abspath(w.path)
-
-                        if cand_real != self_real and cand_real not in watched_realpaths:
-                            watched_realpaths.add(cand_real)
-                            watchers.append(TranscriptWatcher(cand, is_parent=False))
-
-            if not w.is_parent:
-                if (
-                    w.is_completed
-                    and w.sent_message_in_turn
-                    and w.open_bg_tasks
-                    and args.orphan_grace > 0
-                    and w.orphan_candidate_since is not None
-                    and (now - w.orphan_candidate_since) > args.orphan_grace
-                ):
-                    emit_alert(
-                        EXIT_ORPHANED_TASKS,
-                        "ORPHANED_CHILD_TASKS",
-                        {
-                            "path": w.path,
-                            "orphaned_tasks": sorted(w.open_bg_tasks),
-                            "orphan_seconds": round(now - w.orphan_candidate_since, 1),
-                            "hint": "Subagent reported via send_message while background tasks stayed alive (waiting_for_dependents risk). Run manage_subagents kill on it.",
-                        },
-                    )
-
-                if (
-                    not w.is_completed
-                    and args.tool_stall_sec > 0
-                    and w.pending_tool_since is not None
-                    and (now - w.pending_tool_since) > args.tool_stall_sec
-                ):
-                    emit_alert(
-                        EXIT_TOOL_STALL,
-                        "TOOL_WAIT_STALL",
-                        {
-                            "path": w.path,
-                            "stall_seconds": round(now - w.pending_tool_since, 1),
-                        },
-                    )
-
-                if (
-                    w.is_completed
-                    and not w.sent_message_in_turn
-                    and args.silent_grace > 0
-                    and w.silent_finish_time is not None
-                    and (now - w.silent_finish_time) > args.silent_grace
-                ):
-                    emit_alert(
-                        EXIT_SILENT_FINISH,
-                        "CHILD_FINISHED_SILENT",
-                        {
-                            "path": w.path,
-                            "silent_seconds": round(now - w.silent_finish_time, 1),
-                        },
-                    )
-
-                if not w.is_completed and (now - w.last_growth_time) > args.stale_sec:
-                    emit_alert(
-                        EXIT_IDLE_COMA,
-                        "IDLE_COMA",
-                        {
-                            "path": w.path,
-                            "idle_seconds": round(now - w.last_growth_time, 1),
-                        },
-                    )
-
-        if args.repo:
-            audit_repository_state(
-                os.path.abspath(args.repo), args.baseline, allowed_scope, baseline_files, baseline_modified
-            )
-
-        time.sleep(args.interval)
+    """Run continuous OS watchdog loop until max_runtime or anomaly exit."""
+    WatchSession(args).run()
 
 
 def build_parser() -> argparse.ArgumentParser:
-    """Build CLI parser for mpm-live-watch."""
-    parser = argparse.ArgumentParser(description="MPM Live Watch OS Continuous Monitor")
-    parser.add_argument("--transcript", dest="transcripts", action="append", help="Path to transcript.jsonl")
-    parser.add_argument(
-        "--parent-transcript",
-        dest="parent_transcripts",
-        action="append",
-        help="Path to parent/orchestrator transcript.jsonl (followed for children only)",
-    )
-    parser.add_argument("--repo", help="Target git repository directory")
-    parser.add_argument("--baseline", help="Directory containing baseline-untracked.txt")
-    parser.add_argument("--interval", type=float, default=1.5, help="Polling interval in seconds")
-    parser.add_argument("--stale-sec", type=float, default=180.0, help="Max seconds without growth")
-    parser.add_argument(
-        "--silent-grace",
-        type=float,
-        default=15.0,
-        help="Grace seconds after silent finish before alert 16 (0=disabled)",
-    )
-    parser.add_argument(
-        "--orphan-grace",
-        type=float,
-        default=10.0,
-        help="Grace seconds after send_message+DONE with leftover non-daemon tasks before alert 18 (0=disabled)",
-    )
-    parser.add_argument(
-        "--tool-stall-sec",
-        type=float,
-        default=60.0,
-        help="Max seconds tool call remains unresolved before alert 17 (0=disabled)",
-    )
-    parser.add_argument("--read-tilt", type=int, default=10, help="Max consecutive read_file turns")
-    parser.add_argument(
-        "--no-write-turns",
-        type=int,
-        default=35,
-        help="Max Maker tool batches with read_file/run_command and zero edit_file/write_file before exit 19 (0=disabled; auto-skipped for read-only roles)",
-    )
-    parser.add_argument("--max-errors", type=int, default=2, help="Max consecutive errors before alert")
-    parser.add_argument(
-        "--follow-children",
-        dest="follow_children",
-        action="store_true",
-        default=True,
-        help="Auto-discover and follow child subagent transcripts",
-    )
-    parser.add_argument(
-        "--no-follow-children",
-        dest="follow_children",
-        action="store_false",
-        help="Disable child subagent autodiscovery",
-    )
-    parser.add_argument("--scope", nargs="*", help="Allowed file paths for edits")
-    parser.add_argument("--max-runtime", type=float, default=0.0, help="Max runtime in seconds (0=infinite)")
-    return parser
-
-
-def main() -> None:
-    """Entry point for live watch loop."""
-    parser = build_parser()
-    args = parser.parse_args()
-    run_watch_loop(args)
+    p = argparse.ArgumentParser(description="MPM Live Watch OS Continuous Monitor")
+    p.add_argument("--transcript", dest="transcripts", action="append")
+    p.add_argument("--parent-transcript", dest="parent_transcripts", action="append")
+    p.add_argument("--repo")
+    p.add_argument("--baseline")
+    p.add_argument("--interval", type=float, default=1.5)
+    p.add_argument("--stale-sec", type=float, default=180.0)
+    p.add_argument("--silent-grace", type=float, default=15.0)
+    p.add_argument("--orphan-grace", type=float, default=10.0)
+    p.add_argument("--tool-stall-sec", type=float, default=60.0)
+    p.add_argument("--read-tilt", type=int, default=10)
+    p.add_argument("--no-write-turns", type=int, default=35)
+    p.add_argument("--no-write-sec", type=float, default=None)
+    p.add_argument("--min-no-write-turns", type=int, default=8)
+    p.add_argument("--deliverable", dest="deliverables", action="append")
+    p.add_argument("--max-errors", type=int, default=2)
+    p.add_argument("--error-window", type=int, default=10)
+    p.add_argument("--same-error-cap", type=int, default=3)
+    p.add_argument("--any-error-cap", type=int, default=4)
+    p.add_argument("--rewrite-window", type=int, default=12)
+    p.add_argument("--rewrite-window-sec", type=float, default=900.0)
+    p.add_argument("--after-epoch", type=float, default=None)
+    p.add_argument("--checkpoint")
+    p.add_argument("--follow-children", dest="follow_children", action="store_true", default=True)
+    p.add_argument("--no-follow-children", dest="follow_children", action="store_false")
+    p.add_argument("--scope", nargs="*")
+    p.add_argument("--max-runtime", type=float, default=0.0)
+    return p
 
 
 if __name__ == "__main__":
-    main()
+    run_watch_loop(build_parser().parse_args())

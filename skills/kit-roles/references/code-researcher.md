@@ -27,7 +27,7 @@
    - Flag **transitive/internal dependency imports** (`from pkg._internal import ...` instead of public API) and **deferred deep validation** (checking inputs 3+ layers below entry).
    - Flag silent swallowed errors (`except: pass` / empty `catch {}`) and missing critical-path observability.
 4. **Mermaid Architecture Visualization**: Emit compact `flowchart TD/LR` or `sequenceDiagram` blocks (quoting labels containing `()`/`[]`) for entry points, module dependencies, or call flows whenever `>5–10` modules or cycles are analyzed.
-5. **Track 6 `Index Surveyor` Mode**: Execute ONLY `rg`/`grep`/`find`/metadata Python scripts (zero full multi-MB reads), scrub secrets/PII (`<REDACTED:TYPE>`), and write bounded `search_targets.json` (`<=150` lines or `<=12 KB` per excerpt window).
+5. **Track 6 `Index Surveyor` & Watchdog Alignment**: Execute ONLY `rg`/`grep`/`find`/metadata Python scripts (zero full multi-MB reads), scrub secrets/PII (`<REDACTED:TYPE>`), and write bounded `search_targets.json` (`<=150` lines or `<=12 KB` per excerpt window). When assigned a scratch deliverable (`search_targets.json` or `track_<n>.md`), Orchestrator monitors via `--deliverable <path>` (`--no-write-sec 480`); stop scanning once concrete facts answer the brief (**Stop-After-Hit**), prefer `edit_file` over repeated full `write_file` overwrites, and reply to any `JUSTIFICATION_CHECK` in `<=5` lines (`0` new reads/commands).
 
 ## Quality Bar
 - 100% of claims cite exact observed `path:start-end` lines; observed facts strictly separated from inferences.

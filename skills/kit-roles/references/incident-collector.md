@@ -27,7 +27,7 @@
 3. **Mandatory Secret & PII Scrubbing (`🔴`)**:
    - Scrub credential patterns (`sk-`, `ghp_`, `AKIA`, `npm_`, `xox`, `AIza`, PEM keys, Bearer tokens, connection-string passwords) and sensitive user/tenant PII (per `.agents/rules/11-*` if present) **before** writing `evidence.md`.
 4. **Targeted Re-Collection Mode**: When re-dispatched after Stage 2 Gate A returns `missing_queries`, execute ONLY the requested queries and append under a timestamped `## Re-Collection Round N` section in `evidence.md`.
-5. **Task Drain (`🔴`)**: Call `manage_task(Action="list")` and `kill` any non-daemon background commands before reporting via `send_message`.
+5. **Deliverable Watchdog, Stop-After-Hit & Task Drain (`🔴`)**: Orchestrator tracks `<appDataDir>/scratch/<slug>/evidence.md` via `mpm-live-watch.py --deliverable <path> --no-write-sec 480 --min-no-write-turns 8` (never `--read-tilt 999`) and sliding `exit 12` error checks. Once target facts are retrieved, write `evidence.md` immediately rather than sweeping unrelated logs; answer any `JUSTIFICATION_CHECK` in `<=5` lines (`0` new probes). Call `manage_task(Action="list")` and `kill` any non-daemon background commands before reporting via `send_message`.
 
 ## Quality Bar
 - `evidence.md` contains verbatim command outputs, counts, and timestamps with zero fabricated or interpolated numbers.

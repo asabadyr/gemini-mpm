@@ -32,7 +32,8 @@ Progressive-disclosure companion to `rules/01-orchestration.md`, `rules/02-code-
 4. **Universal Subagent Hygiene (`🔴`)**:
    - Pass `knowledge_refs:` (`GEMINI.md`/`AGENTS.md`, `00-INDEX.md`, `memories.md`, topic docs), `role_preset:` (`/kit-roles`), and `<appDataDir>/scratch/<slug>/` in every brief/DISPATCH.
    - Makers drain non-daemon `manage_task` before `send_message`; parents reap finished/waiting children via `manage_subagents(Action="kill")` after `APPROVE`.
-   - Zero `schedule(...)` timers on root Main Agent chat; use `mpm-live-watch.py` (`10..19`) strictly per mode (`01` §2.3 & §6).
+   - Zero `schedule(...)` timers on root Main Agent chat; launch **one** persistent session watchdog (`mpm-live-watch.py --parent-transcript <self.jsonl> --follow-children --checkpoint <scratch>/watch-state.json`, passing `--deliverable` for Collectors/Analysts instead of `--read-tilt 999`) and verify `manage_task(list)` holds a live watchdog before ending any Mode 3 / `PROMOTE_MAKER` turn (`01` §2.3 & §6, codes `10..20`).
+   - Route alerts via Bidirectional Drift Protocol: immediate `kill` on hard codes (`10, 11, 14..18`); 1-turn `JUSTIFICATION_CHECK` on soft loops/tilt (`12, 13, 19, 20`) -> 1x `EXTEND` (`--after-epoch <now> --checkpoint`) or `kill` + `PROMOTE_MAKER`.
 
 ---
 

@@ -11,7 +11,7 @@
    - **Скоростную 5-ролевую матрицу (`01` §2.3)** и триггеры **`S1`/`S2` (`02` §4)** + лестницу `Promote-on-Review`;
    - Блок **`knowledge_refs:`** (`GEMINI.md`/`AGENTS.md`, `.agents/knowledge/00-INDEX.md`, `memories.md` и 1–3 целевых домена) — холодный старт без обзорных волн!
 2. **Contract-First `DISPATCH.md`**: `Explorer` / `Task Setter` компилирует:
-   - `file_contracts:` (`touchpoints` смежных веток в изменённых файлах, `boundary_specs`, `schema_keys`);
+   - `file_contracts:` (`touchpoints` смежных веток в изменённых файлах, `boundary_specs`, `schema_keys`) и полный `scope_allowlist:` (любой условно допустимый вспомогательный модуль из прозы обязан входить в `scope_allowlist` без противоречий!);
    - `read_anchors:` (`path:start-end | Symbol | callers/callees`);
    - Неизменяемые `acceptance_checks:` (вне зоны записи воркера);
    - `scratch_dir: <appDataDir>/scratch/<slug>/`.
@@ -47,14 +47,25 @@
 
 ---
 
-## 3. Прозрачность, вотчдоги и анти-петля статусов
+## 3. Прозрачность, сессионный вотчдог `v2.10.0`, `JUSTIFICATION_CHECK` и анти-петля статусов
 
 - **Неблокирующий Main Agent (`🔴`)**: главный чат никогда не ставит `schedule(...)` на себя. В Queue Mode рекомендуй пользователю кнопку `Send Now` (`Alt+M`), настройку `Send Immediately`, `/btw` или split-вкладку (`Cmd+D`).
-- **Мониторинг в оркестраторах (`teamwork` / `Sentinel`)**:
+- **Единый персистентный вотчдог `mpm-live-watch v2.10.0` (`🔴`)**:
   ```bash
   <mpm-scripts>/mpm-py <mpm-scripts>/mpm-live-watch.py \
-    --transcript <child.jsonl> --parent-transcript <self.jsonl> \
-    --repo . --baseline <scratch> --follow-children
+    --parent-transcript <self.jsonl> --follow-children \
+    --repo . --baseline <scratch> \
+    --checkpoint <scratch>/watch-state.json
   ```
-  Запуск с `WaitMsBeforeAsync=500`, без `--max-runtime`, в связке с единичным аварийным `schedule(DurationSeconds=600, TimerCondition='any')`. По кодам `10..19` (включая `16: CHILD_FINISHED_SILENT`, `17: TOOL_WAIT_STALL`, `18: ORPHANED_CHILD_TASKS`, `19: NO_WRITE_TILT`) оркестратор просыпается за `~1–2` с и проводит 3-точечный аудит комы/тильта (`01` §6). По завершении волны/задачи обязательно гасить наблюдатель через `manage_task(kill)`.
+  - Запускай **один** сессионный вотчдог в одном батче с самым первым `invoke_subagent` (`WaitMsBeforeAsync=500`, без `--max-runtime`): он автоматически подхватывает будущих `PROMOTE_MAKER`, сохраняет смещения байт/`last_extend_epoch`/`extension_count` в `watch-state.json` и выводит из наблюдения детей, убитых через `manage_subagents`.
+  - Для `Collector`/`Analyst` обязательно добавляй `--deliverable <scratch>/<artifact.md> --no-write-sec 480 --no-write-turns 18` **вместо** ослепляющего `--read-tilt 999` (для Maker дефолт `--no-write-sec 900 --no-write-turns 35`).
+  - **Гейт перед сном в Mode 3 (`🔴`)**: перед завершением любого хода после `invoke_subagent` или `PROMOTE_MAKER` оркестратор обязан вызвать `manage_task(Action="list")` и убедиться, что `mpm-live-watch.py` активен. В фоновых оркестраторах дублируется единичным аварийным `schedule(DurationSeconds=600, TimerCondition='any')`; по завершении волны/сессии гасится через `manage_task(kill)`.
+  - **Механика `v2.10.0` (коды `10..20`)**: `_decode_arg` декодирует JSON-аргументы в `transcript.jsonl` (`manage_task(kill)`, `manage_subagents`, `Path`, `CommandLine`); `18: ORPHANED_CHILD_TASKS` изолирован по UUID `self.conv_id` без ложных срабатываний на 4 KB хвосты логов; скользящий `12: ERROR_LOOP` ловит `>=3` одинаковых класса `exit 1` (`SyntaxError`, `mypy`, `ruff`, `pytest`, `cargo`) сквозь границы `PLANNER_RESPONSE`/`update_focus`; гибридный `19: NO_WRITE_TILT` комбинирует ходы и таймер `--no-write-sec`; `20: WRITE_REWRITE_LOOP` срабатывает при `>=3` полных перезаписях `write_file` одного пути + `>=2` сбоях проверок или осцилляции размера на диске (**не штрафуя инкрементальный TDD через `edit_file`**); `11: DANGEROUS_COMMAND` разрешает безопасную внутрикомандную очистку `$(mktemp -d ...)` без перезаписи переменной и `..`.
+- **Двунаправленный протокол верификации дрейфа (`JUSTIFICATION_CHECK`, `🔴`)**:
+  1. **Жёсткие коды (`10, 11, 14, 15, 16, 17, 18`)**: аудит последних 5 строк транскрипта -> немедленный `manage_subagents(kill)` и `mpm-git-guard.py restore` (при `10`/`15`).
+  2. **Мягкие коды (`12, 13, 19, 20`)**: 1-ходовой `send_message` **`JUSTIFICATION_CHECK`**:
+     *"Watchdog flagged `<ALERT>` (`<metrics>`). Reply in `<=5` lines via `send_message` ONLY (`0` новых `read_file`/`edit_file`/`write_file`/`run_command` за этот ход): 1) точный остаток до цели/шлюзов; 2) зачем нужны лишние файлы/перезаписи `write_file` или чего не хватает в `scope_allowlist`; 3) жёсткий ETA (`<=8` ходов / `<=6` мин)."*
+  3. **Решение оркестратора по ответу и хвосту 5 шагов**:
+     - **`EXTEND` (максимум 1 раз на воркера)** при доказанном блокере (например, добавлении хелпера в `scope_allowlist`): обновить контракт, записать `last_extend_epoch` и перезапустить `--checkpoint <scratch>/watch-state.json --after-epoch <now> --no-write-turns +10 --no-write-sec +480` (**без реплея до-расширенных строк!**).
+     - **`HALT`** при воде, повторе проваленного паттерна, уже найденном ответе или 2-м мягком алерте: `manage_subagents(kill)` -> чистый `PROMOTE_MAKER` без якоря / перенарезка.
 - **Анти-петля ретрансляции статусов (`🔴`)**: на промежуточные `<SYSTEM_MESSAGE>` от `teamwork`/`swarm` отвечай **ровно одним дельта-предложением** без таймстампов (`04:50:`), заголовков, списков и «Waiting...», не запуская новых тулов.

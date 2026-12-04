@@ -82,10 +82,10 @@ Orchestrator (Triage & Model Pinning)
    - Choose `Data Collector` model and effort dynamically:
      * **`<fast-workhorse-model> (Low/Medium)`**: Focused 1–2 source checks (single service logs, single DB collection count, or basic pod inspection).
      * **`<fast-workhorse-model> (High)`**: Multi-service environments, encrypted/tokenized datastores, or complex live cluster topologies.
-   - Define exact shared target deliverable path: `<appDataDir>/scratch/<slug>/evidence.md`.
+   - Define exact shared target deliverable path `<appDataDir>/scratch/<slug>/evidence.md` and pass **`--deliverable <appDataDir>/scratch/<slug>/evidence.md`** (with `--no-write-sec 480`, `--min-no-write-turns 8`, `--checkpoint <scratch>/watch-state.json`) to the persistent session watchdog instead of blinding tilt checks with `--read-tilt 999`.
 
 2. **Stage 1 — `Data Collector` (Facts-Only, Read-Only)**:
-   - **Mandate**: Collect raw, unvarnished runtime facts into `scratch/<slug>/evidence.md` (e.g. live pod versions, container restart logs, exact DB document counts, schema fields, telemetry rates, queue backlogs).
+   - **Mandate**: Collect raw, unvarnished runtime facts into `scratch/<slug>/evidence.md` (e.g. live pod versions, container restart logs, exact DB document counts, schema fields, telemetry rates, queue backlogs). **Stop-After-Hit**: once target evidence is retrieved, write `evidence.md` and report immediately instead of sweeping unrelated logs; answer any `JUSTIFICATION_CHECK` in `<=5` lines (`0` new probes).
    - **Bounded Queries & Secret/PII Scrubbing (`🔴`)**: Enforce explicit `LIMIT` / batch caps, narrow time windows, and capped log/transcript excerpts (never unbounded `.toArray()`, `SELECT *`, or multi-MB full-file dumps). Scrub secret patterns (`sk-`, `ghp_`, `AKIA`, `npm_`, `xox`, `AIza`, PEM, Bearer tokens) and sensitive PII before writing `evidence.md` (honoring `.agents/rules/11-*` if present).
    - **Strict Boundaries**:
      * **STRICTLY FORBIDDEN** to run broad cross-service codebase sweeps or read dozens of source files. Local file reads are restricted to 1–2 schema, config, or endpoint contract definitions only if absent from `knowledge_refs`.

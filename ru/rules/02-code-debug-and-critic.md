@@ -43,7 +43,7 @@ description: "Активировать при написании/рефакто�
 | Повтор логов/кеша/ретраев/auth | **Decorator / Middleware** |
 
 ## 2. Шаблон промпта делегирования HSDF (`🟡`)
-Передавай задания точными полями, никогда не сжимая пути к файлам, номера строк, имена тулов и стектрейсы:
+Передавай задания точными полями, никогда не сжимая пути к файлам, номера строк, имена тулов и стектрейсы (и явно включай в `scope_allowlist` все условно допустимые вспомогательные файлы — без противоречий с текстом!):
 ```yaml
 tier: T1 | T2a | T2b | T3
 role_profile: "<exact-model> (<Low|Medium|High>)" # Dev workhorse High (S1/T3: frontier High); Rev frontier High
@@ -74,6 +74,7 @@ context: |
 2. **Anti-Facade Check**: 0 захардкоженных вердиктов или бутафорских метрик в отчётах и скриптах.
 3. **Frozen Gate Execution**: дословно прогнать `acceptance_checks` (`>0` тестов, 0 тихих skip, lint/typecheck PASS; запрещено ослаблять проверки).
 4. **Background Task Drain (`🔴`)**: до `send_message` вызвать `manage_task(Action="list")` и `kill` для всех оставшихся не-демон задач во избежание `waiting_for_dependents`.
+5. **Инкрементальные `edit_file` и `JUSTIFICATION_CHECK` (`🔴`)**: после создания файла вноси правки через `edit_file` (серия `>=3` перезаписей `write_file` при сбоях линта/тестов триггерит `20: WRITE_REWRITE_LOOP`). При получении `JUSTIFICATION_CHECK` ответь `<=5` строк через `send_message` (**0 новых чтений/правок/команд** в этом ходе).
 
 ## 3. Систематический 5-фазный шлюз отладки (`🔴`)
 | Фаза | Обязательное действие | Запрещённый анти-паттерн |
@@ -93,7 +94,7 @@ context: |
     * Локальный механический недочёт -> `WARM_FIX` (текущему Maker через `send_message`).
     * Архитектурный сбой, гонка, безопасность, повторный провал `WARM_FIX` -> **`PROMOTE_MAKER`** (свежий воркер на `<frontier-model> (High)` с чистым пакетом без нарратива автора).
   - Только `MEDIUM`/`LOW` -> `WARN` (0 находок -> `APPROVE`).
-- **Запрет самоправки (`Zero-Fix-On-Audit`, `🔴`)**: после входа в `Maker -> Checker` Main Agent и Оркестратор **НИКОГДА** не правят код/тесты/конфиги сами по `BLOCK`/`WARN` (лазейка `T0 <20` LOC запрещена; исключение — прямая команда юзера). Обязательны `Rework Routing` и повторный аудит `code-critic` до `APPROVE`.
+- **Запрет самоправки (`Zero-Fix-On-Audit`, `🔴`)**: после входа в `Maker -> Checker` Main Agent и Оркестратор **НИКОГДА** не правят код/тесты/конфиги сами по `BLOCK`/`WARN` (лазейка `T0 <20` LOC запрещена; исключение — прямая команда юзера). Обязательны `Rework Routing` (вкл. `PROMOTE_MAKER` после `JUSTIFICATION_CHECK` `HALT`), проверка `manage_task(list)` на живой `mpm-live-watch (--checkpoint)` до сна в Mode 3 и повторный аудит `code-critic` до `APPROVE`.
 
 ### Унифицированная матрица чувствительности `S1`/`S2` и шлюз `T1` Opt-In (`🔴`)
 - **Матрица `S1` (Безусловно `<frontier-model> (High)` — `0` понижения в `T1`/`T2`, `🔴`)**:
@@ -102,7 +103,7 @@ context: |
   3. **Финансы, трейдинг, исполнение и риск-математика**: размер ордеров, лимиты позиций/плеча/маржи, проскальзывание/комиссии/PnL, риск-гарды, паритет `batch-vs-streaming`, ключи дедупликации, проверки отсутствия lookahead-подглядывания.
   4. **Данные, хранилища и стейтфул-инфра**: схемы SQL/Mongo/ClickHouse, миграции, DDL, **неэфемерные бэкфиллы** (без лазейки для `workhorse`!), индексы, TTL, K8s стейтфул-деплои/PVC/RBAC/NetworkPolicy/Secret Manager/Dockerfile/CI-CD/Terraform. *(В Треке 4 Деплоя `Pre-Flight` и `Post-Deploy Verifier` — строго `frontier High`; `Deploy Runner` — `workhorse High` только для утверждённых команд с немедленным стопом при сбое).*
   5. **Внешние необратимые побочные эффекты**: рассылки комплаенс-/клиентских писем и сообщений (`mailgun`/`smtp`), живые API биржевых ордеров/расчётов, мутации IAM/DNS/биллинга/Secret Manager.
-  6. **Мета-безопасность, гарды и хуки**: `hooks.json`, `destructive-cmd-guard.py`, `mpm-git-guard.py`, `mpm-live-watch.py`, `mpm-py`, `00-core-guardrails.md`.
+  6. **Мета-безопасность, гарды и хуки**: `hooks.json`, `destructive-cmd-guard.py`, `mpm-git-guard.py`, `mpm-live-watch.py` (`v2.10.0`, коды `10..20`), `mpm-py`, `00-core-guardrails.md`.
 - **Односторонний эскалатор `S2` (`Floor Escalator`, `🔴`)**:
   - При триаже/эксплоринге совпадение чувствительных путей, импортов, промпта или диффа (`auth|jwt|crypto|tenant|RwLock|Mutex|ALTER TABLE|kubectl|replicas|order_size|risk_limit|mailgun|smtp|secret`) **безусловно фиксирует минимум `<frontier-model> (High)`**.
   - **Запрет ложного даунгрейда**: баги пропуска (например, забытый фильтр `tenantId` или проверка auth) не дают ключевых слов в диффе! Поэтому `S2` работает **строго вверх** — отсутствие совпадений **НИКОГДА** не даёт права понижать API/доменные/БД обработчики до `T1`.

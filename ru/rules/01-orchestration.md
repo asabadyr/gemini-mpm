@@ -1,6 +1,6 @@
 ---
 trigger: always_on
-description: "Пре-триаж, T0 Circuit-Breaker, 3 режима и 6 треков (kit-orchestration), отвод 1-3 файлов от teamwork, S1/S2, Maker<Checker, Zero-Fix, Echo open_board, mpm-live-watch (10..19), Task Drain/Reap, Deploy Runner, 600s, Pre-Wave, Read-Once."
+description: "Пре-триаж, T0 Circuit-Breaker, 3 режима и 6 треков (kit-orchestration), отвод 1-3 файлов, S1/S2, Maker<Checker, Zero-Fix, Echo open_board, mpm-live-watch (10..20) + JUSTIFICATION_CHECK, Task Drain/Reap, Deploy Runner, 600s, Pre-Wave, Read-Once."
 ---
 
 # Протокол оркестрации и субагентов (`01`)
@@ -10,7 +10,7 @@ description: "Пре-триаж, T0 Circuit-Breaker, 3 режима и 6 тре�
 |---|---|---|
 | **1: `T0` Inline** | Статус, простой Q&A (`00-INDEX`/`memories` или 1 волна `<=3` чтений, 0 скриптов/БД/кластера), правка `<20` LOC вне `S1` | В **Main Agent** (0 оверхеда). Выход за 1 волну -> **`T0 Circuit-Breaker`**. Запрещён для аудита (`Zero-Fix-On-Audit`). |
 | **2: Точные модели (`teamwork`/`/swarm`)** | Фичи (`>3` файлов), R&D (`>=2` треков, `03` §4), прод-инциденты (`03` §5), Треки 4–6 (скилл **`kit-orchestration`**) | Матрица ролей и `knowledge_refs` в шапке; `[skip-interview]` при ясности `>=90%`. **Задачи 1–3 файлов не гонять в `teamwork`** (§2.3). |
-| **3: Резервный `invoke_subagent`** | Детерминированные правки **1–3 файлов** или задачи без точной матрицы / недоступности Режима 2 | **Maker + Checker (`code-critic`)** по `T1..T3` (с `S1`/`S2`) + тихий `mpm-live-watch` на Maker. Краткий план и заверши ход. |
+| **3: Резервный `invoke_subagent`** | Детерминированные правки **1–3 файлов** или задачи без точной матрицы / недоступности Режима 2 | **Maker + Checker (`code-critic`)** по `T1..T3` (`S1`/`S2`) + сессионный `mpm-live-watch` и чек `manage_task(list)`. |
 
 ## 2. Асимметричная связка Maker–Checker и маршрутизация Model + Effort (`🔴`)
 Нетривиальный цикл требует **минимум 2 субагентов**: **Maker** (код/тесты) + **Checker** (`code-critic` / ревьюер на `pro`/`inherit` + `High`).
@@ -52,9 +52,9 @@ description: "Пре-триаж, T0 Circuit-Breaker, 3 режима и 6 тре�
   2. **Треки 4–6 (`kit-orchestration`)**: **Трек 4 (Деплой/Инфра)** — `Pre-Flight` (`frontier High`) + Prod-gate + `Deploy Runner` (`workhorse High`, стоп и эскалация при сбое!) + `Post-Deploy Verifier` (`frontier High`); **Трек 5 (Миграции/Бэкфиллы)** — все этапы строго `<frontier-model> (High)`; **Трек 6 (Кросс-репо/Транскрипт форензика)** — `Index Surveyor` (`rg`/`grep` + редакция секретов -> `search_targets.json`) -> Аналитики -> Верификатор.
   3. **Swarm UI `Echo open_board` и `swarm_pane` (`🔴`)**: в `/swarm` координатор обязан загрузить `swarm_pane` (`plan.json`), пиннить модели по матрице (`share` для пишущих, `inherit` для читателей/верификаторов), повышать через `swarm{action:"model"}` на `waiting` и печатать точный `open_board` **дословно на отдельной строке** при запуске Wave 1, каждом переходе фазы и статус-ответах (никогда не выдумывать вне `/swarm`).
   4. **Вехи (`🟡`)**: 1 краткая строка на старте волны и переходах фаз (`Survey -> Impl -> Critic -> Rework -> Victory`) со ссылками `[Role](conversation://<id>)` (без `04:50:` и `Waiting...`).
-  5. **Вотчдог ОС и неблокирующий Main Agent (`🔴`)**:
-     - Оркестраторы запускают `<mpm-scripts>/mpm-py <mpm-scripts>/mpm-live-watch.py --transcript <child.jsonl> [--parent-transcript <self.jsonl>] --repo . --baseline <scratch> --follow-children` без `--max-runtime` (`WaitMsBeforeAsync=500`, коды `10..19` вкл. `19: NO_WRITE_TILT`; `manage_task(kill)` по финише) + единичный `schedule(DurationSeconds=600, TimerCondition='any')`.
-     - **Main Agent НИКОГДА не ставит `schedule`** (в Queue Mode советуй `Send Now`/`Alt+M`, `Send Immediately`, `/btw`, `Cmd+D`). В Режиме 3 на прямом Maker ставит тихий `mpm-live-watch.py` (`WaitMsBeforeAsync=500`, коды `10..19`) и делает `kill` при `send_message`.
+  5. **Сессионный вотчдог `v2.10.0` и неблокирующий Main Agent (`🔴`)**:
+     - Запускай **один** персистентный `<mpm-scripts>/mpm-py <mpm-scripts>/mpm-live-watch.py --parent-transcript <self.jsonl> --follow-children --repo . --baseline <scratch> --checkpoint <scratch>/watch-state.json` (без `--max-runtime`, `WaitMsBeforeAsync=500`) в одном батче с первым `invoke_subagent` (подхватит и `PROMOTE_MAKER`, пропустит убитых). Для `Collector`/`Analyst` ставь `--deliverable <путь> --no-write-sec 480 --no-write-turns 18` вместо `--read-tilt 999`. Оркестраторы добавляют единичный `schedule(DurationSeconds=600, TimerCondition='any')` и переподнимают с `--checkpoint [--after-epoch <now>]`, гася `manage_task(kill)` по финише.
+     - **Main Agent НИКОГДА не ставит `schedule`** (в Queue Mode советуй `Send Now`/`Alt+M`, `Send Immediately`, `/btw`, `Cmd+D`). Перед сном после **каждого** спавна/промоута в Mode 3 обязан проверить `manage_task(list)` на живой `mpm-live-watch`.
   6. **Бан постоянных кронов в чате (`🔴`)**: регулярные задачи — только в **Scheduled Automations (`~/.gemini/config/sidecars/`)**.
 
 ## 3. Волновой параллелизм и проверка `<workspace>/.git` (`🔴`)
@@ -82,9 +82,9 @@ description: "Пре-триаж, T0 Circuit-Breaker, 3 режима и 6 тре�
 - **Область чтения**: при разработке/фиксах читай `scope_allowlist`, тесты и **любые референсы кода** (`import`, базовые классы, callers/callees); запрещены лишь лишние чтения «на всякий случай». В DRY/общем аудите `grep -rn` и чтение совпадений не ограничены.
 - **4 правила**: (1) **`Read-Once`** — без повторов неизменённого диапазона; (2) **Без нарезки по 100 строк** — `<=600–800` строк за `1` `read_file`; (3) **`Grep-Before-Read`** (`>400` строк) — сначала `grep -n`, затем точечный блок; (4) **Contract-First `DISPATCH`** — передача `read_anchors:`, `file_contracts:` и `acceptance_checks`.
 
-## 6. Активный Watchdog, ранний тильт и откат (`🔴`)
-- **Pre-Wave снимок**: для параллелизма предпочитай `Workspace="share"`. В `inherit` до старта сними `<mpm-scripts>/mpm-py <mpm-scripts>/mpm-git-guard.py snapshot --repo . --out <scratch>` (без `.git` копируй `scope_allowlist` в `<scratch>/pre-wave-backup/`).
-- **3-точечный аудит** (при сигнале `mpm-live-watch`, смене фазы или `600s` таймеру по хвосту `transcript.jsonl`, `ps`/`manage_task`, `git status -s`):
-  1. **Кома / цикл ошибок**: простой `>=3–4` мин без сборки/теста или `>=2` одинаковых сбоев -> `kill` + респаун/промоут.
-  2. **Ранний тильт**: `>=10–15` шагов без прогресса, срыв `Read-Once`, осцилляция диффа или ослабление тестов -> `kill` + промоут/декомпозиция.
-  3. **Scope-Escape & Deletion Kill Switch**: `mpm-git-guard.py audit --repo . --baseline <scratch>`; правка вне `scope_allowlist`, пропажа файлов или `git clean`/`reset --hard`/`checkout --`/`restore`/`rm` -> мгновенный `kill` + `mpm-git-guard.py restore`.
+## 6. Активный Watchdog (`10..20`), `JUSTIFICATION_CHECK` и откат (`🔴`)
+- **Pre-Wave снимок**: предпочитай `Workspace="share"`. В `inherit` до старта сними `<mpm-scripts>/mpm-py <mpm-scripts>/mpm-git-guard.py snapshot --repo . --out <scratch>` (без `.git` копируй `scope_allowlist` в `<scratch>/pre-wave-backup/`).
+- **Двунаправленный протокол `mpm-live-watch v2.10.0`** *(`_decode_arg`, UUID-изоляция `18`, скользящий `12` на `exit 1`, гибридный `19` по `--no-write-sec`/`--deliverable`, `20: WRITE_REWRITE_LOOP` при `>=3` `write_file` + сбое/осцилляции без штрафа за `edit_file`, безопасный `mktemp -d`)*:
+  1. **Жёсткие коды (`10, 11, 14, 15, 16, 17, 18`)**: аудит 5 строк `transcript.jsonl` + `ps`/`manage_task` + `git status -s` -> немедленный `manage_subagents(kill)` и `mpm-git-guard.py audit --repo . --baseline <scratch>` / `restore`.
+  2. **Мягкий дрейф/петля (`12` класс ошибки, `13` чтение, `19` тильт, `20` перезаписи `write_file`)**: 1-ходовой `send_message` **`JUSTIFICATION_CHECK`** (ответ `<=5` строк: (1) остаток до цели/шлюзов, (2) причина доп. файлов/`write_file` или пробел `scope_allowlist`, (3) жёсткий ETA `<=8` ходов/`<=6` мин; **0 новых тулов**). Оценив ответ + 5 шагов: **`EXTEND`** (строго 1 раз: уточни контракт/`scope_allowlist`, `--checkpoint <state.json> --after-epoch <now> --no-write-turns +10 --no-write-sec +480` без реплея) ИЛИ **`HALT`** (вода/повтор/ответ уже найден/2-й алерт -> `kill` + чистый `PROMOTE_MAKER` / перенарезка).
+  3. **Проверка по фазе / `600s` таймеру**: лови кому (`>=3–4` мин без CPU), срыв `Read-Once`, осцилляцию диффа и ослабление тестов -> `kill` + промоут/откат.

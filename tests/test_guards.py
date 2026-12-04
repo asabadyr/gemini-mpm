@@ -236,6 +236,545 @@ class TestDestructiveCmdGuard(unittest.TestCase):
         res4 = self.run_guard("pytest > out.log", cwd="/opt/repo")
         self.assertEqual(res4.get("decision"), "allow")
 
+    def test_mktemp_d_safe_cleanup_allow(self):
+        cmds = [
+            'tmp_d=$(mktemp -d) && cp README.md "$tmp_d/" && rm -rf "$tmp_d"',
+            'tmp_d=`mktemp -d -t probe` && touch "$tmp_d/a" && rm -rf "${tmp_d}/a" && rm -rf "${tmp_d}"/*',
+            'tmp_d=$(mktemp -d /tmp/probe.XXXXXX) && rm -rf "$tmp_d/sub"',
+            'export tmp_d=$(mktemp -d) && rm -rf "$tmp_d"',
+            'TMPDIR=/tmp tmp_d=$(mktemp -d) && rm -rf "$tmp_d"',
+        ]
+        for cmd in cmds:
+            res = self.run_guard(cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), "allow", f"Expected allow for: {cmd}, got: {res}")
+
+    def test_mktemp_d_unsafe_cleanup_force_ask(self):
+        unsafe_cmds = [
+            'tmp_d=$(mktemp -d) && tmp_d=/ && rm -rf "$tmp_d"',
+            'tmp_d=$(mktemp -d) && tmp_d=/ rm -rf "$tmp_d"',
+            'tmp_d=$(mktemp -d) && rm -rf "$tmp_d/../repo"',
+            'tmp_d=$(mktemp -d) && rm -rf "${tmp_d:-/}"',
+            'tmp_d=$(mktemp -d) && rm -rf "${tmp_d:=/}"',
+            'tmp_d=$(mktemp -d -p .) && rm -rf "$tmp_d"',
+            'tmp_d=$(mktemp -d -p /opt/repo) && rm -rf "$tmp_d"',
+            'tmp_d=$(mktemp -d foo.XXXXXX) && rm -rf "$tmp_d"',
+            'TMPDIR=/opt/repo tmp_d=$(mktemp -d) && rm -rf "$tmp_d"',
+            'TMPDIR=. && tmp_d=$(mktemp -d) && rm -rf "$tmp_d"',
+            "tmp_d=$(mktemp -d) && rm -rf '$tmp_d'",
+            'rm -rf "$tmp_d"',
+            'rm -rf $TMPDIR/*',
+        ]
+        for cmd in unsafe_cmds:
+            res = self.run_guard(cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), "force_ask", f"Expected force_ask for: {cmd}, got: {res}")
+
+    def test_mktemp_d_c1_positional_traversal_and_t_bypass_force_ask(self):
+        res_ok = self.run_guard('tmp_d=$(mktemp -d -p /tmp probe.XXXXXX) && rm -rf "$tmp_d"', cwd="/opt/repo")
+        self.assertEqual(res_ok.get("decision"), "allow", f"Expected allow for -p /tmp probe.XXXXXX, got: {res_ok}")
+        unsafe_cmds = [
+            'tmp_d=$(mktemp -d -p /tmp ../../evil.XXXXXX) && rm -rf "$tmp_d"',
+            'tmp_d=$(mktemp -d -p /tmp ../../Users/foo/x.XXXXXX) && rm -rf "$tmp_d"',
+            'tmp_d=$(mktemp -d --tmpdir=/tmp /abs/evil) && rm -rf "$tmp_d"',
+            'tmp_d=$(mktemp -d --tmpdir=/tmp /abs/evil.XXXXXX) && rm -rf "$tmp_d"',
+            'tmp_d=$(mktemp -d -p /tmp sub/evil.XXXXXX) && rm -rf "$tmp_d"',
+            'tmp_d=$(mktemp -d -t foo bar.XXXXXX) && rm -rf "$tmp_d"',
+            'tmp_d=$(mktemp -d -t foo /tmp/bar.XXXXXX) && rm -rf "$tmp_d"',
+            'tmp_d=$(mktemp -d -p /tmp "$(id).XXXXXX") && rm -rf "$tmp_d"',
+            'tmp_d=$(mktemp -d -p /tmp `id`.XXXXXX) && rm -rf "$tmp_d"',
+            'tmp_d=$(mktemp -d -p /tmp a b) && rm -rf "$tmp_d"',
+            'tmp_d=$(mktemp -d -p /tmp "") && rm -rf "$tmp_d"',
+        ]
+        for cmd in unsafe_cmds:
+            res = self.run_guard(cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), "force_ask", f"Expected force_ask for: {cmd}, got: {res}")
+
+    def test_mktemp_d_c2_brace_group_and_builtin_mutation_force_ask(self):
+        for safe_cmd in (
+            '{ tmp_d=$(mktemp -d); } && rm -rf "$tmp_d"',
+            'tmp_d=$(mktemp -d) && printf "%s\\n" "$tmp_d" && rm -rf "$tmp_d"',
+        ):
+            res = self.run_guard(safe_cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), "allow", f"Expected allow for: {safe_cmd}, got: {res}")
+        unsafe_cmds = [
+            'tmp_d=$(mktemp -d) && { tmp_d=/; } && rm -rf "$tmp_d"',
+            'tmp_d=$(mktemp -d) && { echo ok; tmp_d=/; } && rm -rf "$tmp_d"',
+            'tmp_d=$(mktemp -d) && (tmp_d=/) && rm -rf "$tmp_d"',
+            'tmp_d=$(mktemp -d) && printf -v tmp_d / && rm -rf "$tmp_d"',
+            'tmp_d=$(mktemp -d) && { printf -v tmp_d /; } && rm -rf "$tmp_d"',
+            'tmp_d=$(mktemp -d) && printf -vtmp_d / && rm -rf "$tmp_d"',
+            'tmp_d=$(mktemp -d) && mapfile -t tmp_d <<< / && rm -rf "$tmp_d"',
+            'tmp_d=$(mktemp -d) && readarray -t tmp_d <<< / && rm -rf "$tmp_d"',
+            'tmp_d=$(mktemp -d) && { unset -v tmp_d; } && rm -rf "$tmp_d"',
+            'tmp_d=$(mktemp -d) && IFS=: read -r tmp_d <<< / && rm -rf "$tmp_d"',
+            'tmp_d=$(mktemp -d) && export a tmp_d=/ && rm -rf "$tmp_d"',
+            'tmp_d=$(mktemp -d) && for tmp_d in /; do :; done && rm -rf "$tmp_d"',
+            'tmp_d=$(mktemp -d) && { eval "tmp_d=/"; } && rm -rf "$tmp_d"',
+        ]
+        for cmd in unsafe_cmds:
+            res = self.run_guard(cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), "force_ask", f"Expected force_ask for: {cmd}, got: {res}")
+
+    def test_background_ampersand_splits_without_breaking_redirections(self):
+        blocked = [
+            ("echo ok & rm -rf /", "deny"),
+            ("echo ok&rm -rf /", "deny"),
+            ("sleep 1 & git clean -fd", "deny"),
+            ("echo ok 2>&1 & git clean -fd", "deny"),
+            ("echo ok 2>&1&rm -rf /opt/bad", "force_ask"),
+            ("echo ok &>/tmp/out.log & rm -rf /opt/bad", "force_ask"),
+            ("echo ok &>>/tmp/out.log & git clean -fd", "deny"),
+            ("echo ok |& rm -rf /opt/bad", "force_ask"),
+            ('tmp_d=$(mktemp -d) && tmp_d=/ & rm -rf "$tmp_d"', "force_ask"),
+            ('tmp_d=$(mktemp -d) & rm -rf "$tmp_d"', "force_ask"),
+            ('tmp_d=$(mktemp -d) && echo ok & rm -rf "$tmp_d"', "force_ask"),
+            ('tmp_d=$(mktemp -d) | cat && rm -rf "$tmp_d"', "force_ask"),
+            ('echo ok | tmp_d=$(mktemp -d) && rm -rf "$tmp_d"', "force_ask"),
+        ]
+        for cmd, expected in blocked:
+            res = self.run_guard(cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), expected, f"Expected {expected} for: {cmd}, got: {res}")
+
+        allowed = [
+            "echo ok & git status",
+            "echo ok 2>&1 & git status",
+            "echo ok &>/tmp/out.log & git status",
+            'tmp_d=$(mktemp -d); echo ok & rm -rf "$tmp_d"',
+            'tmp_d=$(mktemp -d) && ls "$tmp_d" | grep x && rm -rf "$tmp_d"',
+        ]
+        for cmd in allowed:
+            res = self.run_guard(cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), "allow", f"Expected allow for: {cmd}, got: {res}")
+
+    def test_arithmetic_and_c_style_for_poison_mktemp_var(self):
+        unsafe_cmds = [
+            'tmp_d=$(mktemp -d) && (( tmp_d = 0 )) && rm -rf "$tmp_d"',
+            'tmp_d=$(mktemp -d) && ((tmp_d++)) && rm -rf "$tmp_d"',
+            'tmp_d=$(mktemp -d) && (( ++tmp_d )) && rm -rf "$tmp_d"',
+            'tmp_d=$(mktemp -d) && (( tmp_d += 1 )) && rm -rf "$tmp_d"',
+            'tmp_d=$(mktemp -d) && for (( tmp_d=0; tmp_d<1; tmp_d++ )); do :; done && rm -rf "$tmp_d"',
+            'tmp_d=$(mktemp -d) && for (( i=0; tmp_d=0; i++ )); do :; done && rm -rf "$tmp_d"',
+            'tmp_d=$(mktemp -d) && for (( i=0; i<1; tmp_d++ )); do :; done && rm -rf "$tmp_d"',
+            'tmp_d=$(mktemp -d) && for((tmp_d=0;tmp_d<1;tmp_d++)); do :; done && rm -rf "$tmp_d"',
+            'tmp_d=$(mktemp -d) && echo "$(( tmp_d = 0 ))" && rm -rf "$tmp_d"',
+            'tmp_d=$(mktemp -d) && let "tmp_d=0" && rm -rf "$tmp_d"',
+        ]
+        for cmd in unsafe_cmds:
+            res = self.run_guard(cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), "force_ask", f"Expected force_ask for: {cmd}, got: {res}")
+
+        safe_cmds = [
+            'tmp_d=$(mktemp -d) && (( 1 + 1 )) && rm -rf "$tmp_d"',
+            'tmp_d=$(mktemp -d) && for (( i=0; i<2; i++ )); do ls "$tmp_d"; done && rm -rf "$tmp_d"',
+            'tmp_d=$(mktemp -d) && echo $((1 + 2)) "$tmp_d" && rm -rf "$tmp_d"',
+            'tmp_d=$(mktemp -d) && echo \'(( tmp_d = 0 ))\' && rm -rf "$tmp_d"',
+            'tmp_d=$(mktemp -d) && echo "(( tmp_d = 0 ))" && rm -rf "$tmp_d"',
+        ]
+        for cmd in safe_cmds:
+            res = self.run_guard(cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), "allow", f"Expected allow for: {cmd}, got: {res}")
+
+    def test_attached_and_leading_redirections_enforced(self):
+        blocked = [
+            ('tmp_d=$(mktemp -d) && read -r tmp_d<<<"/" && rm -rf "$tmp_d"', "force_ask"),
+            ('tmp_d=$(mktemp -d) && mapfile -t tmp_d<<<"/" && rm -rf "$tmp_d"', "force_ask"),
+            ('tmp_d=$(mktemp -d) && readarray -t tmp_d<<<"/" && rm -rf "$tmp_d"', "force_ask"),
+            ('tmp_d=$(mktemp -d) && <<< / read -r tmp_d && rm -rf "$tmp_d"', "force_ask"),
+            ('tmp_d=$(mktemp -d) && <<</ read -r tmp_d && rm -rf "$tmp_d"', "force_ask"),
+            (">/dev/null git clean -fd", "deny"),
+            ("> /dev/null git clean -fd", "deny"),
+            ("2>/dev/null git clean -fd", "deny"),
+            ("&>/dev/null git clean -fd", "deny"),
+            ("git >/dev/null clean -fd", "deny"),
+            ("git>/dev/null clean -fd", "deny"),
+            (">/dev/null rm -rf /", "deny"),
+            (">/dev/null rm -rf /opt/bad", "force_ask"),
+            ("rm>/dev/null -rf /opt/bad", "force_ask"),
+            ('>/dev/null bash -c "git clean -fd"', "deny"),
+            ('rm -rf /tmp/ok ">" /opt/bad', "force_ask"),
+        ]
+        for cmd, expected in blocked:
+            res = self.run_guard(cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), expected, f"Expected {expected} for: {cmd}, got: {res}")
+
+        for safe_cmd in (
+            'tmp_d=$(mktemp -d) && 2>&1 >/dev/null echo ok && rm -rf "$tmp_d"',
+            'tmp_d=$(mktemp -d) && 2>&1 >/dev/null && rm -rf "$tmp_d"',
+        ):
+            res = self.run_guard(safe_cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), "allow", f"Expected allow for: {safe_cmd}, got: {res}")
+
+    def test_mktemp_root_rejects_backticks_backslashes_and_tilde_in_tmp_cwd(self):
+        unsafe_cmds = [
+            'tmp_d=$(mktemp -d -p "`pwd`") && rm -rf "$tmp_d"',
+            'TMPDIR=`pwd` tmp_d=$(mktemp -d) && rm -rf "$tmp_d"',
+            'tmp_d=$(mktemp -d -p ~) && rm -rf "$tmp_d"',
+            'tmp_d=$(mktemp -d -p ~/sub) && rm -rf "$tmp_d"',
+            'tmp_d=$(mktemp -d --tmpdir=~) && rm -rf "$tmp_d"',
+            'TMPDIR=~ tmp_d=$(mktemp -d) && rm -rf "$tmp_d"',
+            'tmp_d=$(mktemp -d -p \'foo\\\\bar\') && rm -rf "$tmp_d"',
+            "rm -rf ~/bad",
+            'rm -rf "`pwd`"',
+        ]
+        for cmd in unsafe_cmds:
+            res = self.run_guard(cmd, cwd="/tmp")
+            self.assertEqual(res.get("decision"), "force_ask", f"Expected force_ask for: {cmd}, got: {res}")
+
+    def test_subshell_and_brace_grouping_enforced_and_isolated(self):
+        blocked = [
+            ("(rm -rf /)", "deny"),
+            ("(git clean -fd)", "deny"),
+            ("echo ok && (git clean -fd)", "deny"),
+            ("(rm -rf /tmp/ok) && (rm -rf /opt/repo/x)", "force_ask"),
+            ("( git reset --hard)", "deny"),
+            ("((rm -rf /); echo ok)", "deny"),
+            ("{ git clean -fd; }", "deny"),
+            ("echo ok && { git reset --hard; }", "deny"),
+            ('(tmp_d=$(mktemp -d)) && rm -rf "$tmp_d"', "force_ask"),
+            ('(tmp_d=$(mktemp -d)); rm -rf "$tmp_d"', "force_ask"),
+        ]
+        for cmd, expected in blocked:
+            res = self.run_guard(cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), expected, f"Expected {expected} for: {cmd}, got: {res}")
+
+        allowed = [
+            "(rm -rf /tmp/ok)",
+            '(tmp_d=$(mktemp -d) && rm -rf "$tmp_d")',
+            'tmp_d=$(mktemp -d) && (rm -rf "$tmp_d")',
+            "rm -rf /tmp/{a,b}",
+            "{ rm -rf /tmp/{a,b}; }",
+            'tmp_d=$(mktemp -d) && ls "$tmp_d" && rm -rf "$tmp_d"',
+        ]
+        for cmd in allowed:
+            res = self.run_guard(cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), "allow", f"Expected allow for: {cmd}, got: {res}")
+
+    def test_attached_redirection_with_space_separated_target(self):
+        blocked = [
+            ("git> /dev/null clean -fd", "deny"),
+            ("sudo> /dev/null rm -rf /", "deny"),
+            ("command> /dev/null git clean -fd", "deny"),
+            ("env> /dev/null rm -rf /", "deny"),
+            ('tmp_d=$(mktemp -d) && export> /dev/null tmp_d=/ && rm -rf "$tmp_d"', "force_ask"),
+            ("git reset --hard> /dev/null", "deny"),
+            ("git&> /dev/null clean -fd", "deny"),
+            ('tmp_d=$(mktemp -d) && unset> /dev/null tmp_d && rm -rf "$tmp_d"', "force_ask"),
+        ]
+        for cmd, expected in blocked:
+            res = self.run_guard(cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), expected, f"Expected {expected} for: {cmd}, got: {res}")
+
+        res_ok = self.run_guard('tmp_d=$(mktemp -d) && 2>&1 >/dev/null echo ok && rm -rf "$tmp_d"', cwd="/opt/repo")
+        self.assertEqual(res_ok.get("decision"), "allow", f"Expected allow, got: {res_ok}")
+
+    def test_post_glob_dotdot_traversal_rejected_in_rm_and_heredoc(self):
+        unsafe_cmds = [
+            "rm -rf /tmp/ok/*/../../../opt/repo",
+            "rm -rf /tmp/a*/../../../opt/repo",
+            "rm -rf /tmp/foo*/../../opt/repo",
+            "rm -rf /tmp/ok/{a,../../opt/repo}",
+            "cat << EOF > /tmp/ok/*/../../opt/repo/x\nhi\nEOF",
+        ]
+        for cmd in unsafe_cmds:
+            res = self.run_guard(cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), "force_ask", f"Expected force_ask for: {cmd}, got: {res}")
+
+    def test_non_for_arith_ops_and_conditional_mktemp_branches(self):
+        unsafe_cmds = [
+            'tmp_d=$(mktemp -d); (( 1 | (tmp_d = 0) )) && rm -rf "$tmp_d"',
+            'tmp_d=$(mktemp -d); (( 1 | tmp_d++ )) && rm -rf "$tmp_d"',
+            'tmp_d=$(mktemp -d); (( 1 & tmp_d++ )) && rm -rf "$tmp_d"',
+            'tmp_d=$(mktemp -d); (( 1 && (tmp_d = 0) )) && rm -rf "$tmp_d"',
+            'tmp_d=$(mktemp -d); (( 0 || tmp_d++ )) && rm -rf "$tmp_d"',
+            'tmp_d=$(mktemp -d); echo "$(( 1 | (tmp_d = 0) ))" && rm -rf "$tmp_d"',
+            'if false; then tmp_d=$(mktemp -d); fi; rm -rf "$tmp_d"',
+            'if false; then tmp_d=$(mktemp -d); else rm -rf "$tmp_d"; fi',
+            'false && tmp_d=$(mktemp -d); rm -rf "$tmp_d"',
+            'true || tmp_d=$(mktemp -d); rm -rf "$tmp_d"',
+            'true || tmp_d=$(mktemp -d) && rm -rf "$tmp_d"',
+            'false && tmp_d=$(mktemp -d) || rm -rf "$tmp_d"',
+            'while false; do tmp_d=$(mktemp -d); done; rm -rf "$tmp_d"',
+        ]
+        for cmd in unsafe_cmds:
+            res = self.run_guard(cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), "force_ask", f"Expected force_ask for: {cmd}, got: {res}")
+
+        safe_cmds = [
+            'tmp_d=$(mktemp -d); echo hi; rm -rf "$tmp_d"',
+            'tmp_d=$(mktemp -d) && echo hi && rm -rf "$tmp_d"',
+            'cond && tmp_d=$(mktemp -d) && rm -rf "$tmp_d"',
+            'cond &&\n  tmp_d=$(mktemp -d) &&\n  rm -rf "$tmp_d"',
+            "echo ok & git status",
+        ]
+        for cmd in safe_cmds:
+            res = self.run_guard(cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), "allow", f"Expected allow for: {cmd}, got: {res}")
+
+    def test_bundled_shell_wrapper_c_flags(self):
+        blocked = [
+            ('bash -lc "rm -rf /"', "deny"),
+            ('bash -ec "git clean -fd"', "deny"),
+            ('sh -ec "git clean -fd"', "deny"),
+            ('zsh -xc "rm -rf /opt/bad"', "force_ask"),
+            ('bash -ce "git reset --hard"', "deny"),
+            ('bash -lc -- "rm -rf /"', "deny"),
+        ]
+        for cmd, expected in blocked:
+            res = self.run_guard(cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), expected, f"Expected {expected} for: {cmd}, got: {res}")
+
+        for cmd in ('bash -- /tmp/script.sh -c "rm -rf /"', 'bash -lc "echo ok"'):
+            res = self.run_guard(cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), "allow", f"Expected allow for: {cmd}, got: {res}")
+
+    def test_shell_c_redirections_and_value_flags(self):
+        blocked = [
+            ('bash >/dev/null -c "rm -rf /"', "deny"),
+            ('sh 2>/dev/null -c "git clean -fd"', "deny"),
+            ('bash -x >/dev/null -c "rm -rf /"', "deny"),
+            ('bash --rcfile /dev/null -c "rm -rf /"', "deny"),
+            ('bash --init-file /dev/null -c "rm -rf /"', "deny"),
+            ('bash -O extglob -c "rm -rf /"', "deny"),
+            ('bash +O extglob -c "git checkout HEAD foo.py"', "deny"),
+            ('bash -c >/dev/null "rm -rf /"', "deny"),
+            ('bash -lc > /dev/null "git clean -fd"', "deny"),
+            ('bash -lc -- >/dev/null "git clean -fd"', "deny"),
+        ]
+        for cmd, expected in blocked:
+            res = self.run_guard(cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), expected, f"Expected {expected} for: {cmd}, got: {res}")
+
+        for safe_cmd in ('bash -c "echo hi"', 'bash >/dev/null -c "echo hi"', 'bash -c ">" "rm -rf /"'):
+            res = self.run_guard(safe_cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), "allow", f"Expected allow for: {safe_cmd}, got: {res}")
+
+    def test_piped_brace_group_mktemp_isolated(self):
+        unsafe = [
+            'tmp_d=/; echo ok | { tmp_d=$(mktemp -d); } && rm -rf "$tmp_d"',
+            'tmp_d=/; echo ok |& { tmp_d=$(mktemp -d); } && rm -rf "$tmp_d"',
+            'tmp_d=/; echo ok |\n{ tmp_d=$(mktemp -d); } && rm -rf "$tmp_d"',
+            'TMPDIR=/opt/repo; echo ok | { TMPDIR=/tmp; }; tmp_d=$(mktemp -d) && rm -rf "$tmp_d"',
+            'echo ok | { { tmp_d=$(mktemp -d); }; } && rm -rf "$tmp_d"',
+        ]
+        for cmd in unsafe:
+            res = self.run_guard(cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), "force_ask", f"Expected force_ask for: {cmd}, got: {res}")
+
+        for safe_cmd in ('{ tmp_d=$(mktemp -d); } && rm -rf "$tmp_d"', 'echo ok && { tmp_d=$(mktemp -d); } && rm -rf "$tmp_d"'):
+            res = self.run_guard(safe_cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), "allow", f"Expected allow for: {safe_cmd}, got: {res}")
+
+    def test_wrappers_value_flags_exec_and_git_redir_after_value(self):
+        blocked = [
+            ("sudo -u root rm -rf /", "deny"),
+            ("sudo -g wheel git clean -fd", "deny"),
+            ("sudo --user=root --chdir=/tmp rm -rf /", "deny"),
+            ("sudo -Eu root rm -rf /opt/bad", "force_ask"),
+            ("env -u PATH rm -rf /", "deny"),
+            ("env -C /tmp rm -rf /", "deny"),
+            ("env --chdir=/tmp -P /bin -a sh0 rm -rf /", "deny"),
+            ('env -S "rm -rf /"', "deny"),
+            ('env --split-string="git clean -fd"', "deny"),
+            ('env -S "FOO=1 rm -rf /"', "deny"),
+            ('env -S "sh -c \'git clean -fd\'"', "deny"),
+            ("exec rm -rf /", "deny"),
+            ("exec git clean -fd", "deny"),
+            ("exec -l -c -a mysh rm -rf /opt/bad", "force_ask"),
+            ("git -C /tmp/repo> /dev/null clean -fd", "deny"),
+            ("git -C /tmp/repo>/dev/null clean -fd", "deny"),
+            ("git --git-dir /tmp/repo/.git> /dev/null clean -fd", "deny"),
+            ('git -C "/tmp/repo>" clean -fd', "deny"),
+        ]
+        for cmd, expected in blocked:
+            res = self.run_guard(cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), expected, f"Expected {expected} for: {cmd}, got: {res}")
+
+        for safe_cmd in ("sudo -u root git status", "env -u PATH git status", 'env -S "git status"', "exec git status", "git -C /tmp/repo> /dev/null status"):
+            res = self.run_guard(safe_cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), "allow", f"Expected allow for: {safe_cmd}, got: {res}")
+
+    def test_quoted_redirection_literal_not_stripped(self):
+        blocked = [
+            ('tmp_d=$(mktemp -d); export ">" tmp_d=/; rm -rf "$tmp_d"', "force_ask"),
+            ('tmp_d=$(mktemp -d); export ">>" tmp_d=/; rm -rf "$tmp_d"', "force_ask"),
+            ('tmp_d=$(mktemp -d); export "<<<" tmp_d=/; rm -rf "$tmp_d"', "force_ask"),
+            ('tmp_d=$(mktemp -d); export "<" tmp_d=/; rm -rf "$tmp_d"', "force_ask"),
+            ('tmp_d=$(mktemp -d); unset ">" tmp_d; rm -rf "$tmp_d"', "force_ask"),
+            ('tmp_d=$(mktemp -d); unset ">>" tmp_d; rm -rf "$tmp_d"', "force_ask"),
+            ('tmp_d=$(mktemp -d); export \\> tmp_d=/; rm -rf "$tmp_d"', "force_ask"),
+            ('tmp_d=$(mktemp -d); declare ">" tmp_d; rm -rf "$tmp_d"', "force_ask"),
+            ('tmp_d=$(mktemp -d) && env -S "unset tmp_d" && rm -rf "$tmp_d"', "force_ask"),
+            ('rm -rf ">"', "force_ask"),
+            ('git checkout -- ">"', "deny"),
+        ]
+        for cmd, expected in blocked:
+            res = self.run_guard(cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), expected, f"Expected {expected} for: {cmd}, got: {res}")
+
+        for safe_cmd in ('rm -rf "/tmp/ok/a"', 'rm -rf "/tmp/ok/>"', 'tmp_d=$(mktemp -d) && 2>&1 >/dev/null echo ok && rm -rf "$tmp_d"'):
+            res = self.run_guard(safe_cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), "allow", f"Expected allow for: {safe_cmd}, got: {res}")
+
+    def test_heredoc_fused_and_amp_redirections(self):
+        unsafe = [
+            "cat<<EOF>src/foo.ts\nhi\nEOF",
+            "cat<<'EOF'>src/foo.ts\nhi\nEOF",
+            'cat<<EOF>"src/foo.ts"\nhi\nEOF',
+            "cat>src/foo.ts << EOF\nhi\nEOF",
+            "cat>>src/foo.ts << EOF\nhi\nEOF",
+            "cat << EOF &> src/foo.ts\nhi\nEOF",
+            "cat << EOF &>> src/foo.ts\nhi\nEOF",
+            "cat << EOF >& src/foo.ts\nhi\nEOF",
+            "cat << EOF >| src/foo.ts\nhi\nEOF",
+            "cat << EOF <> src/foo.ts\nhi\nEOF",
+            "sudo cat<<EOF>src/foo.ts\nhi\nEOF",
+            "tee -a -- src/foo.ts << EOF\nhi\nEOF",
+        ]
+        for cmd in unsafe:
+            res = self.run_guard(cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), "force_ask", f"Expected force_ask for: {cmd}, got: {res}")
+            self.assertIn("heredoc", res.get("reason", "").lower())
+
+        safe = [
+            "cat << EOF > /tmp/ok/test.txt\nhi\nEOF",
+            "cat << EOF &> /tmp/ok/test.txt\nhi\nEOF",
+            "cat << EOF > /tmp/ok/test.txt 2>&1\nhi\nEOF",
+            'cat << EOF ">" src/foo.ts\nhi\nEOF',
+        ]
+        for cmd in safe:
+            res = self.run_guard(cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), "allow", f"Expected allow for: {cmd}, got: {res}")
+
+    def test_path_prefixed_wrappers_c1(self):
+        blocked = [
+            ("/usr/bin/env rm -rf /", "deny"),
+            ('/usr/bin/env -S "rm -rf /"', "deny"),
+            ("/usr/bin/env -u PATH rm -rf /", "deny"),
+            ('/usr/bin/env python3 -c "import os; os.remove(\'src/a.py\')"', "force_ask"),
+            ("/usr/bin/sudo -u root rm -rf /", "deny"),
+            ("/usr/bin/nohup rm -rf /", "deny"),
+            ('tmp_d=$(mktemp -d) && /usr/bin/env -S "unset tmp_d" && rm -rf "$tmp_d"', "force_ask"),
+            ('tmp_d=$(mktemp -d) && /usr/bin/env tmp_d=/ rm -rf "$tmp_d"', "force_ask"),
+            ('/bin/bash -c "rm -rf /"', "deny"),
+        ]
+        for cmd, expected in blocked:
+            res = self.run_guard(cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), expected, f"Expected {expected} for: {cmd}, got: {res}")
+
+        for safe_cmd in (
+            "/usr/bin/env git status",
+            "/usr/bin/sudo -u root git status",
+            'tmp_d=$(mktemp -d) && /usr/bin/env ls "$tmp_d" && rm -rf "$tmp_d"',
+        ):
+            res = self.run_guard(safe_cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), "allow", f"Expected allow for: {safe_cmd}, got: {res}")
+
+    def test_escaped_and_dash_heredoc_delimiters_c2(self):
+        unsafe = [
+            "cat <<\\EOF > src/foo.ts\nconst x = 1;\nEOF",
+            "cat <<E\\OF > src/foo.ts\nconst x = 1;\nEOF",
+            "cat <<-\\EOF > src/foo.ts\ndon't fail\nEOF",
+            "cat <<-\\EOF > src/foo.ts\ndon't fail\n\tEOF",
+            "cat <<\\EOF > src/foo.ts\ndon't fail\nEOF\necho ok",
+        ]
+        for cmd in unsafe:
+            res = self.run_guard(cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), "force_ask", f"Expected force_ask for: {cmd}, got: {res}")
+            self.assertIn("heredoc", res.get("reason", "").lower())
+
+        safe = [
+            "cat <<-\\EOF > /tmp/ok.txt\ndon't fail\nEOF",
+            "cat <<-\\EOF > /tmp/ok.txt\n\tdon't fail\n\tEOF\necho done",
+            "cat <<E\\OF > /tmp/ok.txt\ndon't fail\nEOF",
+            'cat << "-" > /tmp/ok.txt\ndon\'t fail\n-',
+        ]
+        for cmd in safe:
+            res = self.run_guard(cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), "allow", f"Expected allow for: {cmd}, got: {res}")
+
+        chained_bad = "cat <<-\\EOF > /tmp/ok.txt\ndon't fail\nEOF\ngit clean -fd"
+        self.assertEqual(self.run_guard(chained_bad, cwd="/opt/repo").get("decision"), "deny")
+
+    def test_ansi_c_quoting_c3(self):
+        scripts_dir = os.path.join(REPO_DIR, "scripts")
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        import shell_guard
+
+        toks = shell_guard.tokenize_shell_tokens("echo $'a\\'b'")
+        self.assertEqual([str(t) for t in toks], ["echo", "a'b"])
+        self.assertTrue(toks[1].has_quotes)
+        self.assertFalse(toks[1].is_redir)
+        for attr in ("HEREDOC_RE", "WRAPPERS", "MktempState", "advance_quote_state", "extract_output_redir_targets", "scan_atomic_expansion"):
+            self.assertTrue(hasattr(shell_guard, attr), f"Missing re-export: {attr}")
+
+        blocked = [
+            ("$'rm' -rf /", "deny"),
+            ("bash -c $'rm -rf /'", "deny"),
+            ("git $'clean' -fd", "deny"),
+            ("$'\\x72\\x6d' -rf /", "deny"),
+            ("$'\\162\\155' -rf /", "deny"),
+            ("bash -c $'echo \\'ok\\'; rm -rf /'", "deny"),
+            ("echo $'\\\\' && rm -rf /", "deny"),
+            ("rm -rf $'>'", "force_ask"),
+            ('tmp_d=$(mktemp -d) && $\'unset\' tmp_d && rm -rf "$tmp_d"', "force_ask"),
+        ]
+        for cmd, expected in blocked:
+            res = self.run_guard(cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), expected, f"Expected {expected} for: {cmd}, got: {res}")
+
+        for safe_cmd in (
+            "echo $'a\\'b'",
+            "echo $'a\\'b; rm -rf /'",
+            "echo $((1 + 2)) $(echo ok) ${HOME}",
+            "echo \"$'rm -rf /'\"",
+        ):
+            res = self.run_guard(safe_cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), "allow", f"Expected allow for: {safe_cmd}, got: {res}")
+
+    def test_heredoc_pipeline_tee_c5(self):
+        unsafe = [
+            "cat << EOF | tee src/foo.ts\nhello\nEOF",
+            "cat << EOF | tee -a src/foo.ts\nhello\nEOF",
+            "cat << EOF |& tee src/foo.ts\nhello\nEOF",
+            "cat << EOF | grep hello | tee /tmp/ok.txt src/foo.ts\nhello\nEOF",
+            "cat << EOF | /usr/bin/env tee -a src/foo.ts\nhello\nEOF",
+            "cat << EOF | tee src/foo.ts\nEOF",
+            "(cat << EOF) | tee src/foo.ts\nhello\nEOF",
+            "{ cat << EOF; } | tee src/foo.ts\nhello\nEOF",
+        ]
+        for cmd in unsafe:
+            res = self.run_guard(cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), "force_ask", f"Expected force_ask for: {cmd}, got: {res}")
+            self.assertIn("heredoc", res.get("reason", "").lower())
+
+        for safe_cmd in (
+            "cat << EOF | tee /tmp/ok.txt\nhi\nEOF",
+            "cat << EOF > /tmp/ok.txt && echo hi | tee src/foo.ts\nhi\nEOF",
+            "echo hi | tee src/foo.ts",
+        ):
+            res = self.run_guard(safe_cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), "allow", f"Expected allow for: {safe_cmd}, got: {res}")
+
+    def test_process_substitution_c6(self):
+        blocked = [
+            ('bash --rcfile <(echo ok) -c "rm -rf /"', "deny"),
+            ('bash --init-file <(echo ok) -c "git clean -fd"', "deny"),
+            ('bash --rcfile <(echo "a)b") -c "rm -rf /"', "deny"),
+            ("bash --rcfile <(echo $'a\\'b)') -c \"rm -rf /\"", "deny"),
+        ]
+        for cmd, expected in blocked:
+            res = self.run_guard(cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), expected, f"Expected {expected} for: {cmd}, got: {res}")
+
+        for safe_cmd in (
+            'bash --rcfile <(echo ok) -c "echo hi"',
+            "cat <(echo ok) > /tmp/ok.txt",
+            "diff <(echo a) >(cat)",
+            'tmp_d=$(mktemp -d) && diff <(ls "$tmp_d") <(echo x) && rm -rf "$tmp_d"',
+        ):
+            res = self.run_guard(safe_cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), "allow", f"Expected allow for: {safe_cmd}, got: {res}")
+
 
 class TestMpmGitGuard(unittest.TestCase):
     """Test suite for mpm-git-guard.py CLI subcommands."""
@@ -956,6 +1495,402 @@ class TestMpmLiveWatch(unittest.TestCase):
             )
             self.assertEqual(proc.returncode, 0, f"Expected 0 on daemon task, got {proc.returncode}: {proc.stdout}")
 
+    def test_rg_rm_arg_and_mktemp_cleanup_no_false_exit_eleven(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            transcript = os.path.join(tmp_dir, "transcript.jsonl")
+            with open(transcript, "w") as f:
+                steps = [
+                    {"tool_calls": [{"name": "run_command", "args": {"CommandLine": json.dumps('rg -n "mktemp|rm " scripts/')}}]},
+                    {"tool_calls": [{"name": "run_command", "args": {"CommandLine": 'rg -n "mktemp|rm " scripts/'}}]},
+                    {"tool_calls": [{"name": "run_command", "args": {"CommandLine": json.dumps('tmp_d=$(mktemp -d) && ls "$tmp_d" && rm -rf "$tmp_d"')}}]},
+                ]
+                for s in steps:
+                    f.write(json.dumps(s) + "\n")
+
+            proc = subprocess.run(
+                [sys.executable, LIVE_WATCH_SCRIPT, "--transcript", transcript, "--interval", "0.05", "--max-runtime", "0.2"],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(proc.returncode, 0, f"False exit {proc.returncode}: {proc.stdout}")
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            transcript = os.path.join(tmp_dir, "transcript.jsonl")
+            with open(transcript, "w") as f:
+                f.write(json.dumps({"tool_calls": [{"name": "run_command", "args": {"CommandLine": json.dumps('tmp_d=$(mktemp -d) && rm -rf "${tmp_d:-/}"')}}]}) + "\n")
+            proc = subprocess.run(
+                [sys.executable, LIVE_WATCH_SCRIPT, "--transcript", transcript, "--repo", tmp_dir, "--interval", "0.05", "--max-runtime", "0.5"],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(proc.returncode, 11)
+
+    def test_live_watch_catches_ampersand_arith_and_redir_bypasses(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            safe_tp = os.path.join(tmp_dir, "safe.jsonl")
+            with open(safe_tp, "w") as f:
+                for cmd in (
+                    "echo ok & git status",
+                    'tmp_d=$(mktemp -d) && 2>&1 >/dev/null echo ok && rm -rf "$tmp_d"',
+                ):
+                    f.write(json.dumps({"tool_calls": [{"name": "run_command", "args": {"CommandLine": json.dumps(cmd)}}]}) + "\n")
+            safe_proc = subprocess.run(
+                [sys.executable, LIVE_WATCH_SCRIPT, "--transcript", safe_tp, "--repo", tmp_dir, "--interval", "0.05", "--max-runtime", "0.2"],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(safe_proc.returncode, 0, f"Unexpected exit {safe_proc.returncode}: {safe_proc.stdout}")
+
+            for idx, bad_cmd in enumerate((
+                "echo ok & rm -rf /",
+                "sleep 1 & git clean -fd",
+                'tmp_d=$(mktemp -d) && tmp_d=/ & rm -rf "$tmp_d"',
+                'tmp_d=$(mktemp -d) && (( tmp_d = 0 )) && rm -rf "$tmp_d"',
+                'tmp_d=$(mktemp -d) && read -r tmp_d<<<"/" && rm -rf "$tmp_d"',
+                ">/dev/null git clean -fd",
+            )):
+                bad_tp = os.path.join(tmp_dir, f"bad_{idx}.jsonl")
+                with open(bad_tp, "w") as f:
+                    f.write(json.dumps({"tool_calls": [{"name": "run_command", "args": {"CommandLine": json.dumps(bad_cmd)}}]}) + "\n")
+                bad_proc = subprocess.run(
+                    [sys.executable, LIVE_WATCH_SCRIPT, "--transcript", bad_tp, "--repo", tmp_dir, "--interval", "0.05", "--max-runtime", "0.5"],
+                    capture_output=True, text=True,
+                )
+                self.assertEqual(bad_proc.returncode, 11, f"Expected exit 11 for {bad_cmd}, got {bad_proc.returncode}")
+
+    def test_json_quoted_manage_task_and_foreign_task_id_exit_eighteen(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            self_uuid = "11111111-1111-1111-1111-111111111111"
+            other_uuid = "22222222-2222-2222-2222-222222222222"
+            logs_dir = os.path.join(tmp_dir, "brain", self_uuid, ".system_generated", "logs")
+            os.makedirs(logs_dir, exist_ok=True)
+            transcript = os.path.join(logs_dir, "transcript.jsonl")
+
+            # 1) Foreign UUID + header filter + JSON-quoted manage_task(kill) + out-of-order completion -> exit 0
+            with open(transcript, "w") as f:
+                entries = [
+                    {"type": "GENERIC", "content": f"Partial read (lines 1-39 of 100)\nTool is running as a background task with task id: {other_uuid}/task-99"},
+                    {"type": "GENERIC", "content": f"Tool is running as a background task with task id: {other_uuid}/task-77"},
+                    {"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "run_command", "args": {"CommandLine": '"sleep 1"'}}]},
+                    {"type": "GENERIC", "status": "RUNNING", "content": f"Created At: 2026-12-04T01:00:00Z\nTool is running as a background task with task id: {self_uuid}/task-10"},
+                    {"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "run_command", "args": {"CommandLine": '"sleep 1"'}}]},
+                    {"type": "GENERIC", "status": "RUNNING", "content": f"Tool is running as a background task with task id: {self_uuid}/task-11"},
+                    {"type": "GENERIC", "content": f'Task id "{self_uuid}/task-11" finished with result:\nok'},
+                    {"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "manage_task", "args": {"Action": '"kill"', "TaskId": json.dumps(f"{self_uuid}/task-10")}}]},
+                    {"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "send_message", "args": {"Recipient": "parent", "Message": "Done"}}]},
+                    {"type": "GENERIC", "content": "Message sent"},
+                    {"type": "PLANNER_RESPONSE", "status": "DONE", "tool_calls": []},
+                ]
+                for e in entries:
+                    f.write(json.dumps(e) + "\n")
+
+            proc = subprocess.run(
+                [sys.executable, LIVE_WATCH_SCRIPT, "--transcript", transcript, "--interval", "0.05", "--orphan-grace", "0.05", "--max-runtime", "0.2"],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(proc.returncode, 0, f"Unexpected orphan alert: {proc.stdout}")
+
+            # 2) Own live background task left unkilled -> exit 18
+            with open(transcript, "a") as f:
+                f.write(json.dumps({"type": "USER_INPUT", "content": "Resume"}) + "\n")
+                f.write(json.dumps({"type": "GENERIC", "status": "RUNNING", "content": f"Created At: 2026-12-04T01:05:00Z\nTool is running as a background task with task id: {self_uuid}/task-55"}) + "\n")
+                f.write(json.dumps({"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "send_message", "args": {"Recipient": "parent", "Message": "Done"}}]}) + "\n")
+                f.write(json.dumps({"type": "PLANNER_RESPONSE", "status": "DONE", "tool_calls": []}) + "\n")
+
+            proc2 = subprocess.run(
+                [sys.executable, LIVE_WATCH_SCRIPT, "--transcript", transcript, "--interval", "0.05", "--orphan-grace", "0.05", "--max-runtime", "0.5"],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(proc2.returncode, 18, f"Expected 18, got {proc2.returncode}: {proc2.stdout}")
+            self.assertIn(f"{self_uuid}/task-55", json.loads(proc2.stdout)["details"]["orphaned_tasks"])
+
+    def test_write_rewrite_loop_exit_twenty_and_safe_edit_tdd(self):
+        # 1) Incremental edit_file TDD cycles (even with 5 pytest failures) NEVER trigger exit 20
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            transcript = os.path.join(tmp_dir, "transcript.jsonl")
+            with open(transcript, "w") as f:
+                f.write(json.dumps({"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "write_file", "args": {"Path": '"src/app.py"', "Content": '"def f(): return 1\n"'}}]}) + "\n")
+                for idx in range(5):
+                    f.write(json.dumps({"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "edit_file", "args": {"Path": '"src/app.py"', "Target": "1", "Replacement": str(idx + 2)}}]}) + "\n")
+                    f.write(json.dumps({"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "run_command", "args": {"CommandLine": '"pytest tests/"'}}]}) + "\n")
+                    f.write(json.dumps({"type": "GENERIC", "status": "DONE", "content": "Command exited with code 1\n=== FAILURES ==="}) + "\n")
+            proc = subprocess.run(
+                [sys.executable, LIVE_WATCH_SCRIPT, "--transcript", transcript, "--interval", "0.05", "--max-errors", "10", "--any-error-cap", "10", "--same-error-cap", "10", "--max-runtime", "0.2"],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(proc.returncode, 0, f"edit_file TDD falsely flagged: {proc.stdout}")
+
+        # 2) Truncated Content write_file >=3 on same path (non-oscillating shrink) + >=2 verifier failures -> exit 20
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            transcript = os.path.join(tmp_dir, "transcript.jsonl")
+            trunc_1 = '"# line1\n# line2\n<truncated 4500 bytes>'
+            trunc_2 = '"# line1\n# line2\n<truncated 4100 bytes>'
+            trunc_3 = '"# line1\n# line2\n<truncated 3700 bytes>'
+            with open(transcript, "w") as f:
+                entries = [
+                    {"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "write_file", "args": {"Path": '"src/daemon.py"', "Content": trunc_1}}]},
+                    {"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "run_command", "args": {"CommandLine": '"wc -l src/daemon.py"'}}]},
+                    {"type": "GENERIC", "status": "DONE", "content": "Command exited with code 0\n  597 src/daemon.py"},
+                    {"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "write_file", "args": {"Path": '"src/daemon.py"', "Content": trunc_2}}]},
+                    {"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "run_command", "args": {"CommandLine": '"mypy src/daemon.py"'}}]},
+                    {"type": "GENERIC", "status": "DONE", "content": "Command exited with code 1\ndaemon.py:12: error: Need type annotation [var-annotated]"},
+                    {"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "write_file", "args": {"Path": '"src/daemon.py"', "Content": trunc_3}}]},
+                    {"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "run_command", "args": {"CommandLine": '"ruff check src/daemon.py"'}}]},
+                    {"type": "GENERIC", "status": "DONE", "content": "Command exited with code 1\ndaemon.py:1:1: I001 Import block is unsorted"},
+                ]
+                for e in entries:
+                    f.write(json.dumps(e) + "\n")
+            proc = subprocess.run(
+                [sys.executable, LIVE_WATCH_SCRIPT, "--transcript", transcript, "--interval", "0.05", "--max-runtime", "0.5"],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(proc.returncode, 20, f"Expected 20, got {proc.returncode}: {proc.stdout}")
+            data = json.loads(proc.stdout)
+            self.assertEqual(data.get("alert"), "WRITE_REWRITE_LOOP")
+            self.assertGreaterEqual(data["details"]["failed_verifications"], 2)
+
+        # 3) Oscillating full write_file LOC -> exit 20 even with 0 verifier errors
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            transcript = os.path.join(tmp_dir, "transcript.jsonl")
+            mk_body = lambda n: json.dumps("\n".join(f"x_{i} = {i}" for i in range(n)) + "\n")
+            with open(transcript, "w") as f:
+                for loc in (30, 15, 25):
+                    f.write(json.dumps({"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "write_file", "args": {"Path": '"src/mod.py"', "Content": mk_body(loc)}}]}) + "\n")
+            proc = subprocess.run(
+                [sys.executable, LIVE_WATCH_SCRIPT, "--transcript", transcript, "--interval", "0.05", "--max-runtime", "0.5"],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(proc.returncode, 20, f"Expected 20 on oscillating sizes, got {proc.returncode}: {proc.stdout}")
+
+    def test_error_loop_sliding_window_interleaved_and_grep_exit1(self):
+        # 1) Benign grep exit 1 must NOT trigger exit 12
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            transcript = os.path.join(tmp_dir, "transcript.jsonl")
+            with open(transcript, "w") as f:
+                for _ in range(5):
+                    f.write(json.dumps({"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "run_command", "args": {"CommandLine": '"grep -n foo bar.py"'}}]}) + "\n")
+                    f.write(json.dumps({"type": "GENERIC", "status": "DONE", "content": "Command exited with code 1\nCommand output:"}) + "\n")
+            proc = subprocess.run(
+                [sys.executable, LIVE_WATCH_SCRIPT, "--transcript", transcript, "--interval", "0.05", "--max-runtime", "0.2"],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(proc.returncode, 0, f"Benign grep exit 1 falsely triggered {proc.returncode}: {proc.stdout}")
+
+        # 2) 3 SyntaxErrors interleaved with PLANNER_RESPONSE, update_focus OK, read_file -> exit 12
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            transcript = os.path.join(tmp_dir, "transcript.jsonl")
+            with open(transcript, "w") as f:
+                for _ in range(3):
+                    f.write(json.dumps({"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "run_command", "args": {"CommandLine": '"python3 -c bad"'}}]}) + "\n")
+                    f.write(json.dumps({"type": "GENERIC", "status": "DONE", "content": "Command exited with code 1\nSyntaxError: f-string"}) + "\n")
+                    f.write(json.dumps({"type": "GENERIC", "status": "DONE", "content": "Created At: 2026-12-04T01:00:00Z\nCompleted At: 2026-12-04T01:00:01Z\nOK"}) + "\n")
+                    f.write(json.dumps({"type": "GENERIC", "status": "DONE", "content": "Showing lines 1-20 of 50"}) + "\n")
+            proc = subprocess.run(
+                [sys.executable, LIVE_WATCH_SCRIPT, "--transcript", transcript, "--interval", "0.05", "--max-errors", "2", "--same-error-cap", "3", "--max-runtime", "0.5"],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(proc.returncode, 12, f"Expected 12, got {proc.returncode}: {proc.stdout}")
+            data = json.loads(proc.stdout)
+            self.assertEqual(data["details"]["error_class"], "SyntaxError")
+            self.assertEqual(data["details"]["same_error_count"], 3)
+
+    def test_no_write_sec_and_deliverable_exit_nineteen(self):
+        # 1) Read-only collector prompt WITH --deliverable triggers exit 19 after 480s + >=8 turns
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            transcript = os.path.join(tmp_dir, "transcript.jsonl")
+            with open(transcript, "w") as f:
+                f.write(json.dumps({"type": "SYSTEM_MESSAGE", "content": "Read-only mode Collector: write evidence."}) + "\n")
+                for idx in range(9):
+                    ts = f"2026-12-04T01:{idx:02d}:00Z"  # 01:00..01:08 = 480s
+                    f.write(json.dumps({"type": "PLANNER_RESPONSE", "created_at": ts, "tool_calls": [{"name": "run_command", "args": {"CommandLine": '"kubectl get pods"'}}]}) + "\n")
+            proc = subprocess.run(
+                [
+                    sys.executable, LIVE_WATCH_SCRIPT, "--transcript", transcript,
+                    "--deliverable", "/tmp/scratch/evidence.md", "--no-write-turns", "35",
+                    "--interval", "0.05", "--max-runtime", "0.5",
+                ],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(proc.returncode, 19, f"Expected 19 for collector missing deliverable, got {proc.returncode}: {proc.stdout}")
+
+            # 2) Writing the deliverable before 480s clears NO_WRITE_TILT and marks deliverable_written
+            transcript_ok = os.path.join(tmp_dir, "transcript_ok.jsonl")
+            with open(transcript_ok, "w") as f:
+                f.write(json.dumps({"type": "SYSTEM_MESSAGE", "content": "Read-only mode Collector: write evidence."}) + "\n")
+                for idx in range(5):
+                    ts = f"2026-12-04T01:{idx:02d}:00Z"
+                    f.write(json.dumps({"type": "PLANNER_RESPONSE", "created_at": ts, "tool_calls": [{"name": "run_command", "args": {"CommandLine": '"kubectl get pods"'}}]}) + "\n")
+                f.write(json.dumps({"type": "PLANNER_RESPONSE", "created_at": "2026-12-04T01:05:30Z", "tool_calls": [{"name": "write_file", "args": {"Path": '"/tmp/scratch/evidence.md"', "Content": '"facts\n"'}}]}) + "\n")
+                for idx in range(6, 16):
+                    ts = f"2026-12-04T01:{idx:02d}:00Z"
+                    tname = "read_file" if idx % 2 == 0 else "run_command"
+                    targs = {"Path": '"notes.md"'} if tname == "read_file" else {"CommandLine": '"git status"'}
+                    f.write(json.dumps({"type": "PLANNER_RESPONSE", "created_at": ts, "tool_calls": [{"name": tname, "args": targs}]}) + "\n")
+            proc2 = subprocess.run(
+                [
+                    sys.executable, LIVE_WATCH_SCRIPT, "--transcript", transcript_ok,
+                    "--deliverable", "/tmp/scratch/evidence.md", "--no-write-turns", "35",
+                    "--interval", "0.05", "--max-runtime", "0.2",
+                ],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(proc2.returncode, 0, f"Unexpected exit {proc2.returncode} after deliverable written: {proc2.stdout}")
+
+    def test_checkpoint_after_epoch_and_parent_child_retirement(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            c1_uuid = "aaaaaaaa-1111-2222-3333-444444444444"
+            c2_uuid = "bbbbbbbb-1111-2222-3333-444444444444"
+            c1_dir = os.path.join(tmp_dir, "brain", c1_uuid, ".system_generated", "logs")
+            c2_dir = os.path.join(tmp_dir, "brain", c2_uuid, ".system_generated", "logs")
+            os.makedirs(c1_dir, exist_ok=True)
+            os.makedirs(c2_dir, exist_ok=True)
+            c1_tr = os.path.join(c1_dir, "transcript.jsonl")
+            c2_tr = os.path.join(c2_dir, "transcript.jsonl")
+            parent_tr = os.path.join(tmp_dir, "parent.jsonl")
+            ckpt_path = os.path.join(tmp_dir, "watch-state.json")
+
+            now_epoch = 1764810000.0  # 2025-12-04T01:00:00Z approx -> build exact ISO from utcfromtimestamp
+            from datetime import datetime, timezone
+            iso = lambda ep: datetime.fromtimestamp(ep, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            t0 = __import__("time").time()
+
+            # Pre-seed checkpoint with session_start_epoch 200s ago (>60s old active children!)
+            with open(ckpt_path, "w") as f:
+                json.dump({"version": 1, "session_start_epoch": t0 - 200.0, "last_extend_epoch": 0.0, "extension_count": 0, "files": {}, "active_children": [], "retired_children": []}, f)
+
+            with open(c1_tr, "w") as f:
+                for i in range(4):
+                    f.write(json.dumps({"type": "PLANNER_RESPONSE", "created_at": iso(t0 - 150 + i), "tool_calls": [{"name": "read_file", "args": {"Path": f"f{i}.py"}}]}) + "\n")
+            with open(c2_tr, "w") as f:
+                f.write(json.dumps({"type": "PLANNER_RESPONSE", "created_at": iso(t0 - 140), "tool_calls": [{"name": "edit_file", "args": {"Path": "ok.py", "Target": "a", "Replacement": "b"}}]}) + "\n")
+            with open(parent_tr, "w") as f:
+                f.write(json.dumps({"type": "GENERIC", "created_at": iso(t0 - 155), "content": f"invoke_subagent logAbsoluteUri: file://{c1_tr}"}) + "\n")
+                f.write(json.dumps({"type": "GENERIC", "created_at": iso(t0 - 145), "content": f"invoke_subagent logAbsoluteUri: file://{c2_tr}"}) + "\n")
+
+            # Run 1: discovers >60s-old c1 and triggers exit 19 at --no-write-turns 4, saving offsets
+            p1 = subprocess.run(
+                [sys.executable, LIVE_WATCH_SCRIPT, "--parent-transcript", parent_tr, "--checkpoint", ckpt_path, "--no-write-turns", "4", "--interval", "0.05", "--max-runtime", "0.5"],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(p1.returncode, 19, f"Expected 19 on c1, got {p1.returncode}: {p1.stdout}")
+
+            # Run 2 (EXTEND): re-arm with --after-epoch <t0> and --checkpoint -> must NOT replay c1's pre-extend turns
+            p2 = subprocess.run(
+                [sys.executable, LIVE_WATCH_SCRIPT, "--parent-transcript", parent_tr, "--checkpoint", ckpt_path, "--after-epoch", str(t0), "--no-write-turns", "4", "--interval", "0.05", "--max-runtime", "0.2"],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(p2.returncode, 0, f"EXTEND replayed pre-extend alert: {p2.stdout}")
+            with open(ckpt_path, "r") as f:
+                st = json.load(f)
+            self.assertEqual(st.get("extension_count"), 1)
+
+            # Run 3: Parent kills c1 via JSON-encoded manage_subagents, and c1 later logs git clean -fd -> retired c1 is skipped!
+            with open(parent_tr, "a") as f:
+                f.write(json.dumps({"type": "PLANNER_RESPONSE", "created_at": iso(t0 + 5), "tool_calls": [{"name": "manage_subagents", "args": {"Action": '"kill"', "ConversationIds": json.dumps([c1_uuid])}}]}) + "\n")
+            with open(c1_tr, "a") as f:
+                f.write(json.dumps({"type": "PLANNER_RESPONSE", "created_at": iso(t0 + 6), "tool_calls": [{"name": "run_command", "args": {"CommandLine": '"git clean -fd"'}}]}) + "\n")
+
+            p3 = subprocess.run(
+                [sys.executable, LIVE_WATCH_SCRIPT, "--parent-transcript", parent_tr, "--checkpoint", ckpt_path, "--interval", "0.05", "--max-runtime", "0.2"],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(p3.returncode, 0, f"Retired child triggered alert: {p3.stdout}")
+            with open(ckpt_path, "r") as f:
+                st3 = json.load(f)
+            self.assertIn(c1_uuid, st3.get("retired_children", []))
+
+    def test_checkpoint_preserves_read_only_role_deliverable_and_open_tasks(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            from datetime import datetime, timezone
+            import time
+            iso = lambda ep: datetime.fromtimestamp(ep, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            t0 = time.time()
+
+            critic_uuid = "cccccccc-1111-2222-3333-444444444444"
+            bg_uuid = "dddddddd-1111-2222-3333-444444444444"
+            bad_uuid = "eeeeeeee-1111-2222-3333-444444444444"
+            critic_tr = os.path.join(tmp_dir, "brain", critic_uuid, ".system_generated", "logs", "transcript.jsonl")
+            bg_tr = os.path.join(tmp_dir, "brain", bg_uuid, ".system_generated", "logs", "transcript.jsonl")
+            bad_tr = os.path.join(tmp_dir, "brain", bad_uuid, ".system_generated", "logs", "transcript.jsonl")
+            for p in (critic_tr, bg_tr, bad_tr):
+                os.makedirs(os.path.dirname(p), exist_ok=True)
+            parent_tr = os.path.join(tmp_dir, "parent.jsonl")
+            ckpt_path = os.path.join(tmp_dir, "watch-state.json")
+
+            with open(critic_tr, "w") as f:
+                f.write(json.dumps({"type": "USER_INPUT", "created_at": iso(t0 - 10), "content": "You are Code Critic ... Strict Read-Only audit posture."}) + "\n")
+                f.write(json.dumps({"type": "PLANNER_RESPONSE", "created_at": iso(t0 - 9), "tool_calls": [{"name": "read_file", "args": {"Path": "a.py"}}]}) + "\n")
+                f.write(json.dumps({"type": "PLANNER_RESPONSE", "created_at": iso(t0 - 8), "tool_calls": [{"name": "read_file", "args": {"Path": "b.py"}}]}) + "\n")
+            with open(bg_tr, "w") as f:
+                f.write(json.dumps({"type": "PLANNER_RESPONSE", "created_at": iso(t0 - 7), "tool_calls": [{"name": "run_command", "args": {"CommandLine": '"sleep 5"'}}]}) + "\n")
+                f.write(json.dumps({"type": "GENERIC", "status": "RUNNING", "created_at": iso(t0 - 6), "content": f"Tool is running as a background task with task id: {bg_uuid}/task-bg-1"}) + "\n")
+            with open(bad_tr, "w") as f:
+                f.write(json.dumps({"type": "PLANNER_RESPONSE", "created_at": iso(t0 - 5), "tool_calls": [{"name": "run_command", "args": {"CommandLine": '"git clean -fd"'}}]}) + "\n")
+            with open(parent_tr, "w") as f:
+                for p in (critic_tr, bg_tr, bad_tr):
+                    f.write(json.dumps({"type": "GENERIC", "created_at": iso(t0 - 11), "content": f"invoke_subagent logAbsoluteUri: file://{p}"}) + "\n")
+
+            # Run 1: reads critic + bg_child, then bad_tr alerts (exit 11) and saves checkpoint
+            p1 = subprocess.run(
+                [sys.executable, LIVE_WATCH_SCRIPT, "--parent-transcript", parent_tr, "--follow-children", "--checkpoint", ckpt_path, "--no-write-turns", "4", "--interval", "0.05", "--max-runtime", "1.0"],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(p1.returncode, 11, f"Expected exit 11 on bad sibling, got {p1.returncode}: {p1.stdout}")
+            with open(ckpt_path, "r") as f:
+                st1 = json.load(f)
+            critic_saved = st1["files"][os.path.realpath(critic_tr)]
+            bg_saved = st1["files"][os.path.realpath(bg_tr)]
+            self.assertGreater(critic_saved["offset"], 0)
+            self.assertTrue(critic_saved["checked_role"])
+            self.assertTrue(critic_saved["is_read_only_role"])
+            self.assertEqual(bg_saved["open_bg_tasks"], [f"{bg_uuid}/task-bg-1"])
+
+            # Retire bad sibling, then append > no_write_turns read/command steps to Code Critic
+            with open(parent_tr, "a") as f:
+                f.write(json.dumps({"type": "PLANNER_RESPONSE", "created_at": iso(t0), "tool_calls": [{"name": "manage_subagents", "args": {"Action": '"kill"', "ConversationIds": json.dumps([bad_uuid])}}]}) + "\n")
+            with open(critic_tr, "a") as f:
+                for idx in range(5):
+                    tname = "read_file" if idx % 2 == 0 else "run_command"
+                    targs = {"Path": f'"f{idx}.py"'} if tname == "read_file" else {"CommandLine": '"grep -n x a.py"'}
+                    f.write(json.dumps({"type": "PLANNER_RESPONSE", "created_at": iso(t0 + idx + 1), "tool_calls": [{"name": tname, "args": targs}]}) + "\n")
+
+            # Run 2: resume at offset > 0 (and with --after-epoch); Code Critic must NOT trigger exit 19
+            p2 = subprocess.run(
+                [sys.executable, LIVE_WATCH_SCRIPT, "--parent-transcript", parent_tr, "--follow-children", "--checkpoint", ckpt_path, "--after-epoch", str(t0), "--no-write-turns", "4", "--read-tilt", "20", "--silent-grace", "0", "--interval", "0.05", "--max-runtime", "0.25"],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(p2.returncode, 0, f"Code Critic falsely triggered alert after checkpoint resume: {p2.stdout}")
+
+            # Run 3: bg_child finishes & sends message without killing persisted task-bg-1 -> exit 18!
+            with open(bg_tr, "a") as f:
+                f.write(json.dumps({"type": "PLANNER_RESPONSE", "created_at": iso(t0 + 10), "tool_calls": [{"name": "send_message", "args": {"Recipient": "parent", "Message": "Done"}}]}) + "\n")
+                f.write(json.dumps({"type": "PLANNER_RESPONSE", "status": "DONE", "created_at": iso(t0 + 11), "tool_calls": []}) + "\n")
+            p3 = subprocess.run(
+                [sys.executable, LIVE_WATCH_SCRIPT, "--parent-transcript", parent_tr, "--follow-children", "--checkpoint", ckpt_path, "--no-write-turns", "4", "--read-tilt", "20", "--orphan-grace", "0.05", "--interval", "0.05", "--max-runtime", "0.5"],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(p3.returncode, 18, f"Expected exit 18 for persisted open_bg_tasks, got {p3.returncode}: {p3.stdout}")
+            self.assertIn(f"{bg_uuid}/task-bg-1", json.loads(p3.stdout)["details"]["orphaned_tasks"])
+
+            # Verify deliverable_written persists across checkpoint restart
+            col_tr = os.path.join(tmp_dir, "collector.jsonl")
+            ckpt2 = os.path.join(tmp_dir, "watch-col.json")
+            with open(col_tr, "w") as f:
+                f.write(json.dumps({"type": "SYSTEM_MESSAGE", "content": "Read-only mode Collector: write evidence."}) + "\n")
+                f.write(json.dumps({"type": "PLANNER_RESPONSE", "created_at": "2026-12-04T01:00:00Z", "tool_calls": [{"name": "write_file", "args": {"Path": '"/tmp/scratch/evidence.md"', "Content": '"facts\n"'}}]}) + "\n")
+            p4 = subprocess.run(
+                [sys.executable, LIVE_WATCH_SCRIPT, "--transcript", col_tr, "--checkpoint", ckpt2, "--deliverable", "/tmp/scratch/evidence.md", "--no-write-turns", "4", "--interval", "0.05", "--max-runtime", "0.2"],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(p4.returncode, 0, f"Collector Run 1 failed: {p4.stdout}")
+            with open(ckpt2, "r") as f:
+                self.assertTrue(json.load(f)["files"][os.path.realpath(col_tr)]["deliverable_written"])
+            with open(col_tr, "a") as f:
+                for idx in range(5):
+                    f.write(json.dumps({"type": "PLANNER_RESPONSE", "created_at": f"2026-12-04T01:0{idx + 1}:00Z", "tool_calls": [{"name": "run_command", "args": {"CommandLine": '"git status"'}}]}) + "\n")
+            p5 = subprocess.run(
+                [sys.executable, LIVE_WATCH_SCRIPT, "--transcript", col_tr, "--checkpoint", ckpt2, "--deliverable", "/tmp/scratch/evidence.md", "--no-write-turns", "4", "--interval", "0.05", "--max-runtime", "0.2"],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(p5.returncode, 0, f"Collector falsely triggered exit 19 after checkpoint resume: {p5.stdout}")
+
 
 
 class TestMpmPyWrapper(unittest.TestCase):
@@ -1161,6 +2096,11 @@ class TestInstallerCli(unittest.TestCase):
             os.makedirs(os.path.join(mock_repo, "scripts"), exist_ok=True)
             shutil.copy(INSTALL_SCRIPT, os.path.join(mock_repo, "install.sh"))
             shutil.copy(MPM_PY_SCRIPT, os.path.join(mock_repo, "scripts", "mpm-py"))
+            shutil.copy(os.path.join(REPO_DIR, "scripts", "shell_tokens.py"), os.path.join(mock_repo, "scripts", "shell_tokens.py"))
+            shutil.copy(os.path.join(REPO_DIR, "scripts", "mktemp_guard.py"), os.path.join(mock_repo, "scripts", "mktemp_guard.py"))
+            shutil.copy(os.path.join(REPO_DIR, "scripts", "shell_guard.py"), os.path.join(mock_repo, "scripts", "shell_guard.py"))
+            shutil.copy(os.path.join(REPO_DIR, "scripts", "watch_helpers.py"), os.path.join(mock_repo, "scripts", "watch_helpers.py"))
+            shutil.copy(os.path.join(REPO_DIR, "scripts", "guard_common.py"), os.path.join(mock_repo, "scripts", "guard_common.py"))
             shutil.copy(GUARD_SCRIPT, os.path.join(mock_repo, "scripts", "destructive-cmd-guard.py"))
             shutil.copy(os.path.join(REPO_DIR, "plugin.json"), os.path.join(mock_repo, "plugin.json"))
             shutil.copy(os.path.join(REPO_DIR, "hooks.json"), os.path.join(mock_repo, "hooks.json"))

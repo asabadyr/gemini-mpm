@@ -78,12 +78,12 @@ context: |
   <concise background, relevant .agents/knowledge/ pointers, raw error logs>
 ```
 
-### 2.1. Pre-Handoff Anti-Facade Self-Audit (`🟡`)
+### 2.1. Pre-Handoff Anti-Facade Self-Audit & Contract-Allowlist Parity (`🟡`)
 Before reporting completion or handing off to Checker, Maker **MUST** run:
-1. **Working-Tree Parity**: Run `git status -s` to confirm edits are strictly within `baseline + scope_allowlist` (zero unintended file touches or untracked artifacts outside `<scratch_dir>`).
+1. **Working-Tree Parity & Contract-Allowlist Alignment**: Confirm `git status -s` stays strictly within `baseline + scope_allowlist`. Orchestrators MUST list any authorized helper split file explicitly in `scope_allowlist` (never mention optional helper files in `contracts`/`context` while omitting them from `scope_allowlist`). Prefer incremental `edit_file` updates over repeated full `write_file` overwrites (`mpm-live-watch.py` flags `>=3` same-path `write_file` overwrites + `>=2` failures/oscillation via `exit 20: WRITE_REWRITE_LOOP`).
 2. **Anti-Facade Check**: Check that zero hardcoded verdicts, mock numbers, or placeholder metrics exist in report/summary generators or deliverables.
 3. **Frozen Gate Execution**: Execute all `acceptance_checks` verbatim (confirming test count `> 0`, zero silent skips on target code, and passing lint/typecheck). Maker **MUST NEVER** weaken, rewrite, or bypass frozen `acceptance_checks`!
-4. **Background Task Drain (`🔴`)**: Before sending the final `send_message` report or handing off to Checker, Maker **MUST** call `manage_task(Action="list")` and `kill` every leftover non-daemon background task (timed-out tests, builds, hung commands) so the subagent never gets stuck in `state: "waiting_for_dependents"` blocking the parent agent.
+4. **Background Task Drain (`🔴`) & `JUSTIFICATION_CHECK`**: Before sending the final `send_message` report or handing off to Checker, Maker **MUST** call `manage_task(Action="list")` and `kill` every leftover non-daemon background task so the subagent never blocks in `state: "waiting_for_dependents"`. If Orchestrator sends a `JUSTIFICATION_CHECK`, reply in `<=5` lines via `send_message` ONLY (`0` extra reads/writes/commands). Before yielding after Mode 3 / `PROMOTE_MAKER` dispatch, Orchestrator MUST verify `manage_task(list)` holds a live `--checkpoint` watchdog.
 
 ## 3. 5-Phase Systematic Debugging Gate (`🔴`)
 Never guess-and-patch. Walk all 5 phases sequentially:
