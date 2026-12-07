@@ -1,6 +1,6 @@
 ---
 name: kit-roles
-description: "Portable Role Pre-Tuning Library and Boot Contracts across /swarm, teamwork, and invoke_subagent, plus define_subagent tool-mask recipes (/kit-roles [role])."
+description: "Portable Role Pre-Tuning Library (10 presets) and Boot Contracts across /swarm, teamwork, and invoke_subagent, plus define_subagent tool-mask recipes (/kit-roles [role])."
 ---
 
 # `kit-roles` — Portable Role Pre-Tuning & Tool-Mask Library
@@ -20,7 +20,7 @@ Antigravity's engines expose distinct customization hooks:
 
 ---
 
-## 2. Portable Role Preset Catalog (`references/`)
+## 2. Portable Role Preset Catalog (`10` presets in `references/`)
 
 | Role Preset | Track / Use-Case | Default Tier (`01` §2.3 & `02` §4 `S1`) | Tool-Masked Pair (`invoke_subagent`) | Core Focus |
 |---|---|---|---|---|
@@ -33,6 +33,7 @@ Antigravity's engines expose distinct customization hooks:
 | [`dba-parity-critic.md`](./references/dba-parity-critic.md) | Track 5 DDL, backfills & batch/stream parity | **`<frontier-model> (High)`** *(Data Hard Veto)* | Built-in `TypeName="code-critic"` overlay | Expand-contract locks, idempotency, `tenantId` + survival filters, `s`/`ms`, zero lookahead |
 | [`security-auditor.md`](./references/security-auditor.md) | `S1` auth/crypto/tenant/supply-chain audit | **`<frontier-model> (High)`** *(Security Hard Veto)* | Built-in `TypeName="security-auditor"` | OWASP Top 10, STRIDE, IDOR/tenant isolation, `mpm-git-guard secret-scan`, `>=80%` confidence |
 | [`qa-user-tester.md`](./references/qa-user-tester.md) | Regression QA & persona behavioral UX testing | `<fast-workhorse-model> (High)` *(`High` frontier on `S1`)* | Standard test Maker (`manage_task` drain enforced) | `CI=true` / `--run` watch-mode guard, process cleanup, AAA, 3-viewport persona UX verification |
+| [`public-surface-sync.md`](./references/public-surface-sync.md) | Post-`APPROVE` public API/help/`i18n` sync (`01` §4) | `<fast-workhorse-model> (High)` *(`High` frontier on `S1` APIs)* | Standard scoped Maker (`manage_task` drain enforced) | Level A/B skip gate, deduplicate Wave 1, parity across `external_surfaces:`, 0 core edits, mini `code-critic` |
 
 ---
 

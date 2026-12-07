@@ -116,6 +116,7 @@ Never guess-and-patch. Walk all 5 phases sequentially:
     2. `PROMOTE_MAKER`: Spawn a fresh promoted Maker (`+1/+2` model tiers) with an unanchored handoff (stripped failed narratives). Never downgrade to `WARM_FIX` or attempt direct self-edits.
     3. `PROMOTE_REVIEWER`: Escalate Reviewer to `<frontier-model> (High)` upon detecting code/logic diffs or Hard Veto touchpoints.
   - **Mandatory Round-Trip Re-Audit**: After every rework cycle, re-dispatch the Checker until reaching an explicit `VERDICT: APPROVE` (or non-blocking cosmetic `WARN`) before reporting task completion to the user.
+  - **Staged Base-Code vs Post-Sync Audit (`Post-APPROVE Public Surface Sync`)**: During base-code review (when `Post-APPROVE Public Surface Sync` is staged next per `01` §4 and the prompt did not demand inline doc/help updates), do NOT `BLOCK` solely on un-updated downstream help or API-doc files; during post-sync mini-audit, verify 100% parity between the accepted core `git diff` and updated `external_surfaces:` (`api:` / `user_docs:` / `i18n/` / `--help`), zero mutations to already-approved core logic, and passing doc/contract checks.
 - **`S1` Unified Sensitive-Domain `frontier High` Escalation & Hard Veto Matrix (`🔴`)**:
   Unconditionally lock **Maker + Reviewer to `<frontier-model> (High)` (`pro High`), ZERO `T1`/`T2` downgrade**, for ALL diffs or tasks touching these **6 sensitive domains**:
   1. **Concurrency, Lifecycle & Locks**: `Mutex`, `RwLock`, `asyncio.Lock`, `Semaphore`, shutdown hooks, signal/reconnect loops, worker teardown.

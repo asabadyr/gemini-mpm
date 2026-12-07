@@ -1,6 +1,6 @@
 ---
 name: kit-roles
-description: "Библиотека переносимого пре-тюнинга ролей и стартовых контрактов (Boot Contracts) для /swarm, teamwork и invoke_subagent, а также рецепты маскировки инструментов define_subagent (/kit-roles [role])."
+description: "Библиотека переносимого пре-тюнинга ролей (10 пресетов) и стартовых контрактов (Boot Contracts) для /swarm, teamwork и invoke_subagent, а также рецепты маскировки инструментов define_subagent (/kit-roles [role])."
 ---
 
 # `kit-roles` — Библиотека пре-тюнинга ролей и маскировки инструментов
@@ -20,7 +20,7 @@ description: "Библиотека переносимого пре-тюнинг�
 
 ---
 
-## 2. Каталог переносимых пресетов ролей (`references/`)
+## 2. Каталог 10 переносимых пресетов ролей (`references/`)
 
 | Пресет роли | Трек / Сценарий | Уровень по умолчанию (`01` §2.3 и `02` §4 `S1`) | Парный агент с маской (`invoke_subagent`) | Основной фокус |
 |---|---|---|---|---|
@@ -33,6 +33,7 @@ description: "Библиотека переносимого пре-тюнинг�
 | [`dba-parity-critic.md`](./references/dba-parity-critic.md) | Трек 5 DDL, бэкфиллы и паритет `batch/streaming` | **`<frontier-model> (High)`** *(Data Hard Veto)* | Встроенный оверлей `TypeName="code-critic"` | Блокировки expand-contract, идемпотентность, `tenantId` + фильтры выживаемости, `s`/`ms`, 0 lookahead |
 | [`security-auditor.md`](./references/security-auditor.md) | Аудит `S1` auth/крипто/тенанты/цепочка поставок | **`<frontier-model> (High)`** *(Security Hard Veto)* | Встроенный `TypeName="security-auditor"` | OWASP Top 10, STRIDE, IDOR/изоляция тенантов, `mpm-git-guard secret-scan`, порог `>=80%` |
 | [`qa-user-tester.md`](./references/qa-user-tester.md) | Регрессионный QA и персонный UX-тест | `<fast-workhorse-model> (High)` *(`frontier High` на `S1`)* | Стандартный Maker тестов (обязателен `manage_task` drain) | Защита от watch-режима (`CI=true` / `--run`), очистка процессов, AAA, проверка UX-персон на 3 вьюпортах |
+| [`public-surface-sync.md`](./references/public-surface-sync.md) | Фаза `Post-APPROVE Public Surface Sync` (до коммита и `/kit-wiki-sync`) | `<fast-workhorse-model> (High)` *(`frontier High` при `S1` контрактах/auth; `Zero-Waste Skip Gate` = 0 агентов)* | Стандартный Maker в `external_surfaces:` (+ мини-аудит `TypeName="code-critic"`) | OpenAPI/Swagger/proto/gateway-доки, CLI `--help`, онбординг, i18n-локали, нетронутые парные поверхности, 0 правок ядра |
 
 ---
 

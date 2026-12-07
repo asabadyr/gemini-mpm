@@ -2,7 +2,8 @@
 
 {{TWO_SENTENCE_WORKSPACE_OVERVIEW}}
 
-> **Rule Profile (`Full` Adapter + `agy-mpm-core v2.10.1`)**: Universal MPM guardrails (`00..04`, `20..28`), `/kit-bootstrap`, `/kit-architecture`, `/kit-handoff`, `/kit-wiki-sync`, `/kit-orchestration`, `/kit-roles`, and read-only verifiers (`code-critic`, `incident-verifier`, `security-auditor`) load from global plugin `agy-mpm-core`. Project CI/CD, rollout, and ops runbooks live in [`.agents/rules/10-project-operations.md`](file://{{WORKSPACE_PATH}}/.agents/rules/10-project-operations.md) (and confidentiality boundaries in [`.agents/rules/11-project-confidentiality.md`](file://{{WORKSPACE_PATH}}/.agents/rules/11-project-confidentiality.md) when enabled).
+> **Rule Profile (`Full` Adapter + `agy-mpm-core v2.11.0`)**: Universal MPM guardrails (`00..04`, `20..28`), `/kit-bootstrap`, `/kit-architecture`, `/kit-handoff`, `/kit-wiki-sync`, `/kit-orchestration`, `/kit-roles`, and read-only verifiers (`code-critic`, `incident-verifier`, `security-auditor`) load from global plugin `agy-mpm-core`. Project CI/CD, rollout, and ops runbooks live in [`.agents/rules/10-project-operations.md`](file://{{WORKSPACE_PATH}}/.agents/rules/10-project-operations.md) (and confidentiality boundaries in [`.agents/rules/11-project-confidentiality.md`](file://{{WORKSPACE_PATH}}/.agents/rules/11-project-confidentiality.md) when enabled).
+> **External Public Surfaces (`Post-APPROVE Sync`)**: `external_surfaces: {{EXTERNAL_SURFACES}}` <!-- e.g. `api: openapi.yaml, proto/ | user_docs: docs/help/, i18n/` OR `none` -->
 
 ---
 
@@ -34,7 +35,7 @@
 
 ## 4. Hierarchical Knowledge Repository (`.agents/knowledge/`)
 
-> **Subagent & `teamwork` Boot (`🔴`)**: Pass `knowledge_refs:` (`GEMINI.md`, `00-INDEX.md`, `memories.md`, relevant doc paths) and `role_preset:` (`/kit-roles` preset path) in every `Prompt` / `DISPATCH.md` / `brief`; workers MUST read them first before broad code scans. Practice `Read-Once` and pass exact `read_anchors` across delegations; following real code references (`imports`, callers/callees, interfaces) and codebase similarity/DRY audits is unrestricted. After tasks reach `APPROVE`/`PASS`, launch non-blocking post-task wiki sync (`run_workflow` `/kit-wiki-sync`, `WaitMsBeforeAsync=0` per `04` §5).
+> **Subagent & `teamwork` Boot (`🔴`)**: Pass `knowledge_refs:` (`GEMINI.md`, `00-INDEX.md`, `memories.md`, relevant doc paths) and `role_preset:` (`/kit-roles` preset path) in every `Prompt` / `DISPATCH.md` / `brief`; workers MUST read them first before broad code scans. Practice `Read-Once` and pass exact `read_anchors` across delegations; following real code references (`imports`, callers/callees, interfaces) and codebase similarity/DRY audits is unrestricted. After core `code-critic APPROVE`, run conditional `Post-APPROVE Public Surface Sync` (`01` §4 `Level A/B` gate -> `public-surface-sync`) before local commit, then launch async wiki sync (`run_workflow` `/kit-wiki-sync`, `WaitMsBeforeAsync=0` per `04` §5).
 
 Consult [`.agents/knowledge/00-INDEX.md`](file://{{WORKSPACE_PATH}}/.agents/knowledge/00-INDEX.md) and [`.agents/knowledge/memories.md`](file://{{WORKSPACE_PATH}}/.agents/knowledge/memories.md) before broad codebase exploration:
 - **Master Index & Authority Matrix**: [`.agents/knowledge/00-INDEX.md`](file://{{WORKSPACE_PATH}}/.agents/knowledge/00-INDEX.md)

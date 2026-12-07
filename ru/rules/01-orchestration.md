@@ -75,7 +75,8 @@ description: "Пре-триаж, T0 Circuit-Breaker, 3 режима и 6 тре�
 | **Анти-петля статусов (`🔴`)** | На промежуточный `<SYSTEM_MESSAGE>` `teamwork`/`swarm` — 1 дельта-строка без таймстампов/списков/`Waiting...` и 0 тулов |
 | **Zero-Fix-On-Audit (`🔴`)** | Main Agent/Оркестратор не правят код сами по `BLOCK`/`WARN` (`T0` закрыт); строго `Rework Routing` + реаудит |
 | **Subagent Reap (`🔴`)** | При `waiting_for_dependents` в `manage_subagents(list)` — предупредить и `kill`; после `APPROVE` -> `kill`/`kill_all` |
-| **Wiki Sync (`🔴`)** | После `APPROVE`/`PASS` при наличии `.agents/knowledge/` запустить фоновый `run_workflow` (`wiki_sync_workflow.py`, `WaitMsBeforeAsync=0`, `04` §5) |
+| **Public Surface Sync (`🟡`)** | Синхронная фаза **ПОСЛЕ** `code-critic APPROVE` базового кода и **ДО** коммита / фонового `Wiki Sync` (`public-surface-sync.md`). **`Zero-Waste Skip Gate`**: `0` субагентов, если в `GEMINI.md` указано `external_surfaces: none` (нет публичных API/доков) или дифф чисто внутренний. При срабатывании обновляет только нетронутые парные модули из `external_surfaces:` (OpenAPI/Swagger/proto/gateway, CLI help, онбординг, i18n) без правок логики ядра, гоняет проверки и проходит мини-аудит `code-critic` (`<fast-workhorse-model> (High)`, эскалация на `frontier High` при `S1` смене контрактов/auth) |
+| **Wiki Sync (`🔴`)** | Асинхронный фоновый прогон **после** приёмки (и синхронного `Public Surface Sync`) при наличии `.agents/knowledge/`: `run_workflow` (`wiki_sync_workflow.py`, `WaitMsBeforeAsync=0`, `04` §5) обновляет внутреннюю вики без блокировки диалога |
 | **Деплой (`🟡`)** | Пост-аудитные `build/docker/Cloud Build/kubectl/live verify` (`>30–60с`) вести через Трек 4 (`kit-orchestration`) |
 
 ## 5. Протокол `Read-Once` и чтения по референсам (`🟡`)

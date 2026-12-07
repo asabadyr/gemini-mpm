@@ -2,7 +2,8 @@
 
 {{ONE_SENTENCE_PROJECT_PURPOSE}}
 
-> **Rule Profile (`Lite` Adapter + `agy-mpm-core v2.10.1`)**: Universal MPM guardrails (`00..04`, `20..28`), `/kit-bootstrap`, `/kit-architecture`, `/kit-handoff`, `/kit-wiki-sync`, `/kit-orchestration`, `/kit-roles`, and read-only verifiers (`code-critic`, `incident-verifier`, `security-auditor`) load automatically from global plugin `agy-mpm-core`. Persistent project facts live in [`.agents/knowledge/memories.md`](file://{{WORKSPACE_PATH}}/.agents/knowledge/memories.md).
+> **Rule Profile (`Lite` Adapter + `agy-mpm-core v2.11.0`)**: Universal MPM guardrails (`00..04`, `20..28`), `/kit-bootstrap`, `/kit-architecture`, `/kit-handoff`, `/kit-wiki-sync`, `/kit-orchestration`, `/kit-roles`, and read-only verifiers (`code-critic`, `incident-verifier`, `security-auditor`) load automatically from global plugin `agy-mpm-core`. Persistent project facts live in [`.agents/knowledge/memories.md`](file://{{WORKSPACE_PATH}}/.agents/knowledge/memories.md).
+> **External Public Surfaces (`Post-APPROVE Sync`)**: `external_surfaces: {{EXTERNAL_SURFACES}}` <!-- e.g. `api: openapi.yaml | user_docs: docs/cli-help.md` OR `none` -->
 
 ---
 
@@ -33,4 +34,4 @@
 | `{{DIR_2}}` | {{DIR_2_ROLE}} |
 | [`.agents/knowledge/memories.md`](file://{{WORKSPACE_PATH}}/.agents/knowledge/memories.md) | Typed FIFO-bounded project memory (`<=4 KB`) |
 
-> **Subagent & `teamwork` Boot (`🔴`)**: Pass `knowledge_refs:` (`GEMINI.md`, `memories.md`, relevant doc paths) and `role_preset:` (`/kit-roles` preset path) in every `Prompt` / `DISPATCH.md` / `brief`; workers MUST read them first before broad code scans. Practice `Read-Once` and pass exact `read_anchors` across delegations; following real code references (`imports`, callers/callees, interfaces) and codebase similarity/DRY audits is unrestricted. When `.agents/knowledge/` exists, launch post-task wiki sync (`run_workflow` `/kit-wiki-sync`, `WaitMsBeforeAsync=0` per `04` §5) after task `APPROVE`/`PASS`.
+> **Subagent & `teamwork` Boot (`🔴`)**: Pass `knowledge_refs:` (`GEMINI.md`, `memories.md`, relevant doc paths) and `role_preset:` (`/kit-roles` preset path) in every `Prompt` / `DISPATCH.md` / `brief`; workers MUST read them first before broad code scans. Practice `Read-Once` and pass exact `read_anchors` across delegations; following real code references (`imports`, callers/callees, interfaces) and codebase similarity/DRY audits is unrestricted. After core `code-critic APPROVE`, run conditional `Post-APPROVE Public Surface Sync` (`01` §4 `Level A/B` gate -> `public-surface-sync`) before local commit; when `.agents/knowledge/` exists, launch async wiki sync (`run_workflow` `/kit-wiki-sync`, `WaitMsBeforeAsync=0` per `04` §5).
