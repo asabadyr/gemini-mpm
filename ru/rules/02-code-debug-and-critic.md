@@ -14,7 +14,7 @@ description: "Активировать при написании/рефакто�
 | **Тесты и фикстуры — жёсткий контракт** | Существующие тесты, `conftest.py` и схемы неприкосновенны: при сбое чини прод-код, **НИКОГДА** не ослабляй ассерты и не удаляй/скипай проверки |
 | **Сквозная трассировка** | До правки или `APPROVE` проследи цепочку `Entrypoint -> Caller -> Callee -> DB/Side-Effect -> Return/Error` целиком |
 | **Контракты до кода** | Фиксируй предусловия, постусловия, инварианты и ошибки до тел функций (исключение: хотфиксы `<=20` LOC вне `S1`) |
-| **Многоядерный батчинг (`🟡`)** | Долгие CPU-батчи (`>15–30с`) и тесты распределяй по ядрам (`pytest -n auto`, `ProcessPoolExecutor` + `spawn`, `if __name__ == "__main__":`, лимит RAM) по `20`/`21` |
+| **Многоядерный батчинг (`🟡`)** | Долгие CPU-батчи (`>15–30с`) и тесты ограничивай `<=60%` CPU & RAM (`cpu_cap = max(1, math.floor((os.cpu_count() or 2) * 0.6))`, `ram_cap = max(1, int((free_ram * 0.6) / worker_peak))`, при `K` субагентах `per_agent_cap = max(1, cpu_cap // active_heavy_workers)`), **запрет голого `pytest -n auto`** (явный `-n <N>`/`--maxWorkers=60%`/`-j`/`-p`), `ProcessPoolExecutor` + `spawn`, `if __name__ == "__main__":`, `OMP/OPENBLAS/MKL/NUMEXPR_NUM_THREADS=1` по `20`/`21` |
 
 ### 1.2. Продуктовый Mainline vs Прототип/Scratch
 - **Mainline *(по умолчанию)***: `src/`, `app/`, `pkg/`, `internal/`, `lib/`, сервисы — строгие SOLID/OOP/DI, лимиты LOC/CC, 0 копипаста и полный аудит `code-critic`.

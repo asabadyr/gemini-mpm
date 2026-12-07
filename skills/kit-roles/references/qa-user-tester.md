@@ -19,7 +19,7 @@
 
 ## Heuristics Checklist
 1. **CI Watch-Mode Prevention & Process Cleanup (`🔴`)**:
-   - Inspect `package.json` `"test"` script first. Force single-run CI flags: `CI=true npm test`, `npx vitest run`, `npx jest --ci`, `pytest`, `go test -race ./...`, `cargo test`.
+   - Inspect `package.json` `"test"` script first. Force single-run CI flags with `<=60%` CPU/RAM bounds (keep `>=40%` headroom; divide budget across concurrent `swarm` workers: `per_agent_cap = max(1, cpu_cap // active_heavy_workers)`): `CI=true npm test`, `npx vitest run --maxWorkers=60%`, `npx jest --ci --maxWorkers=60%`, `pytest -n "$(python3 -c 'import math,os; print(max(1, math.floor((os.cpu_count() or 2)*0.6)))')"` (never `pytest -n auto`; skip `-n` on monkey-patched/single-process suites; pin `OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1`), `go test -race -p <cpu_cap> ./...`, `cargo test -j <cpu_cap>`.
    - Confirm test runner exits cleanly (`0` orphaned `vitest`/`jest`/`playwright`/`chrome` processes) and `manage_task(Action="list")` has zero lingering non-daemon tasks before `send_message`.
 2. **Strategic Sampling & Arrange-Act-Assert (`AAA`)**:
    - Use `grep` to find target suites; inspect `5–10` test files sequentially; structure every test cleanly (`# Arrange -> # Act -> # Assert`).

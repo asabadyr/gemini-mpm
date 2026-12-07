@@ -16,10 +16,12 @@
   - **НИКОГДА** не ослаблять существующие ассерты/фикстуры и не обходить замороженные `acceptance_checks`.
   - **НИКОГДА** не засчитывать `"0 collected"`, `"N skipped"` на целевом коде или запуски вне штатного venv как успех.
   - **НИКОГДА** не оставлять живыми не-демон dev-серверы или тест-вотчеры (обязателен дренаж `manage_task`).
+  - **НИКОГДА** не запускать голый `pytest -n auto` или безлимитные воркеры — при распараллеливании соблюдай потолок `<= 60%` CPU & RAM (`cpu_cap = max(1, math.floor((os.cpu_count() or 2) * 0.6))`, напр. `<=8` на 14 ядрах; `ram_cap = max(1, int((свободная_RAM * 0.6) / пик_воркера))`) и квоту `per_agent_cap = max(1, cpu_cap // active_heavy_workers)` при `K` параллельных субагентах.
 
 ## Чек-лист эвристик
-1. **Защита от watch-режима в CI и очистка процессов (`🔴`)**:
+1. **Защита от watch-режима в CI, лимит `<= 60%` CPU/RAM и очистка процессов (`🔴`)**:
    - Сначала проверь секцию `"test"` в `package.json`. Принудительно передавай флаги разового прогона: `CI=true npm test`, `npx vitest run`, `npx jest --ci`, `pytest`, `go test -race ./...`, `cargo test`.
+   - При распараллеливании долгих наборов тестов используй ограниченные флаги (никогда голый `pytest -n auto`): `pytest -n <N>` (`N <= cpu_cap` / `per_agent_cap`), `npx vitest run --maxWorkers=60%`, `npx jest --ci --maxWorkers=60%`, `cargo test -j <cpu_cap>`, `go test -race -p <cpu_cap> ./...` с пиннингом `OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1`.
    - Убедись в чистом выходе раннера (`0` осиротевших процессов `vitest`/`jest`/`playwright`/`chrome`) и пустом `manage_task(Action="list")` для не-демон задач до `send_message`.
 2. **Стратегическое сэмплирование и Arrange-Act-Assert (`AAA`)**:
    - Находи целевые наборы через `grep`; проверяй `5–10` тест-файлов последовательно; структурируй каждый тест по схеме `# Arrange -> # Act -> # Assert`.

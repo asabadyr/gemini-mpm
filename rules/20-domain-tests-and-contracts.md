@@ -28,12 +28,16 @@ For contract-bearing, financial, parsing, or state-machine functions, layer test
 2. **Level 2 — Property-Based Invariant Tests** (`hypothesis` / `fast-check` / `rapid`): Encode preconditions directly in **generators** (avoid heavy `assume()` filtering that starves test cases) and assert structural invariants (round-trip, conservation, ordering, monotonicity).
 3. **Level 3 — Negative Precondition Tests**: Feed invalid types, out-of-range values, expired/malformed tokens, and concurrent races to prove explicit rejection without partial state corruption.
 
-## 4. Safe Multi-Core Parallelism for Long Tests & Local Compute Scripts (`🟡`)
-- **When to Parallelize**: For CPU-bound test suites or multi-item local scripts (grid sweeps, simulations, batch processing `>15–30s` across independent scenarios/items), avoid pegging a single CPU core when batches are independent.
-- **Runner Parallelism First**: Use `pytest -n auto` (when `pytest-xdist` exists in the repo venv, excluding explicitly single-process/monkey-patched suites), `vitest`/`jest` worker pools, `cargo test`/`nextest`, or `go test -p <cores>` + `t.Parallel()`.
-- **Chunked Multi-Core Script Batches**: Shard independent items across `workers = min(max(1, (os.cpu_count() or 2) - 1), len(batches), memory_safe_cap)` (`ProcessPoolExecutor` in Python; worker pool in Node/Go/Rust) instead of sequential 1-core loops.
+## 4. Safe Bounded Multi-Core Parallelism (`<=60%` CPU/RAM) (`🟡`)
+- **When to Parallelize**: For CPU-bound test suites or multi-item local scripts (grid sweeps, simulations, batch processing `>15–30s` across independent scenarios/items), parallelize within safe host bounds while keeping `>=40%` headroom for OS, IDE, and agents.
+- **Bounded Runner Parallelism (`<=60%` CPU Cap)**:
+  - Formula: `cpu_cap = max(1, math.floor((os.cpu_count() or 2) * 0.6))` (e.g., max `8` workers on a 14-core host).
+  - **Ban unbounded auto-parallel flags** (`pytest -n auto`): use explicit bounded `-n`: `pytest -n "$(python3 -c 'import math,os; print(max(1, math.floor((os.cpu_count() or 2)*0.6)))')"` (or `-n <N>` with `N <= cpu_cap`, skipping isolated single-process/monkey-patched suites); Node/TS `vitest`/`jest --maxWorkers=60%`; Rust `cargo test -j <cpu_cap>`; Go `go test -p <cpu_cap>` + `t.Parallel()`.
+- **Dual CPU + RAM Budget & Swarm Sharing**:
+  - Single agent: `workers = min(cpu_cap, len(batches), ram_cap)` where `ram_cap = max(1, int((free_RAM * 0.6) / per_worker_peak_RAM))` (`<=60%` CPU AND `<=60%` free RAM — critical for heavy pandas/numpy/data suites so processes don't OOM) via `ProcessPoolExecutor` / native worker pools.
+  - **Multi-Agent Swarm Budget Sharing**: When `K` parallel subagents (`swarm` / Wave 1) run heavy test suites or batch workers concurrently, divide the host's `60%` CPU/RAM budget across them (`per_agent_cap = max(1, cpu_cap // active_heavy_workers)`), never `K * 60%`.
 - **4 Safety Invariants (`🔴`)**:
   1. *Disjoint State & Deterministic Merge*: Workers read immutable slices/paths and write only disjoint temp paths or returned objects (never race on shared files, global dicts, or a single SQLite writer); sort/merge results in deterministic input order.
   2. *`__main__` Guard & `spawn` Context*: Always guard process pool entrypoints with `if __name__ == "__main__":`; use `multiprocessing.get_context("spawn")` when threads, async loops, DB pools, or monkey-patched C-extensions are imported (never unsafe `fork`).
-  3. *Anti-Oversubscription*: Pin inner linear-algebra/BLAS threads (`OMP_NUM_THREADS=1`, `OPENBLAS_NUM_THREADS=1`, `MKL_NUM_THREADS=1`) when spawning multiple worker processes.
-  4. *Memory Budget*: Bound worker count by `available_RAM / per_worker_peak_RAM`; pass file paths/lightweight slice indices rather than duplicating huge datasets per item.
+  3. *Anti-Oversubscription*: Always pin inner linear-algebra/BLAS threads (`OMP_NUM_THREADS=1`, `OPENBLAS_NUM_THREADS=1`, `MKL_NUM_THREADS=1`, `NUMEXPR_NUM_THREADS=1`) when spawning multiple worker processes.
+  4. *Memory Budget*: Enforce `ram_cap` (`<=60%` free RAM); pass file paths or lightweight slice indices rather than duplicating huge datasets per item.
