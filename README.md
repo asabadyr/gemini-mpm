@@ -6,7 +6,7 @@
 
 **[🇬🇧 English](README.md) | [🇷🇺 Русский](README.ru.md)**
 
-`v2.11.0` · **MIT License** · **Native PreToolUse Deletion Shield & 0 Daemon Overhead** · **`~6.0K` Startup Tokens (`~30%` Budget)** · **EN + RU Editions**
+`v2.11.1` · **MIT License** · **Native PreToolUse Deletion Shield & 0 Daemon Overhead** · **`~6.0K` Startup Tokens (`~30%` Budget)** · **EN + RU Editions**
 
 ---
 
@@ -79,9 +79,9 @@ In Claude Code, `claude-mpm` had to grow into a ~250-file Click/FastAPI/Socket.I
 2. An upstream model-routing bug ignored subagent frontmatter `model:` fields, requiring Python `PreToolUse` hooks to route model tiers.
 3. Subagents were stateless one-shot calls (`~95K`-token cold reload on every lint/test rework), and monitoring required an external Socket.IO + Svelte web server.
 
-**Google Antigravity solves orchestration, stateful reactive subagents, and slash UI natively.** Rather than running a monolithic external Python CLI or socket server, `agy-mpm-kit v2.11.0` leverages native plugin primitives plus a lightweight, pure Python standard library **`PreToolUse` Deletion Shield hook (`hooks.json` -> `scripts/mpm-py` -> `scripts/destructive-cmd-guard.py`)** and git safety helper (`scripts/mpm-git-guard.py`):
+**Google Antigravity solves orchestration, stateful reactive subagents, and slash UI natively.** Rather than running a monolithic external Python CLI or socket server, `agy-mpm-kit v2.11.1` leverages native plugin primitives plus a lightweight, pure Python standard library **`PreToolUse` Deletion Shield hook (`hooks.json` -> `scripts/mpm-py` -> `scripts/destructive-cmd-guard.py`)** and git safety helper (`scripts/mpm-git-guard.py`):
 
-| Capability | `claude-mpm` (`v6.5+`) | `agy-mpm-kit` on Google Antigravity (`v2.11.0`) |
+| Capability | `claude-mpm` (`v6.5+`) | `agy-mpm-kit` on Google Antigravity (`v2.11.1`) |
 |---|---|---|
 | **Pre-Turn Rule Loading & Progressive Disclosure** | Python CLI wrapper assembling system prompts + `build-agent.py` | Native pre-turn `GEMINI.md` / `.agents/rules/*.md` / Plugin `rules/` with `always_on`, `model_decision`, `glob`, and `manual` triggers + `@[label](path)` includes |
 | **Dynamic Subagent Model & Sandbox Routing** | Python `PreToolUse` hook (`model_tier_hook.py`) | Native `invoke_subagent(Model="flash_lite"\|"flash"\|"pro"\|"inherit", Workspace="inherit"\|"branch"\|"share")` |
@@ -307,7 +307,7 @@ Closes real-world multi-agent loop and false-positive gaps uncovered by transcri
 - **JSON-Quoted Arg Decoding (`_decode_arg`) & Accurate `exit 18` (`ORPHANED_CHILD_TASKS`)**: Decodes serialized JSON tool args before matching `manage_task`, `manage_subagents`, `Path`, and `CommandLine`, drops brittle FIFO queues in favor of own-conversation UUID ownership checks and line-start unquoted header filtering (`Ignoring Showing lines / Partial read / Command output`), and handles out-of-order parallel task completions cleanly.
 - **`EXIT_WRITE_REWRITE_LOOP = 20` & Sliding-Window `ERROR_LOOP` (`exit 12`)**: Detects `>=3` full `write_file` overwrites hitting the same path within `12` tool turns / `900s` paired with `>=2` failed post-write verifications or oscillating/non-convergent sizes (measuring LOC via untruncated `Content`, `transcript_full.jsonl`, disk files, `wc -l` stdout, or `<truncated N bytes>` — never counting `\n` on truncated log previews, and never penalizing incremental `edit_file` TDD cycles). Upgrades `exit 12` to a 10-turn tool-result sliding window classifying `Command exited with code [1-9]` (`SyntaxError`, `mypy:<file>`, `ruff:<code>`, `pytest:fail`, `cargo:err`, `edit_mismatch`, `exit:<code>`) while skipping `PLANNER_RESPONSE`/`update_focus OK` and benign `grep`/`rg` exit `1`.
 - **Hybrid `NO_WRITE_TILT` (`exit 19`), `--deliverable`, `--checkpoint` & Child Retirement**: Combines turn count (`35`) with wall-clock time (`--no-write-sec 900`, or `480s` when `--deliverable <path>` is passed with `>=8` min turns — holding Collectors/Analysts accountable instead of `--read-tilt 999`). Persists per-child byte offsets, `last_extend_epoch`, `extension_count`, and retired `manage_subagents(kill)` child IDs across `--checkpoint` restarts (`--after-epoch` prevents pre-extend replay and rediscovers `>60s` active children).
-- **Bidirectional Drift Verification Protocol (`JUSTIFICATION_CHECK`) & Persistent Watchdog**: Routes hard alerts (`10, 11, 14..18`) to immediate `kill` + restore, and soft drift/loops (`12, 13, 19, 20`) to a 1-turn `send_message` `JUSTIFICATION_CHECK` (`<=5` lines, 0 tool calls) -> either **1x `EXTEND`** (re-arming with `--checkpoint` + `--after-epoch`) or `kill` + unanchored `PROMOTE_MAKER`. Launches **one** session-wide `--parent-transcript --follow-children --checkpoint` watchdog and verifies `manage_task(list)` before sleeping on Mode 3 / `PROMOTE_MAKER` turns (validated by **`90` passing unit tests** in `tests/test_guards.py`).
+- **Bidirectional Drift Verification Protocol (`JUSTIFICATION_CHECK`) & Persistent Watchdog**: Routes hard alerts (`10, 11, 14..18`) to immediate `kill` + restore, and soft drift/loops (`12, 13, 19, 20`) to a 1-turn `send_message` `JUSTIFICATION_CHECK` (`<=5` lines, 0 tool calls) -> either **1x `EXTEND`** (re-arming with `--checkpoint` + `--after-epoch`) or `kill` + unanchored `PROMOTE_MAKER`. Launches **one** session-wide `--parent-transcript --follow-children --checkpoint` watchdog and verifies `manage_task(list)` before sleeping on Mode 3 / `PROMOTE_MAKER` turns (validated by **`110` passing unit tests** in `tests/test_guards.py`).
 
 ### 28. Conditional `Post-APPROVE Public Surface Sync` & Zero-Waste Skip Gate (v2.11.0)
 Prevents public API specs and user-facing product documentation from drifting behind shipped code while burning **`0` extra tokens** when a repository has no public surface or a diff is purely internal:
@@ -564,10 +564,10 @@ Consolidates legacy or cross-agent setups into a clean Tier-2 Project Adapter in
 | Free up context window mid-session (pair with `/kit-handoff pause`) | `/compact` |
 | Promote a project discovery into a reusable global skill or rule | `/learn` |
 
-### 7.6 Upgrading & Migrating Existing Installs (Pre-v2.0 v1.x / v2.0–v2.10 -> v2.11.0)
+### 7.6 Upgrading & Migrating Existing Installs (Pre-v2.0 v1.x / v2.0–v2.10 -> v2.11.1)
 
 #### Dedicated Migration Steps for Pre-v2.0 (`v1.x`) Users
-Pre-v2.0 (`v1.x`) installations had zero Python dependencies, may have copied directories physically without symlinks, and lacked `hooks.json` lifecycle hooks. Follow this 4-step migration path to upgrade safely to `v2.11.0`:
+Pre-v2.0 (`v1.x`) installations had zero Python dependencies, may have copied directories physically without symlinks, and lacked `hooks.json` lifecycle hooks. Follow this 4-step migration path to upgrade safely to `v2.11.1`:
 
 1. **Pull Latest Release**:
    ```bash
@@ -601,7 +601,7 @@ Pre-v2.0 (`v1.x`) installations had zero Python dependencies, may have copied di
 | Layer | Auto-Updated on `git pull`? | Action Required for Existing Users / Repos |
 |---|---|---|
 | **Global Plugin (`00..04`, `20..28`, `hooks.json`, `scripts/`, `agents/`, `/kit-*`)** | **Yes** *(if symlinked via `./install.sh`)* | Run `git pull --ff-only` inside your cloned `gemini-mpm` folder (or re-run `./install.sh --force` if copied without a symlink; verify via `./install.sh --status` to confirm `Hook Guard: ACTIVE` and Python runtime pinned). If you used Mode D fallback, refresh copied `90..92` playbooks. |
-| **PreToolUse Deletion Shield Hook (`hooks.json` -> `scripts/mpm-py`)** | **Immediate** | Intercepts `run_command` across all sessions and child subagents automatically via `./scripts/mpm-py` wrapper. Pins `Python >= 3.8` stdlib without modifying tracked repo files or breaking on project virtualenvs. Patch `v2.3.1` eliminates false `parse_failure` prompts on `#` comments, `\` line continuations, heredocs (`<<EOF`), bash arrays, scoped `/tmp/prefix_*` globs, and non-destructive unparseable commands. |
+| **PreToolUse Deletion Shield Hook (`hooks.json` -> `scripts/mpm-py`)** | **Immediate** | Intercepts `run_command` across all sessions and child subagents automatically via `./scripts/mpm-py` wrapper. Pins `Python >= 3.8` stdlib without modifying tracked repo files or breaking on project virtualenvs. Patch `v2.3.1` eliminates false `parse_failure` prompts on `#` comments, `\` line continuations, heredocs (`<<EOF`), bash arrays, scoped `/tmp/prefix_*` globs, and non-destructive unparseable commands; patch `v2.11.1` fixes `${TMPDIR:-/tmp}` `mktemp -d` resolution with quote-provenance checks and quote-parity-aware heredoc/`rm` validation. |
 | **Existing Bootstrapped Repos (`GEMINI.md`, `.gitignore`)** | **No** *(local repo files stay on bootstrap version)* | Open the repo and run **`/kit-bootstrap --migrate`** — backs up current files to `scratch/`, ensures `.agents/teamwork/` is in `.gitignore`, and refreshes `GEMINI.md` with `PreToolUse` Deletion Shield & shell-heredoc write shield, portable `mpm-py` wrapper, `mpm-git-guard` snapshot/audit/restore, single persistent `mpm-live-watch` (`--checkpoint`, `--after-epoch`, exit codes `10..20` incl. sliding `12: ERROR_LOOP`, hybrid `19: NO_WRITE_TILT` w/ `--no-write-sec`/`--deliverable`, `20: WRITE_REWRITE_LOOP`) + pre-sleep `manage_task(list)` check + `JUSTIFICATION_CHECK` drift protocol + 600s emergency fallback strictly in background orchestrators (0 timers on root Main Agent), `Read-Once`, local-branch `teamwork` commit lifecycle, `v2.5.0` Post-Task Hierarchical Wiki Sync (`/kit-wiki-sync`, 3-agent background workflow per `04` §5, `Wiki Analyst` upgraded to `pro` in `v2.8.0`), `v2.5.1` Honest Queue & Send Now guidance (`Send Now` `Alt+M`, `Send Immediately`, `/btw`, Split View `Cmd+D`), `v2.6.0` Subagent Background Task Drain & Post-Acceptance Reap, `v2.6.1` Pre-Execution Complexity Triage & `T0` Circuit-Breaker, Contract-First DISPATCH, frozen acceptance checks, Pre-Dispatch T1 trivial opt-in, Zero-Fix-On-Audit rule, `v2.6.2` strict code-critic zero-repo-write boundary, `v2.7.0` Lightweight Production Incident Troubleshooting Pipeline (bounded Collector -> Validator/Analyst -> Strong Reviewer), `v2.8.0` unified `S1`/`S2` sensitive-domain `<frontier-model> (High)` lock, `/kit-orchestration` Track 4–6 playbooks, deterministic 1–3 file routing away from `teamwork`, and mandatory `/swarm` `open_board` echo + `swarm_pane`, `v2.9.0` `/kit-roles` (`role_preset:` boot contracts + `incident-verifier` & `security-auditor` read-only agents) + `/kit-architecture` deep stack packs, and `v2.10.0` `WRITE_REWRITE_LOOP` (`exit 20`) + sliding `ERROR_LOOP` + `--deliverable`/`--checkpoint` + `JUSTIFICATION_CHECK`, and `v2.10.1` `<=60%` CPU/RAM bounded parallelism, and `v2.11.0` conditional `Post-APPROVE Public Surface Sync` (`external_surfaces:` Level A/B skip gate + `public-surface-sync` preset #10) without losing repo invariants. |
 | **Long Open Chats / Feature Worktrees** | Core rules reload on next turn | Run `/compact` (or open a fresh chat) to clear stale in-context habits; merge/rebase `main` into long-lived research worktrees when ready to sync `GEMINI.md`. |
 
@@ -612,7 +612,7 @@ Pre-v2.0 (`v1.x`) installations had zero Python dependencies, may have copied di
 ```text
 gemini-mpm/
 ├── pyproject.toml                                  # Python packaging & tool metadata (Python >=3.8, optional dev extras)
-├── plugin.json                                     # EN plugin manifest (agy-mpm-core v2.11.0)
+├── plugin.json                                     # EN plugin manifest (agy-mpm-core v2.11.1)
 ├── hooks.json                                      # PreToolUse Deletion Shield lifecycle hook (invokes ./scripts/mpm-py)
 ├── install.sh                                      # Safe installer & switcher (--lang, --venv, --doctor, --migrate, --check-projects)
 ├── LICENSE                                         # MIT License + claude-mpm conceptual attribution
@@ -624,13 +624,15 @@ gemini-mpm/
 │   ├── mpm-py                                      # Environment-resilient Python wrapper (auto-pins Python >=3.8)
 │   ├── guard_common.py                             # Shared git porcelain/baseline utilities, secret patterns & command check facade
 │   ├── shell_tokens.py                             # Quote-aware shell lexer, statement/heredoc splitter & redirection parser
+│   ├── tmpdir_guard.py                             # Leaf TMPDIR resolution, mktemp -d CLI validation & allowed-path checks
+│   ├── mktemp_guard.py                             # Intra-command mktemp -d state tracker & conditional/pipe TMPDIR isolation
 │   ├── shell_guard.py                              # Shell unwrapper, mktemp -d intra-command tracker & git/rm evaluator
 │   ├── destructive-cmd-guard.py                    # PreToolUse hook script (hard-deny destructive git/rm, heredoc guard, force-ask)
 │   ├── mpm-git-guard.py                            # CLI helper: snapshot, audit, restore, secret-scan
 │   ├── watch_helpers.py                            # Transcript JSON arg decoder, error classifier, LOC & checkpoint helpers
 │   └── mpm-live-watch.py                           # Zero-token continuous OS monitor (codes 10..20, --checkpoint, ~1–2s Wakeup)
 ├── tests/                                          # Comprehensive test suite (unittest)
-│   └── test_guards.py                              # 90 unit tests for hooks, mktemp guard, git-guard, live-watch & wiki-sync
+│   └── test_guards.py                              # 110 unit tests for hooks, mktemp guard, git-guard, live-watch & wiki-sync
 ├── rules/                                          # FLAT 1-level directory (Antigravity scans 1 level deep!)
 │   ├── 00-core-guardrails.md                       # always_on: severity tiers, item-by-item, verification, Git/WIP, deletion shield, 3-strike
 │   ├── 01-orchestration.md                         # always_on: T0..T3 Maker<Checker, Promote-on-Review, role_preset, mpm-live-watch & 600s fallback

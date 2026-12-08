@@ -26,7 +26,7 @@ WIKI_SYNC_SCRIPT = os.path.join(REPO_DIR, "scripts", "wiki_sync_workflow.py")
 class TestDestructiveCmdGuard(unittest.TestCase):
     """Test suite for destructive-cmd-guard.py PreToolUse hook script."""
 
-    def run_guard(self, cmd_line: str, artifact_dir: str = "", transcript_path: str = "", cwd: str = "") -> dict:
+    def run_guard(self, cmd_line: str, artifact_dir: str = "", transcript_path: str = "", cwd: str = "", env: dict = None) -> dict:
         payload = {
             "hookEventName": "PreToolUse",
             "cwd": cwd or "/tmp",
@@ -43,7 +43,8 @@ class TestDestructiveCmdGuard(unittest.TestCase):
             [sys.executable, GUARD_SCRIPT, "--lang", "en"],
             input=json.dumps(payload),
             text=True,
-            capture_output=True
+            capture_output=True,
+            env=env,
         )
         self.assertEqual(proc.returncode, 0, f"Guard script exited with non-zero code: {proc.stderr}")
         return json.loads(proc.stdout)
@@ -268,6 +269,7 @@ class TestDestructiveCmdGuard(unittest.TestCase):
             res = self.run_guard(cmd, cwd="/opt/repo")
             self.assertEqual(res.get("decision"), "force_ask", f"Expected force_ask for: {cmd}, got: {res}")
 
+
     def test_mktemp_d_c1_positional_traversal_and_t_bypass_force_ask(self):
         res_ok = self.run_guard('tmp_d=$(mktemp -d -p /tmp probe.XXXXXX) && rm -rf "$tmp_d"', cwd="/opt/repo")
         self.assertEqual(res_ok.get("decision"), "allow", f"Expected allow for -p /tmp probe.XXXXXX, got: {res_ok}")
@@ -287,6 +289,7 @@ class TestDestructiveCmdGuard(unittest.TestCase):
         for cmd in unsafe_cmds:
             res = self.run_guard(cmd, cwd="/opt/repo")
             self.assertEqual(res.get("decision"), "force_ask", f"Expected force_ask for: {cmd}, got: {res}")
+
 
     def test_mktemp_d_c2_brace_group_and_builtin_mutation_force_ask(self):
         for safe_cmd in (
@@ -313,6 +316,7 @@ class TestDestructiveCmdGuard(unittest.TestCase):
         for cmd in unsafe_cmds:
             res = self.run_guard(cmd, cwd="/opt/repo")
             self.assertEqual(res.get("decision"), "force_ask", f"Expected force_ask for: {cmd}, got: {res}")
+
 
     def test_background_ampersand_splits_without_breaking_redirections(self):
         blocked = [
@@ -361,6 +365,7 @@ class TestDestructiveCmdGuard(unittest.TestCase):
         for cmd in unsafe_cmds:
             res = self.run_guard(cmd, cwd="/opt/repo")
             self.assertEqual(res.get("decision"), "force_ask", f"Expected force_ask for: {cmd}, got: {res}")
+
 
         safe_cmds = [
             'tmp_d=$(mktemp -d) && (( 1 + 1 )) && rm -rf "$tmp_d"',
@@ -478,6 +483,7 @@ class TestDestructiveCmdGuard(unittest.TestCase):
             res = self.run_guard(cmd, cwd="/opt/repo")
             self.assertEqual(res.get("decision"), "force_ask", f"Expected force_ask for: {cmd}, got: {res}")
 
+
     def test_non_for_arith_ops_and_conditional_mktemp_branches(self):
         unsafe_cmds = [
             'tmp_d=$(mktemp -d); (( 1 | (tmp_d = 0) )) && rm -rf "$tmp_d"',
@@ -497,6 +503,7 @@ class TestDestructiveCmdGuard(unittest.TestCase):
         for cmd in unsafe_cmds:
             res = self.run_guard(cmd, cwd="/opt/repo")
             self.assertEqual(res.get("decision"), "force_ask", f"Expected force_ask for: {cmd}, got: {res}")
+
 
         safe_cmds = [
             'tmp_d=$(mktemp -d); echo hi; rm -rf "$tmp_d"',
@@ -774,6 +781,498 @@ class TestDestructiveCmdGuard(unittest.TestCase):
         ):
             res = self.run_guard(safe_cmd, cwd="/opt/repo")
             self.assertEqual(res.get("decision"), "allow", f"Expected allow for: {safe_cmd}, got: {res}")
+
+    def test_mktemp_tmpdir_expr_positive_allow(self):
+        unset_env = {k: v for k, v in os.environ.items() if k != "TMPDIR"}
+        safe_env = dict(unset_env, TMPDIR="/tmp")
+        cases = [
+            ("PROBE_DIR=$(mktemp -d -- \"${TMPDIR:-/tmp}/teamwork_probe.XXXXXX\") && cat << 'EOF' > \"$PROBE_DIR/a.py\"\nprint(1)\nEOF\nrm -rf \"$PROBE_DIR\"", None),
+            ('TMPD=$(mktemp -d -- "${TMPDIR:-/tmp}/teamwork_probe.XXXXXX") && ls "$TMPD" && rm -rf "$TMPD"', None),
+            ('TMPD=$(mktemp -d -p "${TMPDIR:-/tmp}" probe.XXXXXX) && rm -rf "$TMPD"', None),
+            ('TMPD=$(mktemp -d -p"${TMPDIR:-/tmp}" probe.XXXXXX) && rm -rf "$TMPD"', None),
+            ('TMPD=$(mktemp -d --tmpdir="${TMPDIR:-/tmp}") && rm -rf "$TMPD"', None),
+            ('TMPD=$(mktemp -d --tmpdir "${TMPDIR:-/tmp}") && rm -rf "$TMPD"', None),
+            ('TMPD=$(mktemp -d --tmpdir="$TMPDIR") && rm -rf "$TMPD"', safe_env),
+            ('TMPD=$(mktemp -d -- "$TMPDIR/probe.XXXXXX") && rm -rf "$TMPD"', safe_env),
+            ('TMPD=$(mktemp -d -- "${TMPDIR}/probe.XXXXXX") && rm -rf "$TMPD"', safe_env),
+            ('TMPD=$(mktemp -d -- "${TMPDIR-/tmp}/probe.XXXXXX") && rm -rf "$TMPD"', safe_env),
+            ('TMPD=$(mktemp -d -- "${TMPDIR:=/tmp}/probe.XXXXXX") && rm -rf "$TMPD"', unset_env),
+            ('unset TMPDIR && TMPD=$(mktemp -d) && rm -rf "$TMPD"', safe_env),
+            ('unset TMPDIR && TMPD=$(mktemp -d -- "${TMPDIR:-/tmp}/x.XXXXXX") && rm -rf "$TMPD"', safe_env),
+            ('TMPDIR="" && TMPD=$(mktemp -d -- "${TMPDIR:-/tmp}/x.XXXXXX") && rm -rf "$TMPD"', safe_env),
+            ('export TMPDIR="${TMPDIR:-/tmp}" && TMPD=$(mktemp -d -- "$TMPDIR/x.XXXXXX") && rm -rf "$TMPD"', unset_env),
+            ('TMPD=$(TMPDIR="${TMPDIR:-/tmp}" mktemp -d) && rm -rf "$TMPD"', unset_env),
+            ('PROBE_DIR=$(mktemp -d -- "${TMPDIR:-/tmp}/sub/teamwork_probe.XXXXXX") && rm -rf "$PROBE_DIR"', unset_env),
+            ('TMPD=$(mktemp -d -- "${TMPDIR:-/tmp}"/\'x.XXXXXX\') && rm -rf "$TMPD"', unset_env),
+        ]
+        for cmd, env in cases:
+            res = self.run_guard(cmd, cwd="/opt/repo", env=env)
+            self.assertEqual(res.get("decision"), "allow", f"Expected allow for: {cmd}, got: {res}")
+
+    def test_mktemp_tmpdir_f01_unset_empty_and_tainted_env_force_ask(self):
+        unset_env = {k: v for k, v in os.environ.items() if k != "TMPDIR"}
+        empty_env = dict(unset_env, TMPDIR="")
+        safe_env = dict(unset_env, TMPDIR="/tmp")
+        evil_env = dict(unset_env, TMPDIR="/opt/repo")
+        cases = [
+            ('unset TMPDIR && tmp_d=$(mktemp -d -- "$TMPDIR/x.XXXXXX") && rm -rf "$tmp_d"', safe_env),
+            ('unset TMPDIR && tmp_d=$(mktemp -d -- "${TMPDIR}/x.XXXXXX") && rm -rf "$tmp_d"', safe_env),
+            ('unset TMPDIR && tmp_d=$(mktemp -d -- "${TMPDIR-/tmp}/x.XXXXXX") && rm -rf "$tmp_d"', safe_env),
+            ('unset TMPDIR && tmp_d=$(mktemp -d -p "$TMPDIR") && rm -rf "$tmp_d"', safe_env),
+            ('tmp_d=$(mktemp -d -- "$TMPDIR/x.XXXXXX") && rm -rf "$tmp_d"', unset_env),
+            ('tmp_d=$(mktemp -d -- "${TMPDIR}/x.XXXXXX") && rm -rf "$tmp_d"', unset_env),
+            ('tmp_d=$(mktemp -d -- "${TMPDIR-/tmp}/x.XXXXXX") && rm -rf "$tmp_d"', unset_env),
+            ('tmp_d=$(mktemp -d -- "$TMPDIR/x.XXXXXX") && rm -rf "$tmp_d"', empty_env),
+            ('tmp_d=$(mktemp -d -- "${TMPDIR-/tmp}/x.XXXXXX") && rm -rf "$tmp_d"', empty_env),
+            ('TMPDIR="" && tmp_d=$(mktemp -d -- "$TMPDIR/x.XXXXXX") && rm -rf "$tmp_d"', safe_env),
+            ('TMPDIR="" && tmp_d=$(mktemp -d -- "${TMPDIR-/tmp}/x.XXXXXX") && rm -rf "$tmp_d"', safe_env),
+            ('TMPDIR="" && tmp_d=$(mktemp -d) && rm -rf "$tmp_d"', safe_env),
+            ('tmp_d=$(mktemp -d -- "${TMPDIR:-/tmp}/x.XXXXXX") && rm -rf "$tmp_d"', evil_env),
+            ('tmp_d=$(mktemp -d) && rm -rf "$tmp_d"', evil_env),
+        ]
+        for cmd, env in cases:
+            res = self.run_guard(cmd, cwd="/opt/repo", env=env)
+            self.assertEqual(res.get("decision"), "force_ask", f"Expected force_ask for: {cmd}, got: {res}")
+
+    def test_mktemp_tmpdir_f02_quote_provenance_force_ask(self):
+        unsafe_cmds = [
+            "tmp_d=$(mktemp -d -- '${TMPDIR:-/tmp}/x.XXXXXX') && rm -rf \"$tmp_d\"",
+            "tmp_d=$(mktemp -d -- '${TMPDIR:-/tmp}/x.XXXXXX') && rm -rf \"${tmp_d}\"/*",
+            'tmp_d=$(mktemp -d -- \\${TMPDIR:-/tmp}/x.XXXXXX) && rm -rf "$tmp_d"',
+            'tmp_d=$(mktemp -d -- "\\${TMPDIR:-/tmp}/x.XXXXXX") && rm -rf "$tmp_d"',
+            "tmp_d=$(mktemp -d -- $'\\x24{TMPDIR:-/tmp}/x.XXXXXX') && rm -rf \"$tmp_d\"",
+            "tmp_d=$(mktemp -d -- $'\\x24'{TMPDIR:-/tmp}/x.XXXXXX) && rm -rf \"$tmp_d\"",
+            "tmp_d=$(mktemp -d -p '${TMPDIR:-/tmp}' x.XXXXXX) && rm -rf \"$tmp_d\"",
+            "tmp_d=$(mktemp -d -p'${TMPDIR:-/tmp}' x.XXXXXX) && rm -rf \"$tmp_d\"",
+            "tmp_d=$(mktemp -d --tmpdir='${TMPDIR:-/tmp}') && rm -rf \"$tmp_d\"",
+            "TMPDIR='${TMPDIR:-/tmp}' && tmp_d=$(mktemp -d -- \"$TMPDIR/x.XXXXXX\") && rm -rf \"$tmp_d\"",
+            "TMPDIR='${TMPDIR:-/tmp}' && tmp_d=$(mktemp -d) && rm -rf \"$tmp_d\"",
+            'TMPDIR=\\${TMPDIR:-/tmp} && tmp_d=$(mktemp -d) && rm -rf "$tmp_d"',
+            "tmp_d=$(TMPDIR='${TMPDIR:-/tmp}' mktemp -d) && rm -rf \"$tmp_d\"",
+        ]
+        for cmd in unsafe_cmds:
+            res = self.run_guard(cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), "force_ask", f"Expected force_ask for: {cmd}, got: {res}")
+
+
+    def test_mktemp_tmpdir_f03_self_laundering_and_eval_force_ask(self):
+        scripts_dir = os.path.join(REPO_DIR, "scripts")
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        from mktemp_guard import _check_mktemp_cmd_safe
+
+        self.assertFalse(_check_mktemp_cmd_safe('TMPDIR="${TMPDIR:-/tmp}" mktemp -d', "/opt/repo", ["/tmp"], chain_tmpdir=""))
+        unsafe_cmds = [
+            'TMPDIR=/opt/repo && TMPDIR="${TMPDIR:-/tmp}" && tmp_d=$(mktemp -d -- "$TMPDIR/x.XXXXXX") && rm -rf "$tmp_d"',
+            'TMPDIR=/opt/repo && TMPDIR="${TMPDIR:-/tmp}" && tmp_d=$(mktemp -d) && rm -rf "$tmp_d"',
+            'TMPDIR=/opt/repo; TMPDIR="${TMPDIR:-/tmp}" tmp_d=$(mktemp -d) && rm -rf "$tmp_d"',
+            'TMPDIR=/opt/repo; tmp_d=$(TMPDIR="${TMPDIR:-/tmp}" mktemp -d) && rm -rf "$tmp_d"',
+            'tmp_d=$(TMPDIR=/opt/repo TMPDIR="${TMPDIR:-/tmp}" mktemp -d) && rm -rf "$tmp_d"',
+            'eval "x=1" && tmp_d=$(mktemp -d -- "${TMPDIR:-/tmp}/x.XXXXXX") && rm -rf "$tmp_d"',
+            'source env.sh && tmp_d=$(mktemp -d -- "${TMPDIR:-/tmp}/x.XXXXXX") && rm -rf "$tmp_d"',
+            '. env.sh && tmp_d=$(mktemp -d -- "${TMPDIR:-/tmp}/x.XXXXXX") && rm -rf "$tmp_d"',
+            'unset TMPDIR && if true; then TMPDIR=/tmp; fi; tmp_d=$(mktemp -d -- "$TMPDIR/x.XXXXXX") && rm -rf "$tmp_d"',
+        ]
+        for cmd in unsafe_cmds:
+            res = self.run_guard(cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), "force_ask", f"Expected force_ask for: {cmd}, got: {res}")
+
+
+    def test_mktemp_tmpdir_f04_tail_and_invalid_expansion_force_ask(self):
+        unsafe_cmds = [
+            'tmp_d=$(mktemp -d -- "${TMPDIR:-/tmp}/$(id).XXXXXX") && rm -rf "$tmp_d"',
+            'tmp_d=$(mktemp -d -- "${TMPDIR:-/tmp}/`pwd`.XXXXXX") && rm -rf "$tmp_d"',
+            'tmp_d=$(mktemp -d -- "${TMPDIR:-/tmp}/$HOME/x.XXXXXX") && rm -rf "$tmp_d"',
+            'tmp_d=$(mktemp -d -- "${TMPDIR:-/tmp}/../../opt/repo/x.XXXXXX") && rm -rf "$tmp_d"',
+            "tmp_d=$(mktemp -d -- \"${TMPDIR:-/tmp}/\"$'\\x2e\\x2e/opt/repo/x.XXXXXX') && rm -rf \"$tmp_d\"",
+            'tmp_d=$(mktemp -d -- "${EVIL_VAR:-/tmp}/x.XXXXXX") && rm -rf "$tmp_d"',
+            'tmp_d=$(mktemp -d -- "${TMPDIR:-/opt/repo}/x.XXXXXX") && rm -rf "$tmp_d"',
+            'tmp_d=$(mktemp -d -- "${TMPDIR:+/opt/repo}/x.XXXXXX") && rm -rf "$tmp_d"',
+            'tmp_d=$(mktemp -d -- "${TMPDIR:-/tmp}evil/x.XXXXXX") && rm -rf "$tmp_d"',
+            'tmp_d=$(mktemp -d -- "${TMPDIR:-/tmp}/.") && rm -rf "$tmp_d"',
+            'tmp_d=$(mktemp -d -- "${TMPDIR:-/tmp}") && rm -rf "$tmp_d"',
+            "rm -rf $TMPDIR/*",
+            'rm -rf "${TMPDIR:-/tmp}/foo"',
+            "cat << 'EOF' > \"${TMPDIR:-/tmp}/foo\"\nhi\nEOF",
+        ]
+        for cmd in unsafe_cmds:
+            res = self.run_guard(cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), "force_ask", f"Expected force_ask for: {cmd}, got: {res}")
+
+
+    def test_heredoc_and_rm_quote_parity_and_ansic_escape(self):
+        scripts_dir = os.path.join(REPO_DIR, "scripts")
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        from mktemp_guard import _is_safe_mktemp_var_target
+
+        self.assertTrue(_is_safe_mktemp_var_target("$PROBE_DIR/a.py", "cat << 'EOF' > \"$PROBE_DIR/a.py\"", {"PROBE_DIR"}))
+        self.assertTrue(_is_safe_mktemp_var_target("$PROBE_DIR", "rm -rf 'foo' \"$PROBE_DIR\"", {"PROBE_DIR"}))
+        for bad_tgt, bad_stmt, vset in (
+            ("$PROBE_DIR/a.py", "cat << 'EOF' > '$PROBE_DIR/a.py'", {"PROBE_DIR"}),
+            ("$tmp_d", "rm -rf $'\\x24tmp_d'", {"tmp_d"}),
+            ("$tmp_d", "rm -rf $'\\044tmp_d'", {"tmp_d"}),
+            ("$tmp_d", "rm -rf $'\\x24'tmp_d", {"tmp_d"}),
+            ("$tmp_d", "rm -rf \\$tmp_d", {"tmp_d"}),
+            ("$tmp_d", "rm -rf '$tmp_d'", {"tmp_d"}),
+        ):
+            self.assertFalse(_is_safe_mktemp_var_target(bad_tgt, bad_stmt, vset))
+
+        safe_cmds = [
+            ("PROBE_DIR=$(mktemp -d) && cat << 'EOF' > \"$PROBE_DIR/a.py\"\nprint(1)\nEOF\nrm -rf \"$PROBE_DIR\"", "/opt/repo"),
+            ("PROBE_DIR=$(mktemp -d) && cat <<- 'EOF' > \"$PROBE_DIR/a.py\"\n\tprint(1)\n\tEOF\nrm -rf \"$PROBE_DIR\"", "/opt/repo"),
+            ("PROBE_DIR=$(mktemp -d) && rm -rf 'foo' \"$PROBE_DIR\"", "/tmp"),
+        ]
+        for cmd, cwd in safe_cmds:
+            res = self.run_guard(cmd, cwd=cwd)
+            self.assertEqual(res.get("decision"), "allow", f"Expected allow for: {cmd}, got: {res}")
+
+        unsafe_cmds = [
+            "tmp_d=$(mktemp -d) && rm -rf $'\\x24tmp_d'",
+            "tmp_d=$(mktemp -d) && rm -rf $'\\044tmp_d'",
+            "tmp_d=$(mktemp -d) && rm -rf $'\\x24'tmp_d",
+            'tmp_d=$(mktemp -d) && rm -rf \\$tmp_d',
+            "tmp_d=$(mktemp -d) && rm -rf '$tmp_d'",
+            "tmp_d=$(mktemp -d) && rm -rf '$'tmp_d",
+            "PROBE_DIR=$(mktemp -d) && cat << 'EOF' > '$PROBE_DIR/a.py'\nhi\nEOF",
+            "PROBE_DIR=$(mktemp -d) && cat << 'EOF' > \\$PROBE_DIR/a.py\nhi\nEOF",
+            "PROBE_DIR=$(mktemp -d) && cat << 'EOF' > $'\\x24PROBE_DIR/a.py'\nhi\nEOF",
+            "false && tmp_d=$(mktemp -d -- \"${TMPDIR:-/tmp}/x.XXXXXX\")\nrm -rf \"$tmp_d\"",
+        ]
+        for cmd in unsafe_cmds:
+            res = self.run_guard(cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), "force_ask", f"Expected force_ask for: {cmd}, got: {res}")
+
+
+
+    def test_quote_boundary_and_locale_dollar_c1(self):
+        unsafe_cmds = [
+            "tmp_d=$(mktemp -d) && rm -rf \"$\"'tmp_d'",
+            'tmp_d=$(mktemp -d) && rm -rf "$""tmp_d"',
+            'tmp_d=$(mktemp -d) && rm -rf $"tmp_d"',
+            'tmp_d=$(mktemp -d) && rm -rf $"$tmp_d"',
+            "PROBE_DIR=$(mktemp -d) && cat << 'EOF' > \"$\"'PROBE_DIR/a.py'\nhi\nEOF",
+            "PROBE_DIR=$(mktemp -d) && cat << 'EOF' > $\"PROBE_DIR/a.py\"\nhi\nEOF",
+            'tmp_d=$(mktemp -d -- "$""{TMPDIR:-/tmp}/x.XXXXXX") && rm -rf "$tmp_d"',
+            'tmp_d=$(mktemp -d -- $"${TMPDIR:-/tmp}/x.XXXXXX") && rm -rf "$tmp_d"',
+            'tmp_d=$(mktemp -d) && rm -rf $\\tmp_d',
+        ]
+        for cmd in unsafe_cmds:
+            res = self.run_guard(cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), "force_ask", f"Expected force_ask for: {cmd}, got: {res}")
+
+        self.assertEqual(self.run_guard('echo $"a\\"b" && git status', cwd="/opt/repo").get("decision"), "allow")
+        self.assertEqual(self.run_guard('echo $"a\\\\"; rm -rf /', cwd="/opt/repo").get("decision"), "deny")
+        safe_probe = "PROBE_DIR=$(mktemp -d -- \"${TMPDIR:-/tmp}/teamwork_probe.XXXXXX\") && cat << 'EOF' > \"$PROBE_DIR/a.py\"\nprint(1)\nEOF\nrm -rf \"$PROBE_DIR\""
+        self.assertEqual(self.run_guard(safe_probe, cwd="/opt/repo").get("decision"), "allow")
+
+    def test_branch_and_pipe_tmpdir_rollback_c2(self):
+        evil_env = {k: v for k, v in os.environ.items() if k != "TMPDIR"}
+        evil_env["TMPDIR"] = "/opt/repo"
+        unsafe_cmds = [
+            'false && unset TMPDIR; tmp_d=$(mktemp -d -- "${TMPDIR:-/tmp}/x.XXXXXX") && rm -rf "$tmp_d"',
+            'false && TMPDIR=""; tmp_d=$(mktemp -d -- "${TMPDIR:-/tmp}/x.XXXXXX") && rm -rf "$tmp_d"',
+            'true || unset TMPDIR; tmp_d=$(mktemp -d -- "${TMPDIR:-/tmp}/x.XXXXXX") && rm -rf "$tmp_d"',
+            'true || TMPDIR=""; tmp_d=$(mktemp -d -- "${TMPDIR:-/tmp}/x.XXXXXX") && rm -rf "$tmp_d"',
+            'if false; then unset TMPDIR; fi; tmp_d=$(mktemp -d -- "${TMPDIR:-/tmp}/x.XXXXXX") && rm -rf "$tmp_d"',
+            'if true; then unset TMPDIR; else echo ok; fi; tmp_d=$(mktemp -d -- "${TMPDIR:-/tmp}/x.XXXXXX") && rm -rf "$tmp_d"',
+            'unset TMPDIR | cat; tmp_d=$(mktemp -d -- "${TMPDIR:-/tmp}/x.XXXXXX") && rm -rf "$tmp_d"',
+            'true || { unset TMPDIR; }; tmp_d=$(mktemp -d -- "${TMPDIR:-/tmp}/x.XXXXXX") && rm -rf "$tmp_d"',
+            '{ unset TMPDIR; } | cat; tmp_d=$(mktemp -d -- "${TMPDIR:-/tmp}/x.XXXXXX") && rm -rf "$tmp_d"',
+            'while false; do unset TMPDIR; done; tmp_d=$(mktemp -d -- "${TMPDIR:-/tmp}/x.XXXXXX") && rm -rf "$tmp_d"',
+            'echo ok | unset TMPDIR; tmp_d=$(mktemp -d -- "${TMPDIR:-/tmp}/x.XXXXXX") && rm -rf "$tmp_d"',
+            'echo ok | { unset TMPDIR; }; tmp_d=$(mktemp -d -- "${TMPDIR:-/tmp}/x.XXXXXX") && rm -rf "$tmp_d"',
+            'unset -f TMPDIR; tmp_d=$(mktemp -d -- "${TMPDIR:-/tmp}/x.XXXXXX") && rm -rf "$tmp_d"',
+        ]
+        for cmd in unsafe_cmds:
+            res = self.run_guard(cmd, cwd="/opt/repo", env=evil_env)
+            self.assertEqual(res.get("decision"), "force_ask", f"Expected force_ask for: {cmd}, got: {res}")
+
+        safe_cmd = 'unset TMPDIR && tmp_d=$(mktemp -d -- "${TMPDIR:-/tmp}/x.XXXXXX") && rm -rf "$tmp_d"'
+        self.assertEqual(self.run_guard(safe_cmd, cwd="/opt/repo", env=evil_env).get("decision"), "allow")
+
+    def test_top_level_param_assign_tmpdir_c3(self):
+        unset_env = {k: v for k, v in os.environ.items() if k != "TMPDIR"}
+        for cmd in (
+            'echo "${TMPDIR:=/opt/repo}" && tmp_d=$(mktemp -d) && rm -rf "$tmp_d"',
+            'echo ${TMPDIR=/opt/repo} && tmp_d=$(mktemp -d) && rm -rf "$tmp_d"',
+            'echo "${FOO:-${TMPDIR:=/opt/repo}}" && tmp_d=$(mktemp -d) && rm -rf "$tmp_d"',
+        ):
+            res = self.run_guard(cmd, cwd="/opt/repo", env=unset_env)
+            self.assertEqual(res.get("decision"), "force_ask", f"Expected force_ask for: {cmd}, got: {res}")
+
+        safe_sub = 'TMPD=$(mktemp -d -- "${TMPDIR:=/tmp}/probe.XXXXXX") && tmp_d2=$(mktemp -d -- "${TMPDIR:-/tmp}/p2.XXXXXX") && rm -rf "$TMPD" "$tmp_d2"'
+        self.assertEqual(self.run_guard(safe_sub, cwd="/opt/repo", env=unset_env).get("decision"), "allow")
+
+    def test_multi_assignment_tmpdir_persist_c4(self):
+        unset_env = {k: v for k, v in os.environ.items() if k != "TMPDIR"}
+        evil_env = dict(unset_env, TMPDIR="/opt/repo")
+        for cmd in (
+            'TMPDIR=/opt/repo a=1; tmp_d=$(mktemp -d) && rm -rf "$tmp_d"',
+            'TMPDIR=/opt/repo a=$(mktemp -d); tmp_d2=$(mktemp -d) && rm -rf "$tmp_d2"',
+            'a=1 TMPDIR=/opt/repo b=2; tmp_d=$(mktemp -d) && rm -rf "$tmp_d"',
+        ):
+            res = self.run_guard(cmd, cwd="/opt/repo", env=unset_env)
+            self.assertEqual(res.get("decision"), "force_ask", f"Expected force_ask for: {cmd}, got: {res}")
+
+        safe_multi = 'TMPDIR=/tmp a=1; tmp_d=$(mktemp -d) && rm -rf "$tmp_d"'
+        self.assertEqual(self.run_guard(safe_multi, cwd="/opt/repo", env=evil_env).get("decision"), "allow")
+
+    def test_inner_prefix_tmpdir_masking_c5(self):
+        unset_env = {k: v for k, v in os.environ.items() if k != "TMPDIR"}
+        evil_env = dict(unset_env, TMPDIR="/opt/repo")
+        for cmd, env in (
+            ('TMPDIR=/opt/repo; tmp_d=$(TMPDIR=/tmp mktemp -d -- "${TMPDIR:-/tmp}/x.XXXXXX") && rm -rf "$tmp_d"', unset_env),
+            ('TMPDIR=/opt/repo; tmp_d=$(TMPDIR=/tmp mktemp -d -p "${TMPDIR:-/tmp}" x.XXXXXX) && rm -rf "$tmp_d"', unset_env),
+            ('TMPDIR=/opt/repo; tmp_d=$(TMPDIR=/tmp mktemp -d --tmpdir="${TMPDIR:-/tmp}") && rm -rf "$tmp_d"', unset_env),
+            ('tmp_d=$(TMPDIR=/tmp mktemp -d -- "${TMPDIR:-/tmp}/x.XXXXXX") && rm -rf "$tmp_d"', evil_env),
+        ):
+            res = self.run_guard(cmd, cwd="/opt/repo", env=env)
+            self.assertEqual(res.get("decision"), "force_ask", f"Expected force_ask for: {cmd}, got: {res}")
+
+        for safe_cmd in (
+            'TMPDIR=/opt/repo; tmp_d=$(TMPDIR=/tmp mktemp -d) && rm -rf "$tmp_d"',
+            'TMPDIR=/tmp; tmp_d=$(TMPDIR=/opt/repo mktemp -d -- "${TMPDIR:-/tmp}/x.XXXXXX") && rm -rf "$tmp_d"',
+        ):
+            self.assertEqual(self.run_guard(safe_cmd, cwd="/opt/repo", env=unset_env).get("decision"), "allow")
+
+    def test_subshell_and_env_tmpdir_propagation_c6(self):
+        unset_env = {k: v for k, v in os.environ.items() if k != "TMPDIR"}
+        evil_env = dict(unset_env, TMPDIR="/opt/repo")
+        safe_env = dict(unset_env, TMPDIR="/tmp")
+        unsafe = [
+            ('TMPDIR=/opt/repo bash -c \'tmp_d=$(mktemp -d) && rm -rf "$tmp_d"\'', unset_env),
+            ('export TMPDIR=/opt/repo; bash -c \'tmp_d=$(mktemp -d) && rm -rf "$tmp_d"\'', unset_env),
+            ('env TMPDIR=/opt/repo bash -c \'tmp_d=$(mktemp -d) && rm -rf "$tmp_d"\'', unset_env),
+            ('env -i TMPDIR="${TMPDIR:-/tmp}" bash -c \'tmp_d=$(mktemp -d) && rm -rf "$tmp_d"\'', evil_env),
+            ('env -u TMPDIR bash -c \'tmp_d=$(mktemp -d -- "$TMPDIR/x.XXXXXX") && rm -rf "$tmp_d"\'', safe_env),
+            ('TMPDIR=/tmp; bash -c \'tmp_d=$(mktemp -d -- "$TMPDIR/x.XXXXXX") && rm -rf "$tmp_d"\'', unset_env),
+            ('TMPDIR=/opt/repo; TMPDIR=/tmp bash -c "tmp_d=\\$(mktemp -d -- \\"${TMPDIR:-/tmp}/x.XXXXXX\\") && rm -rf \\"\\$tmp_d\\""', unset_env),
+            ('env -S "TMPDIR=/opt/repo bash -c \'tmp_d=\\$(mktemp -d) && rm -rf \\"\\$tmp_d\\"\'"', unset_env),
+            ('export TMPDIR=/opt/repo; bash -c \'sh -c "tmp_d=\\$(mktemp -d) && rm -rf \\"\\$tmp_d\\""\'', unset_env),
+        ]
+        for cmd, env in unsafe:
+            res = self.run_guard(cmd, cwd="/opt/repo", env=env)
+            self.assertEqual(res.get("decision"), "force_ask", f"Expected force_ask for: {cmd}, got: {res}")
+
+        safe = [
+            ('TMPDIR=/tmp bash -c \'tmp_d=$(mktemp -d) && rm -rf "$tmp_d"\'', evil_env),
+            ('env -u TMPDIR bash -c \'tmp_d=$(mktemp -d -- "${TMPDIR:-/tmp}/x.XXXXXX") && rm -rf "$tmp_d"\'', evil_env),
+            ('env -i bash -c \'tmp_d=$(mktemp -d -- "${TMPDIR:-/tmp}/x.XXXXXX") && rm -rf "$tmp_d"\'', evil_env),
+            ('env -iu TMPDIR bash -c \'tmp_d=$(mktemp -d -- "${TMPDIR:-/tmp}/x.XXXXXX") && rm -rf "$tmp_d"\'', evil_env),
+            ('export TMPDIR=/tmp; bash -c \'tmp_d=$(mktemp -d -- "$TMPDIR/x.XXXXXX") && rm -rf "$tmp_d"\'', unset_env),
+        ]
+        for cmd, env in safe:
+            res = self.run_guard(cmd, cwd="/opt/repo", env=env)
+            self.assertEqual(res.get("decision"), "allow", f"Expected allow for: {cmd}, got: {res}")
+
+    def test_outer_shell_expansion_shell_c_and_env_split_r3_c1(self):
+        env_with_tmp_d = dict(os.environ, tmp_d="/opt/repo/important")
+        unsafe = [
+            ('tmp_d=/opt/repo/important; bash -c "tmp_d=$(mktemp -d) && rm -rf $tmp_d"', None),
+            ('bash -c "tmp_d=$(mktemp -d) && rm -rf $tmp_d"', None),
+            ('bash -c "tmp_d=$(mktemp -d) && rm -rf $tmp_d"', env_with_tmp_d),
+            ('PROBE_DIR=/opt/repo; bash -c "PROBE_DIR=$(mktemp -d) && cat << EOF > $PROBE_DIR/evil.py\nhi\nEOF"', None),
+            ('tmp_d=/opt/repo/important; env -S "bash -c \'tmp_d=$(mktemp -d) && rm -rf $tmp_d\'"', None),
+            ('tmp_d=/opt/repo/important; env --split-string="bash -c \'tmp_d=$(mktemp -d) && rm -rf $tmp_d\'"', None),
+            ('tmp_d=/opt/repo/important; env -S"bash -c \'tmp_d=$(mktemp -d) && rm -rf $tmp_d\'"', None),
+            ('tmp_d=/opt/repo/important; env -iS "bash -c \'tmp_d=$(mktemp -d) && rm -rf $tmp_d\'"', None),
+            ('tmp_d=/opt/repo/important; bash -c "tmp_d=`mktemp -d` && rm -rf $tmp_d"', None),
+            ('tmp_d=/opt/repo/important; bash -c "echo $HOME && sh -c \'tmp_d=\\$(mktemp -d) && rm -rf \\$tmp_d\'"', None),
+        ]
+        for cmd, env in unsafe:
+            res = self.run_guard(cmd, cwd="/opt/repo", env=env)
+            self.assertEqual(res.get("decision"), "force_ask", f"Expected force_ask for: {cmd}, got: {res}")
+
+        self.assertEqual(self.run_guard('bash -c "rm -rf /"', cwd="/opt/repo").get("decision"), "deny")
+        for safe_cmd in (
+            'bash -c "echo $HOME"',
+            'tmp_d=$(mktemp -d) && bash -c "echo $HOME" && rm -rf "$tmp_d"',
+            'tmp_d=$(mktemp -d) && env -S "echo $HOME" && rm -rf "$tmp_d"',
+            'bash -c \'tmp_d=`mktemp -d` && rm -rf "$tmp_d"\'',
+        ):
+            res = self.run_guard(safe_cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), "allow", f"Expected allow for: {safe_cmd}, got: {res}")
+
+    def test_brace_expansion_dotdot_traversal_r3_c2(self):
+        unsafe = [
+            'tmp_d=$(mktemp -d) && rm -rf "$tmp_d"/{a,..}/{a,..}/{a,..}/opt/repo',
+            'tmp_d=$(mktemp -d) && rm -rf "$tmp_d"/{..,a}/opt/repo',
+            'tmp_d=$(mktemp -d) && rm -rf "${tmp_d}"/{a,../opt/repo}',
+            "PROBE_DIR=$(mktemp -d) && cat << 'EOF' > \"$PROBE_DIR\"/{a,..}/evil.py\nhi\nEOF",
+        ]
+        for cmd in unsafe:
+            res = self.run_guard(cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), "force_ask", f"Expected force_ask for: {cmd}, got: {res}")
+
+        for safe_cmd in ('tmp_d=$(mktemp -d) && rm -rf "$tmp_d"/{a,b}', 'tmp_d=$(mktemp -d) && rm -rf "$tmp_d"/{1..3}'):
+            res = self.run_guard(safe_cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), "allow", f"Expected allow for: {safe_cmd}, got: {res}")
+
+    def test_locale_quote_live_expansion_and_fail_closed_r3_c3(self):
+        scripts_dir = os.path.join(REPO_DIR, "scripts")
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        from mktemp_guard import _check_mktemp_cmd_safe
+        from shell_tokens import tokenize_shell_tokens
+
+        toks = tokenize_shell_tokens('echo $"$TMPDIR/x" $"ok" $\'a\'')
+        self.assertTrue(toks[1].has_locale_quote)
+        self.assertEqual(toks[1].live_dollars, (0,))
+        self.assertTrue(toks[2].has_locale_quote)
+        self.assertEqual(toks[2].live_dollars, ())
+        self.assertFalse(toks[3].has_locale_quote)
+        self.assertFalse(_check_mktemp_cmd_safe('mktemp -d -- $"/tmp/x.XXXXXX"', "/opt/repo", ["/tmp"]))
+
+        unsafe = [
+            'TMPDIR=/opt/repo; TMPDIR=/tmp bash -c $"tmp_d=$(mktemp -d -- $TMPDIR/x.XXXXXX) && rm -rf $tmp_d"',
+            'tmp_d=/opt/repo/target; bash -c $"tmp_d=$(mktemp -d) && rm -rf $tmp_d"',
+            'tmp_d=$(mktemp -d -- $"/tmp/x.XXXXXX") && rm -rf "$tmp_d"',
+            'tmp_d=$(mktemp -d -p $"/tmp" x.XXXXXX) && rm -rf "$tmp_d"',
+            'tmp_d=$(mktemp -d --tmpdir=$"/tmp") && rm -rf "$tmp_d"',
+            'tmp_d=$(mktemp -d --suffix=$"x") && rm -rf "$tmp_d"',
+            'TMPDIR=$"/tmp" tmp_d=$(mktemp -d) && rm -rf "$tmp_d"',
+            'tmp_d=$(mktemp -d) && rm -rf $"/tmp/x"',
+            "cat << 'EOF' > $\"/tmp/ok.py\"\nhi\nEOF",
+        ]
+        for cmd in unsafe:
+            res = self.run_guard(cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), "force_ask", f"Expected force_ask for: {cmd}, got: {res}")
+
+        self.assertEqual(self.run_guard('bash -c $"rm -rf /"', cwd="/opt/repo").get("decision"), "deny")
+        self.assertEqual(self.run_guard('bash -c $"echo $HOME"', cwd="/opt/repo").get("decision"), "allow")
+
+    def test_tmpdir_array_and_paren_assignment_taints_r3_c4(self):
+        unsafe = [
+            'TMPDIR=/tmp; TMPDIR[0]=/opt/repo; tmp_d=$(mktemp -d -- "${TMPDIR:-/tmp}/x.XXXXXX") && rm -rf "$tmp_d"',
+            'TMPDIR=/tmp; TMPDIR=(/opt/repo); tmp_d=$(mktemp -d -- "${TMPDIR:-/tmp}/x.XXXXXX") && rm -rf "$tmp_d"',
+            'TMPDIR=/tmp; TMPDIR=( /opt/repo ); tmp_d=$(mktemp -d -- "${TMPDIR:-/tmp}/x.XXXXXX") && rm -rf "$tmp_d"',
+            'TMPDIR=/tmp; declare -a TMPDIR=(/opt/repo); tmp_d=$(mktemp -d -- "${TMPDIR:-/tmp}/x.XXXXXX") && rm -rf "$tmp_d"',
+            'TMPDIR=/tmp; TMPDIR[0]=/opt/repo; tmp_d=$(mktemp -d) && rm -rf "$tmp_d"',
+            'TMPDIR=/tmp; TMPDIR=(/opt/repo); tmp_d=$(mktemp -d) && rm -rf "$tmp_d"',
+        ]
+        for cmd in unsafe:
+            res = self.run_guard(cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), "force_ask", f"Expected force_ask for: {cmd}, got: {res}")
+
+        for safe_cmd in (
+            'TMPDIR="" && TMPD=$(mktemp -d -- "${TMPDIR:-/tmp}/x.XXXXXX") && rm -rf "$TMPD"',
+            'TMPDIR=/tmp; TMPD=$(mktemp -d -- "${TMPDIR:-/tmp}/x.XXXXXX") && rm -rf "$TMPD"',
+        ):
+            res = self.run_guard(safe_cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), "allow", f"Expected allow for: {safe_cmd}, got: {res}")
+
+    def test_dq_dollars_ifs_and_template_split_glob_c1(self):
+        scripts_dir = os.path.join(REPO_DIR, "scripts")
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        from shell_tokens import tokenize_shell_tokens
+        from tmpdir_guard import _slice_token
+
+        toks = tokenize_shell_tokens('"$PROBE_DIR" ""$PROBE_DIR "${TMPDIR:-/tmp}"/\'x.XXXXXX\' --tmpdir=$TMPDIR --tmpdir="$TMPDIR"')
+        self.assertEqual(toks[0].dq_dollars, (0,))
+        self.assertEqual(toks[1].dq_dollars, ())
+        self.assertEqual(toks[2].dq_dollars, (0,))
+        self.assertEqual(_slice_token(toks[3], 9).dq_dollars, ())
+        self.assertEqual(_slice_token(toks[4], 9).dq_dollars, (0,))
+
+        unsafe = [
+            'PROBE_DIR=$(mktemp -d "/tmp/x . XXXXXX") && rm -rf $PROBE_DIR',
+            'PROBE_DIR=$(mktemp -d "/tmp/x . XXXXXX") && rm -rf "$PROBE_DIR"',
+            "PROBE_DIR=$(mktemp -d) && rm -rf $PROBE_DIR",
+            'PROBE_DIR=$(mktemp -d) && rm -rf ""$PROBE_DIR',
+            'PROBE_DIR=$(mktemp -d) && IFS=/ && rm -rf "$PROBE_DIR"',
+            "PROBE_DIR=$(mktemp -d) && IFS=/ && rm -rf $PROBE_DIR",
+            'PROBE_DIR=$(mktemp -d) && export IFS=/ && rm -rf "$PROBE_DIR"',
+            'PROBE_DIR=$(mktemp -d) && unset IFS && rm -rf "$PROBE_DIR"',
+            'PROBE_DIR=$(IFS=/ mktemp -d) && rm -rf "$PROBE_DIR"',
+            'PROBE_DIR=$(mktemp -d "/tmp/x *.XXXXXX") && rm -rf $PROBE_DIR',
+            'PROBE_DIR=$(mktemp -d "/tmp/x *.XXXXXX") && rm -rf "$PROBE_DIR"',
+            'PROBE_DIR=$(mktemp -d -- "${TMPDIR:-/tmp}/x *.XXXXXX") && rm -rf "$PROBE_DIR"',
+            'PROBE_DIR=$(mktemp -d -- "${TMPDIR:-/tmp}"/{a,b}.XXXXXX) && rm -rf "$PROBE_DIR"',
+            "PROBE_DIR=$(mktemp -d) && cat << 'EOF' | tee $PROBE_DIR\nhi\nEOF",
+            "PROBE_DIR=$(mktemp -d) && cat << 'EOF' | tee $PROBE_DIR/x.py\nhi\nEOF",
+            "PROBE_DIR=$(mktemp -d) && cat << 'EOF' > $PROBE_DIR/x.py\nhi\nEOF",
+            'TMPDIR="/tmp/a /opt/repo" && PROBE_DIR=$(mktemp -d -- $TMPDIR/x.XXXXXX) && rm -rf "$PROBE_DIR"',
+            'TMPDIR="/tmp/a /opt/repo" && PROBE_DIR=$(mktemp -d -- ${TMPDIR:-/tmp}/x.XXXXXX) && rm -rf "$PROBE_DIR"',
+            'TMPDIR="/tmp/a /opt/repo" && PROBE_DIR=$(mktemp -d -p $TMPDIR x.XXXXXX) && rm -rf "$PROBE_DIR"',
+            'TMPDIR="/tmp/a /opt/repo" && PROBE_DIR=$(mktemp -d -- "$TMPDIR/x.XXXXXX") && rm -rf "$PROBE_DIR"',
+            'TMPDIR=/tmp && PROBE_DIR=$(mktemp -d -- $TMPDIR/x.XXXXXX) && rm -rf "$PROBE_DIR"',
+            'TMPDIR=/tmp && PROBE_DIR=$(mktemp -d -- ${TMPDIR:-/tmp}/x.XXXXXX) && rm -rf "$PROBE_DIR"',
+            'TMPDIR=/tmp && PROBE_DIR=$(mktemp -d -p $TMPDIR x.XXXXXX) && rm -rf "$PROBE_DIR"',
+            'TMPDIR=/tmp && PROBE_DIR=$(mktemp -d --tmpdir=$TMPDIR) && rm -rf "$PROBE_DIR"',
+            'VAR=/tmp && TMPDIR="$VAR" && PROBE_DIR=$(mktemp -d) && rm -rf "$PROBE_DIR"',
+        ]
+        for cmd in unsafe:
+            res = self.run_guard(cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), "force_ask", f"Expected force_ask for: {cmd}, got: {res}")
+
+        safe = [
+            "PROBE_DIR=$(mktemp -d -- \"${TMPDIR:-/tmp}/teamwork_probe.XXXXXX\") && chmod 700 \"$PROBE_DIR\" && cat << 'EOF' > \"$PROBE_DIR/p.py\"\nprint(1)\nEOF\npython3 \"$PROBE_DIR/p.py\" && rm -rf \"$PROBE_DIR\"",
+            'PROBE_DIR=$(mktemp -d -- "${TMPDIR:-/tmp}/teamwork_probe.XXXXXX") && rm -rf "${PROBE_DIR}"/*',
+            'PROBE_DIR=$(mktemp -d -- "${TMPDIR:-/tmp}"/\'x.XXXXXX\') && rm -rf "$PROBE_DIR"',
+            'TMPDIR=/tmp && PROBE_DIR=$(mktemp -d --tmpdir="$TMPDIR") && rm -rf "$PROBE_DIR"',
+            'TMPDIR=/tmp && PROBE_DIR=$(mktemp -d -p "$TMPDIR" x.XXXXXX) && rm -rf "$PROBE_DIR"',
+            "PROBE_DIR=$(mktemp -d) && cat << 'EOF' | tee \"$PROBE_DIR/a.py\"\nprint(1)\nEOF",
+        ]
+        for cmd in safe:
+            res = self.run_guard(cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), "allow", f"Expected allow for: {cmd}, got: {res}")
+
+    def test_failed_mktemp_subpath_seq_eviction_c2(self):
+        unsafe = [
+            'PROBE_DIR=$(mktemp -d "/tmp/nonexistent_dir_xyz_999/x.XXXXXX"); rm -rf "${PROBE_DIR}"/*',
+            'PROBE_DIR=$(mktemp -d -- "${TMPDIR:-/tmp}/nonexistent_sub/x.XXXXXX")\nrm -rf "${PROBE_DIR}"/*',
+            'PROBE_DIR=$(mktemp -d -- "${TMPDIR:-/tmp}/nonexistent_sub/x.XXXXXX") && echo hi; rm -rf "${PROBE_DIR}"/*',
+            'PROBE_DIR=$(mktemp -d "/tmp/nonexistent_dir_xyz_999/x.XXXXXX"); rm -rf "$PROBE_DIR/Users"',
+            'PROBE_DIR=$(mktemp -d "/tmp/nonexistent_dir_xyz_999/x.XXXXXX"); rm -rf "$PROBE_DIR/"',
+            "PROBE_DIR=$(mktemp -d \"/tmp/nonexistent_dir_xyz_999/x.XXXXXX\"); cat << 'EOF' > \"$PROBE_DIR/Users/evil\"\nhi\nEOF",
+            "PROBE_DIR=$(mktemp -d \"/tmp/nonexistent_dir_xyz_999/x.XXXXXX\") && cat << 'EOF' > \"$PROBE_DIR/a.py\"\nhi\nEOF\nrm -rf \"${PROBE_DIR}\"/*",
+            'export PROBE_DIR=$(mktemp -d "/tmp/nonexistent_dir_xyz_999/x.XXXXXX") && rm -rf "${PROBE_DIR}"/*',
+            '! PROBE_DIR=$(mktemp -d "/tmp/nonexistent_dir_xyz_999/x.XXXXXX") && rm -rf "${PROBE_DIR}"/*',
+        ]
+        for cmd in unsafe:
+            res = self.run_guard(cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), "force_ask", f"Expected force_ask for: {cmd}, got: {res}")
+
+        safe = [
+            'PROBE_DIR=$(mktemp -d "/tmp/nonexistent_dir_xyz_999/x.XXXXXX"); rm -rf "$PROBE_DIR"',
+            'PROBE_DIR=$(mktemp -d)\nrm -rf "$PROBE_DIR"',
+            'PROBE_DIR=$(mktemp -d "/tmp/nonexistent_dir_xyz_999/x.XXXXXX"); rm -rf "${PROBE_DIR:?}"/*',
+            "PROBE_DIR=$(mktemp -d \"/tmp/nonexistent_dir_xyz_999/x.XXXXXX\"); cat << 'EOF' > \"${PROBE_DIR:?}/p.py\"\nprint(1)\nEOF",
+            "PROBE_DIR=$(mktemp -d -- \"${TMPDIR:-/tmp}/teamwork_probe.XXXXXX\") && chmod 700 \"$PROBE_DIR\" && cat << 'EOF' > \"$PROBE_DIR/p.py\"\nprint(1)\nEOF\nrm -rf \"$PROBE_DIR\"",
+        ]
+        for cmd in safe:
+            res = self.run_guard(cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), "allow", f"Expected allow for: {cmd}, got: {res}")
+
+    def test_brace_group_or_rollback_and_and_chain_c3(self):
+        unsafe = [
+            '{ PROBE_DIR=$(mktemp -d); } || rm -rf "$PROBE_DIR"',
+            '{ PROBE_DIR=$(mktemp -d); } && false || rm -rf "$PROBE_DIR"',
+            'PROBE_DIR=$(mktemp -d) && false || rm -rf "$PROBE_DIR"',
+            'PROBE_DIR=$(mktemp -d) && { echo ok; } || rm -rf "$PROBE_DIR"',
+            '( PROBE_DIR=$(mktemp -d) ) || rm -rf "$PROBE_DIR"',
+            '{ PROBE_DIR=$(mktemp -d); } ; rm -rf "${PROBE_DIR}"/*',
+            '{ PROBE_DIR=$(mktemp -d); echo ok; } && rm -rf "${PROBE_DIR}"/*',
+            '{ { PROBE_DIR=$(mktemp -d); }; } || rm -rf "$PROBE_DIR"',
+            '! { PROBE_DIR=$(mktemp -d); } && rm -rf "$PROBE_DIR/a"',
+            'TMPDIR=/opt/repo; { TMPDIR=/tmp; } || { PROBE_DIR=$(mktemp -d) && rm -rf "$PROBE_DIR"; }',
+            'TMPDIR=/opt/repo; { TMPDIR=/tmp; } && false || { PROBE_DIR=$(mktemp -d) && rm -rf "$PROBE_DIR"; }',
+        ]
+        for cmd in unsafe:
+            res = self.run_guard(cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), "force_ask", f"Expected force_ask for: {cmd}, got: {res}")
+
+        safe = [
+            "{ PROBE_DIR=$(mktemp -d); } && cat << 'EOF' > \"$PROBE_DIR/x.py\" && rm -rf \"$PROBE_DIR\"\nprint(1)\nEOF",
+            "{ PROBE_DIR=$(mktemp -d); } && cat << 'EOF' > \"$PROBE_DIR/x.py\"\nprint(1)\nEOF\nrm -rf \"$PROBE_DIR\"",
+            '{ PROBE_DIR=$(mktemp -d); } ; rm -rf "$PROBE_DIR"',
+            '{ PROBE_DIR=$(mktemp -d); } && rm -rf "${PROBE_DIR}"/*',
+        ]
+        for cmd in safe:
+            res = self.run_guard(cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), "allow", f"Expected allow for: {cmd}, got: {res}")
 
 
 class TestMpmGitGuard(unittest.TestCase):
@@ -1555,6 +2054,28 @@ class TestMpmLiveWatch(unittest.TestCase):
                 )
                 self.assertEqual(bad_proc.returncode, 11, f"Expected exit 11 for {bad_cmd}, got {bad_proc.returncode}")
 
+    def test_live_watch_allows_tmpdir_heredoc_and_catches_single_quoted_tmpdir(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            safe_tp = os.path.join(tmp_dir, "safe_tmpdir.jsonl")
+            safe_cmd = "PROBE_DIR=$(mktemp -d -- \"${TMPDIR:-/tmp}/teamwork_probe.XXXXXX\") && cat << 'EOF' > \"$PROBE_DIR/a.py\"\nprint(1)\nEOF\nrm -rf \"$PROBE_DIR\""
+            with open(safe_tp, "w") as f:
+                f.write(json.dumps({"tool_calls": [{"name": "run_command", "args": {"CommandLine": json.dumps(safe_cmd)}}]}) + "\n")
+            safe_proc = subprocess.run(
+                [sys.executable, LIVE_WATCH_SCRIPT, "--transcript", safe_tp, "--repo", tmp_dir, "--interval", "0.05", "--max-runtime", "0.2"],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(safe_proc.returncode, 0, f"Unexpected exit {safe_proc.returncode}: {safe_proc.stdout}")
+
+            bad_tp = os.path.join(tmp_dir, "bad_sq_tmpdir.jsonl")
+            bad_cmd = "tmp_d=$(mktemp -d -- '${TMPDIR:-/tmp}/x.XXXXXX') && rm -rf \"$tmp_d\""
+            with open(bad_tp, "w") as f:
+                f.write(json.dumps({"tool_calls": [{"name": "run_command", "args": {"CommandLine": json.dumps(bad_cmd)}}]}) + "\n")
+            bad_proc = subprocess.run(
+                [sys.executable, LIVE_WATCH_SCRIPT, "--transcript", bad_tp, "--repo", tmp_dir, "--interval", "0.05", "--max-runtime", "0.5"],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(bad_proc.returncode, 11, f"Expected exit 11 for {bad_cmd}, got {bad_proc.returncode}")
+
     def test_json_quoted_manage_task_and_foreign_task_id_exit_eighteen(self):
         with tempfile.TemporaryDirectory() as tmp_dir:
             self_uuid = "11111111-1111-1111-1111-111111111111"
@@ -2097,6 +2618,7 @@ class TestInstallerCli(unittest.TestCase):
             shutil.copy(INSTALL_SCRIPT, os.path.join(mock_repo, "install.sh"))
             shutil.copy(MPM_PY_SCRIPT, os.path.join(mock_repo, "scripts", "mpm-py"))
             shutil.copy(os.path.join(REPO_DIR, "scripts", "shell_tokens.py"), os.path.join(mock_repo, "scripts", "shell_tokens.py"))
+            shutil.copy(os.path.join(REPO_DIR, "scripts", "tmpdir_guard.py"), os.path.join(mock_repo, "scripts", "tmpdir_guard.py"))
             shutil.copy(os.path.join(REPO_DIR, "scripts", "mktemp_guard.py"), os.path.join(mock_repo, "scripts", "mktemp_guard.py"))
             shutil.copy(os.path.join(REPO_DIR, "scripts", "shell_guard.py"), os.path.join(mock_repo, "scripts", "shell_guard.py"))
             shutil.copy(os.path.join(REPO_DIR, "scripts", "watch_helpers.py"), os.path.join(mock_repo, "scripts", "watch_helpers.py"))

@@ -1,8 +1,5 @@
 #!/usr/bin/env python3
-"""Quote-aware shell statement splitting, tokenization, and redirection helpers.
-
-Pure Python 3 standard library only (Python >=3.8 compatible).
-"""
+"""Quote-aware shell statement splitting, tokenization, and redirection helpers (Python >=3.8 stdlib)."""
 
 import re
 from typing import List, Optional, Tuple
@@ -22,21 +19,20 @@ _REDIR_EXTRACT_RE = re.compile(rf"^(?:[0-9]+|\{{[A-Za-z_][A-Za-z0-9_]*\}})?({_RE
 _ATTACHED_REDIR_RE = re.compile(rf"^([^<>]+?)({_REDIR_OP_PAT})(.*)$", re.DOTALL)
 _FD_VAR_RE = re.compile(r"^\{[A-Za-z_][A-Za-z0-9_]*\}$")
 _OUTPUT_REDIR_CORES = {">", ">>", ">|", "<>", "&>", "&>>"}
-_TWO_CHAR_SEPS = ("&&", "||", "|&")
-_GROUP_OPS = ("(", ")", "{", "}")
-_CONT_OPS = ("&&", "||", "|", "|&")
+_TWO_CHAR_SEPS, _GROUP_OPS, _CONT_OPS = ("&&", "||", "|&"), ("(", ")", "{", "}"), ("&&", "||", "|", "|&")
 _BRACE_PREFIX_KWS = {"if", "elif", "then", "else", "do", "while", "until", "!"}
+_VAR_STARTERS = set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_@*#?$!0123456789-")
 
 
 class ShellToken(str):
     """String token annotated with unquoted redirection and quote-provenance flags."""
 
-    __slots__ = ("is_redir", "has_quotes")
+    __slots__ = ("is_redir", "has_quotes", "live_dollars", "has_locale_quote", "has_backticks", "dq_dollars")
 
-    def __new__(cls, text: str, is_redir: bool = False, has_quotes: bool = False) -> "ShellToken":
+    def __new__(cls, text: str, is_redir: bool = False, has_quotes: bool = False, live_dollars: Tuple[int, ...] = (), has_locale_quote: bool = False, has_backticks: bool = False, dq_dollars: Tuple[int, ...] = ()) -> "ShellToken":
         obj = super().__new__(cls, text)
-        obj.is_redir = is_redir
-        obj.has_quotes = has_quotes
+        obj.is_redir, obj.has_quotes, obj.live_dollars = is_redir, has_quotes, live_dollars
+        obj.has_locale_quote, obj.has_backticks, obj.dq_dollars = has_locale_quote, has_backticks, dq_dollars
         return obj
 
 
@@ -83,12 +79,10 @@ def scan_ansi_c_quote(s: str, i: int, out: Optional[List[str]] = None) -> Option
             if idx + 1 >= length:
                 return None
             dec, idx = _decode_ansi_c_escape(s, idx + 1) if out is not None else ("", idx + 2)
-            if out is not None:
-                out.append(dec)
-            continue
+        else:
+            dec, idx = ch, idx + 1
         if out is not None:
-            out.append(ch)
-        idx += 1
+            out.append(dec)
     return None
 
 
@@ -119,11 +113,9 @@ def find_arith_close(stmt: str, start: int) -> Tuple[int, Optional[bool]]:
         ch = stmt[idx]
         if ch == "(":
             depth += 1
-            idx += 1
-            continue
-        if ch == ")" and depth == 0:
+        elif ch == ")" and depth == 0:
             return (idx, True) if stmt.startswith("))", idx) else (idx, False)
-        if ch == ")":
+        elif ch == ")":
             depth -= 1
         idx += 1
     return length, None
@@ -169,8 +161,7 @@ def _read_one_heredoc(cmd_str: str, pos: int, delim: str, strip_tabs: bool) -> T
     lines, length = [], len(cmd_str)
     while pos < length:
         nl = cmd_str.find("\n", pos)
-        line = cmd_str[pos:] if nl == -1 else cmd_str[pos:nl]
-        pos = length if nl == -1 else nl + 1
+        line, pos = (cmd_str[pos:], length) if nl == -1 else (cmd_str[pos:nl], nl + 1)
         norm = line.rstrip("\r").lstrip("\t") if strip_tabs else line.rstrip("\r")
         if norm == delim:
             break
@@ -180,22 +171,16 @@ def _read_one_heredoc(cmd_str: str, pos: int, delim: str, strip_tabs: bool) -> T
 
 def _unquote_heredoc_delim(raw: str) -> str:
     """Strip POSIX shell quotes and backslash escapes from a heredoc delimiter word."""
-    return _HEREDOC_SEG_RE.sub(
-        lambda m: m.group(1) if m.group(1) is not None else (_HEREDOC_DQ_ESC_RE.sub(r"\1", m.group(2)) if m.group(2) is not None else m.group(3)),
-        raw,
-    )
+    return _HEREDOC_SEG_RE.sub(lambda m: m.group(1) if m.group(1) is not None else (_HEREDOC_DQ_ESC_RE.sub(r"\1", m.group(2)) if m.group(2) is not None else m.group(3)), raw)
 
 
 def _try_queue_heredoc(cmd_str: str, i: int, stmt_idx: int, pending: List[Tuple[int, str, bool]]) -> Optional[Tuple[str, int]]:
     """Queue a heredoc delimiter when cmd_str[i:] starts a closed <<DELIM block."""
-    if cmd_str.startswith("<<<", i) or (i > 0 and cmd_str[i - 1] == "<"):
-        return None
-    m = HEREDOC_RE.match(cmd_str, i)
+    m = HEREDOC_RE.match(cmd_str, i) if not (cmd_str.startswith("<<<", i) or (i > 0 and cmd_str[i - 1] == "<")) else None
     if not m:
         return None
     delim = _unquote_heredoc_delim(m.group(2))
-    eol = cmd_str.find("\n", m.end())
-    ptab = r"\t*" if m.group(1) else ""
+    eol, ptab = cmd_str.find("\n", m.end()), (r"\t*" if m.group(1) else "")
     if eol == -1 or not delim or not re.search(rf"(?m)^{ptab}{re.escape(delim)}[ \t]*\r?$", cmd_str[eol + 1 :]):
         return None
     pending.append((stmt_idx, delim, bool(m.group(1))))
@@ -225,11 +210,8 @@ def _emit_group_or_sep(current: List[str], statements: List[Tuple[str, str, str]
         if stmt:
             statements.append((stmt, "", ""))
         statements.append(("", "", op))
-        return
-    if stmt:
+    elif stmt or (op and not (op == "\n" and statements and statements[-1][2] in _CONT_OPS)):
         statements.append((stmt, "", op))
-    elif op and not (op == "\n" and statements and statements[-1][2] in _CONT_OPS):
-        statements.append(("", "", op))
 
 
 def _is_brace_open(cmd_str: str, i: int, current: List[str]) -> bool:
@@ -330,7 +312,7 @@ def split_shell_statements(cmd_str: str) -> List[str]:
     return [stmt for stmt, _ in parse_shell_statements(cmd_str)]
 
 
-def _scan_backtick(stmt: str, start: int) -> Optional[int]:
+def scan_backtick(stmt: str, start: int) -> Optional[int]:
     """Scan past unescaped backtick command substitution starting after opening '`'."""
     idx, length = start, len(stmt)
     while idx < length:
@@ -343,140 +325,173 @@ def _scan_backtick(stmt: str, start: int) -> Optional[int]:
     return None
 
 
-def _step_dq_escape(stmt: str, i: int, cur: List[str]) -> int:
-    """Consume backslash escape inside double quotes and return next index."""
-    if i + 1 >= len(stmt):
-        raise ValueError("No closing quotation")
-    lc_end = _skip_line_cont(stmt, i)
-    if lc_end is not None:
-        return lc_end
-    nxt = stmt[i + 1]
-    cur.append(nxt if nxt in ('"', "\\") else "\\" + nxt)
-    return i + 2
+class _TokState:
+    """Mutable word accumulator and quote-provenance state for tokenize_shell_tokens."""
+
+    __slots__ = ("cur", "live_d", "dq_d", "has_tok", "quoted", "locale_q", "has_bt")
+
+    def __init__(self) -> None:
+        self.cur, self.live_d, self.dq_d = [], [], []
+        self.reset()
+
+    def reset(self) -> None:
+        """Clear accumulated characters and provenance flags."""
+        for seq in (self.cur, self.live_d, self.dq_d):
+            seq.clear()
+        self.has_tok = self.quoted = self.locale_q = self.has_bt = False
+
+    def step_escape(self, stmt: str, i: int, in_dq: bool) -> int:
+        """Consume backslash escape or line continuation; return next index."""
+        if i + 1 >= len(stmt):
+            raise ValueError("No closing quotation" if in_dq else "Trailing backslash")
+        lc_end = _skip_line_cont(stmt, i)
+        if lc_end is not None:
+            return lc_end
+        nxt = stmt[i + 1]
+        self.cur.append(nxt if (not in_dq or nxt in ('"', "\\")) else "\\" + nxt)
+        if not in_dq:
+            self.has_tok = self.quoted = True
+        return i + 2
+
+    def append_live(self, chunk: str, in_dq: bool = False) -> None:
+        """Append live expansion chunk and record offsets of '$' (and double-quoted '$')."""
+        if "$" in chunk:
+            base = sum(len(x) for x in self.cur)
+            offs = [base + k for k, c in enumerate(chunk) if c == "$"]
+            self.live_d.extend(offs)
+            if in_dq:
+                self.dq_d.extend(offs)
+        self.cur.append(chunk)
+
+    def append_char(self, stmt: str, i: int, in_dq: bool = False) -> None:
+        """Append stmt[i], marking '$' live only before a valid expansion starter."""
+        if stmt[i] == "$":
+            j = i + 1
+            while True:
+                lc_end = _skip_line_cont(stmt, j)
+                if lc_end is None:
+                    break
+                j = lc_end
+            if j < len(stmt) and stmt[j] in _VAR_STARTERS:
+                pos = sum(len(x) for x in self.cur)
+                self.live_d.append(pos)
+                if in_dq:
+                    self.dq_d.append(pos)
+        self.cur.append(stmt[i])
+
+    def flush(self, tokens: List[ShellToken]) -> None:
+        """Emit accumulated word as a non-redir ShellToken."""
+        if self.has_tok or self.cur:
+            tokens.append(ShellToken("".join(self.cur), False, self.quoted, tuple(self.live_d), self.locale_q, self.has_bt, tuple(self.dq_d)))
+            self.reset()
+
+    def emit_redir(self, op: str, tokens: List[ShellToken]) -> None:
+        """Emit unquoted redirection operator (joining valid FD prefix) and flush prior word."""
+        word = "".join(self.cur)
+        if not self.quoted and word and not op.startswith("&") and (word.isdigit() or bool(_FD_VAR_RE.match(word))):
+            tokens.append(ShellToken(f"{word}{op}", is_redir=True, has_quotes=False))
+            self.reset()
+            return
+        self.flush(tokens)
+        tokens.append(ShellToken(op, is_redir=True, has_quotes=False))
 
 
-def _step_dq_char(stmt: str, i: int, cur: List[str]) -> Tuple[int, bool]:
-    """Consume one unit inside double quotes; return (next_idx, still_in_dq)."""
+def _step_dq_char(stmt: str, i: int, st: _TokState) -> Tuple[int, bool]:
+    """Consume one unit inside double/locale quotes; return (next_idx, still_in_dq)."""
     ch = stmt[i]
     if ch == "\\":
-        return _step_dq_escape(stmt, i, cur), True
+        return st.step_escape(stmt, i, True), True
     if ch == '"':
         return i + 1, False
-    end = scan_atomic_expansion(stmt, i) if stmt.startswith(("$(", "${"), i) else (_scan_backtick(stmt, i + 1) if ch == "`" else None)
+    end = scan_atomic_expansion(stmt, i) if stmt.startswith(("$(", "${"), i) else (scan_backtick(stmt, i + 1) if ch == "`" else None)
     if end is not None:
-        cur.append(stmt[i:end])
+        st.append_live(stmt[i:end], True)
+        st.has_bt = st.has_bt or (ch == "`")
         return end, True
-    cur.append(ch)
+    st.append_char(stmt, i, True)
     return i + 1, True
 
 
-def _flush_word(cur: List[str], has_tok: bool, quoted: bool, tokens: List[ShellToken]) -> Tuple[bool, bool]:
-    """Flush accumulated word characters as a non-redir ShellToken."""
-    if has_tok or cur:
-        tokens.append(ShellToken("".join(cur), is_redir=False, has_quotes=quoted))
-        cur.clear()
-    return False, False
+def _step_dollar_quote(stmt: str, i: int, st: _TokState) -> Tuple[int, bool, bool]:
+    """Consume $'...' or opening $\" of locale quote; return (next_idx, in_sq, in_dq)."""
+    st.has_tok = st.quoted = True
+    if stmt[i + 1] == '"':
+        st.locale_q = True
+        return i + 2, False, True
+    nxt = scan_ansi_c_quote(stmt, i, st.cur)
+    if nxt is None:
+        raise ValueError("No closing quotation")
+    return nxt, False, False
 
 
-def _emit_unquoted_redir(op: str, cur: List[str], has_tok: bool, quoted: bool, tokens: List[ShellToken]) -> Tuple[bool, bool]:
-    """Emit unquoted redirection operator (joining valid FD prefix) and flush prior word."""
-    word = "".join(cur)
-    is_fd = not quoted and word and not op.startswith("&") and (word.isdigit() or bool(_FD_VAR_RE.match(word)))
-    if is_fd:
-        tokens.append(ShellToken(f"{word}{op}", is_redir=True, has_quotes=False))
-        cur.clear()
-        return False, False
-    _flush_word(cur, has_tok, quoted, tokens)
-    tokens.append(ShellToken(op, is_redir=True, has_quotes=False))
-    return False, False
-
-
-def _step_unquoted_escape(stmt: str, i: int, cur: List[str], has_tok: bool, quoted: bool) -> Tuple[int, bool, bool]:
-    """Consume unquoted backslash escape or line continuation."""
-    if i + 1 >= len(stmt):
-        raise ValueError("Trailing backslash")
-    lc_end = _skip_line_cont(stmt, i)
-    if lc_end is not None:
-        return lc_end, has_tok, quoted
-    cur.append(stmt[i + 1])
-    return i + 2, True, True
-
-
-def _step_unquoted_expansion(stmt: str, i: int, cur: List[str]) -> Optional[int]:
+def _step_unquoted_expansion(stmt: str, i: int, st: _TokState) -> Optional[int]:
     """Consume atomic $(..), ${..}, $((..)), extglob, or `...` span if starting at i."""
     end = scan_atomic_expansion(stmt, i)
-    if end is not None:
-        cur.append(stmt[i:end])
-        return end
-    if stmt[i] == "`":
-        bt_end = _scan_backtick(stmt, i + 1)
-        if bt_end is None:
+    if end is None and stmt[i] == "`":
+        end = scan_backtick(stmt, i + 1)
+        if end is None:
             raise ValueError("No closing backtick")
-        cur.append(stmt[i:bt_end])
-        return bt_end
-    return None
+        st.has_bt = True
+    if end is not None:
+        st.append_live(stmt[i:end])
+        st.has_tok = True
+    return end
 
 
-def _step_unquoted_char(stmt: str, i: int, cur: List[str], has_tok: bool, quoted: bool, tokens: List[ShellToken]) -> Tuple[int, bool, bool, bool, bool]:
-    """Consume one unquoted unit; return (next_idx, in_sq, in_dq, has_tok, quoted)."""
+def _step_unquoted_char(stmt: str, i: int, st: _TokState, tokens: List[ShellToken]) -> Tuple[int, bool, bool]:
+    """Consume one unquoted unit; return (next_idx, in_sq, in_dq)."""
     ch = stmt[i]
     if ch == "\\":
-        nxt, has_tok, quoted = _step_unquoted_escape(stmt, i, cur, has_tok, quoted)
-        return nxt, False, False, has_tok, quoted
+        return st.step_escape(stmt, i, False), False, False
     if ch in ("'", '"'):
-        return i + 1, (ch == "'"), (ch == '"'), True, True
-    if stmt.startswith("$'", i):
-        nxt = scan_ansi_c_quote(stmt, i, cur)
-        if nxt is None:
-            raise ValueError("No closing quotation")
-        return nxt, False, False, True, True
+        st.has_tok = st.quoted = True
+        return i + 1, (ch == "'"), (ch == '"')
+    if stmt.startswith(("$'", '$"'), i):
+        return _step_dollar_quote(stmt, i, st)
     if ch in " \t\r\n":
-        has_tok, quoted = _flush_word(cur, has_tok, quoted, tokens)
-        return i + 1, False, False, has_tok, quoted
-    if ch == "#" and not has_tok and not cur:
+        st.flush(tokens)
+        return i + 1, False, False
+    if ch == "#" and not st.has_tok:
         nl = stmt.find("\n", i)
-        return (len(stmt) if nl == -1 else nl), False, False, False, False
-    exp_end = _step_unquoted_expansion(stmt, i, cur)
+        return (len(stmt) if nl == -1 else nl), False, False
+    exp_end = _step_unquoted_expansion(stmt, i, st)
     if exp_end is not None:
-        return exp_end, False, False, True, quoted
+        return exp_end, False, False
     op = next((o for o in _REDIR_OPS if stmt.startswith(o, i)), None)
     if op is not None:
-        has_tok, quoted = _emit_unquoted_redir(op, cur, has_tok, quoted, tokens)
-        return i + len(op), False, False, has_tok, quoted
-    cur.append(ch)
-    return i + 1, False, False, True, quoted
+        st.emit_redir(op, tokens)
+        return i + len(op), False, False
+    st.append_char(stmt, i)
+    st.has_tok = True
+    return i + 1, False, False
 
 
 def tokenize_shell_tokens(stmt: str) -> List[ShellToken]:
     """Tokenize single shell statement preserving quote provenance and unquoted redirections."""
-    tokens, cur = [], []
-    has_tok = quoted = in_sq = in_dq = False
-    i, length = 0, len(stmt)
+    tokens: List[ShellToken] = []
+    st, in_sq, in_dq, i, length = _TokState(), False, False, 0, len(stmt)
     while i < length:
         if in_sq:
-            if stmt[i] == "'":
-                in_sq = False
-            else:
-                cur.append(stmt[i])
+            in_sq = stmt[i] != "'"
+            if in_sq:
+                st.cur.append(stmt[i])
             i += 1
         elif in_dq:
-            i, in_dq = _step_dq_char(stmt, i, cur)
+            i, in_dq = _step_dq_char(stmt, i, st)
         else:
-            i, in_sq, in_dq, has_tok, quoted = _step_unquoted_char(stmt, i, cur, has_tok, quoted, tokens)
+            i, in_sq, in_dq = _step_unquoted_char(stmt, i, st, tokens)
     if in_sq or in_dq:
         raise ValueError("No closing quotation")
-    _flush_word(cur, has_tok, quoted, tokens)
+    st.flush(tokens)
     return tokens
 
 
 def skip_redirection_at(tokens: List[str], idx: int) -> int:
     """Return index past unquoted redirection at tokens[idx] (including separate target)."""
-    if idx >= len(tokens):
-        return idx
-    tok = tokens[idx]
+    tok, n = (tokens[idx] if idx < len(tokens) else ""), len(tokens)
     if isinstance(tok, ShellToken):
-        return min(len(tokens), idx + 2) if tok.is_redir else idx
-    return min(len(tokens), idx + 2) if _REDIR_OP_ONLY_RE.match(tok) else (idx + 1 if _REDIR_WITH_TARGET_RE.match(tok) else idx)
+        return min(n, idx + 2) if tok.is_redir else idx
+    return min(n, idx + 2) if _REDIR_OP_ONLY_RE.match(tok) else (idx + 1 if _REDIR_WITH_TARGET_RE.match(tok) else idx)
 
 
 def strip_attached_redir_at(tokens: List[str], idx: int) -> Tuple[str, int]:
@@ -495,9 +510,9 @@ def strip_redirection_tokens(tokens: List[str]) -> List[str]:
         nxt = skip_redirection_at(tokens, idx)
         if nxt > idx:
             idx = nxt
-            continue
-        clean_tok, idx = strip_attached_redir_at(tokens, idx)
-        out.append(clean_tok)
+        else:
+            clean_tok, idx = strip_attached_redir_at(tokens, idx)
+            out.append(clean_tok)
     return out
 
 
@@ -511,15 +526,13 @@ def _extract_redir_pair_at(tokens: List[str], idx: int) -> Tuple[int, Optional[T
     """Extract (next_idx, (op, target) or None) from redirection token at idx."""
     tok, n = tokens[idx], len(tokens)
     if isinstance(tok, ShellToken):
-        if not tok.is_redir:
-            return idx + 1, None
-        m = _REDIR_EXTRACT_RE.match(tok)
-        return min(n, idx + 2), (m.group(1) if m else "", str(tokens[idx + 1]) if idx + 1 < n else "")
+        m = _REDIR_EXTRACT_RE.match(tok) if tok.is_redir else None
+        return (min(n, idx + 2), (m.group(1) if m else "", tokens[idx + 1] if idx + 1 < n else "")) if tok.is_redir else (idx + 1, None)
     m = _REDIR_EXTRACT_RE.match(tok) or _ATTACHED_REDIR_RE.match(tok)
     if not m:
         return idx + 1, None
     op, inline = (m.group(1), m.group(2)) if len(m.groups()) == 2 else (m.group(2), m.group(3))
-    return (idx + 1, (op, inline)) if inline else (min(n, idx + 2), (op, str(tokens[idx + 1]) if idx + 1 < n else ""))
+    return (idx + 1, (op, inline)) if inline else (min(n, idx + 2), (op, tokens[idx + 1] if idx + 1 < n else ""))
 
 
 def extract_output_redir_targets(tokens: List[str]) -> List[str]:
@@ -527,13 +540,9 @@ def extract_output_redir_targets(tokens: List[str]) -> List[str]:
     targets, idx = [], 0
     while idx < len(tokens):
         idx, pair = _extract_redir_pair_at(tokens, idx)
-        if not pair:
-            continue
-        op, tgt = pair
-        ignored = (not tgt or tgt == "/dev/null") or (
-            (tgt == "-" or tgt.isdigit() or tgt.startswith("&")) if op == ">&"
-            else (op not in _OUTPUT_REDIR_CORES or tgt.startswith(("&", ">&")))
-        )
-        if not ignored:
-            targets.append(tgt)
+        if pair:
+            op, tgt = pair
+            bad_amp = tgt == "-" or tgt.isdigit() or tgt.startswith("&")
+            if tgt and tgt != "/dev/null" and not (bad_amp if op == ">&" else (op not in _OUTPUT_REDIR_CORES or tgt.startswith(("&", ">&")))):
+                targets.append(tgt)
     return targets

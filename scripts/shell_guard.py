@@ -13,22 +13,17 @@ if _SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _SCRIPTS_DIR)
 
 from mktemp_guard import (  # noqa: E402, F401
-    WRAPPERS, MktempState, _ENV_ASSIGN_RE, _FLOW_KEYWORDS, _check_mktemp_cmd_safe,
-    _discard_var_name, _is_dir_inside_allowed,
-    _is_safe_mktemp_root, _is_safe_mktemp_var_target, _step_mktemp_state, _unwrap_cmd_sub,
+    DirCtx, WRAPPERS, MktempState, _ENV_ASSIGN_RE, _FLOW_KEYWORDS, _MktempVarSet, _UNSET_TMPDIR,
+    _check_mktemp_cmd_safe, _discard_var_name, _is_dir_inside_allowed,
+    _is_safe_mktemp_root, _is_safe_mktemp_var_target, _slice_token, _step_mktemp_state, _unwrap_cmd_sub,
+    apply_env_flag_to_tmpdir, has_outer_expansion, is_path_inside_allowed, maybe_update_tmpdir, resolve_sub_shell_tmpdir,
 )
 from shell_tokens import (  # noqa: E402, F401
-    COMMENT_BOUNDARY_CHARS, HEREDOC_RE, ShellToken, advance_quote_state,
-    extract_output_redir_targets, find_arith_close,
-    parse_shell_statements, parse_shell_statements_with_ops, scan_ansi_c_quote,
-    scan_atomic_expansion, scan_balanced_pair, skip_redirection_at, split_shell_statements,
-    strip_attached_redir, strip_attached_redir_at, strip_redirection_tokens,
-    tokenize_shell_tokens,
+    COMMENT_BOUNDARY_CHARS, HEREDOC_RE, ShellToken, advance_quote_state, extract_output_redir_targets, find_arith_close,
+    parse_shell_statements, parse_shell_statements_with_ops, scan_ansi_c_quote, scan_atomic_expansion, scan_balanced_pair,
+    skip_redirection_at, split_shell_statements, strip_attached_redir, strip_attached_redir_at, strip_redirection_tokens, tokenize_shell_tokens,
 )
-_find_arith_close = find_arith_close
-
-_parse_shell_statements_with_ops = parse_shell_statements_with_ops
-_scan_balanced_pair = scan_balanced_pair
+_find_arith_close, _parse_shell_statements_with_ops, _scan_balanced_pair = find_arith_close, parse_shell_statements_with_ops, scan_balanced_pair
 
 SHELL_WRAPPERS = {"sh", "bash", "zsh"}
 DANGEROUS_PYTHON = ("os.remove", "os.unlink", "shutil.rmtree", ".unlink(")
@@ -44,18 +39,8 @@ UNPARSEABLE_PYTHON_RE = re.compile(r"(?:^|[\s;|&(/])python[0-9.]*(?:\s|$)")
 _SHELL_VAL_FLAGS = {"-o", "+o", "-O", "+O", "--rcfile", "--init-file"}
 _GIT_VAL_FLAGS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env"}
 _WRAPPER_VAL_FLAGS: Dict[str, Tuple[Set[str], Set[str]]] = {
-    "sudo": (
-        {
-            "-u", "-g", "-h", "-p", "-r", "-t", "-U", "-C", "-T", "-D", "-R",
-            "--user", "--group", "--host", "--prompt", "--role", "--type",
-            "--other-user", "--close-from", "--command-timeout", "--cwd", "--chdir", "--chroot",
-        },
-        set("ughprtUCTDR"),
-    ),
-    "env": (
-        {"-u", "-C", "-P", "-a", "-S", "--unset", "--chdir", "--argv0", "--split-string"},
-        set("uCPaS"),
-    ),
+    "sudo": ({"-u", "-g", "-h", "-p", "-r", "-t", "-U", "-C", "-T", "-D", "-R", "--user", "--group", "--host", "--prompt", "--role", "--type", "--other-user", "--close-from", "--command-timeout", "--cwd", "--chdir", "--chroot"}, set("ughprtUCTDR")),
+    "env": ({"-u", "-C", "-P", "-a", "-S", "--unset", "--chdir", "--argv0", "--split-string"}, set("uCPaS")),
     "exec": ({"-a"}, set("a")),
 }
 StmtHookFn = Callable[..., Tuple[Optional[str], Optional[str]]]
@@ -63,10 +48,7 @@ StmtHookFn = Callable[..., Tuple[Optional[str], Optional[str]]]
 
 def has_real_heredoc(stmt: str) -> bool:
     """Return True if stmt contains a real << / <<- heredoc (excluding <<< here-strings)."""
-    return any(
-        (m.start() == 0 or stmt[m.start() - 1] != "<") and not stmt.startswith("<<<", m.start())
-        for m in HEREDOC_RE.finditer(stmt)
-    )
+    return any((m.start() == 0 or stmt[m.start() - 1] != "<") and not stmt.startswith("<<<", m.start()) for m in HEREDOC_RE.finditer(stmt))
 
 
 def _add_brain_scratch(cur: str, allowed: Set[str], brain_root: Optional[str]) -> Optional[str]:
@@ -97,42 +79,6 @@ def resolve_allowed_dirs(payload: Dict[str, Any]) -> Tuple[List[str], Optional[s
     return [os.path.realpath(d) for d in allowed], brain_root
 
 
-def _has_unsafe_path_syntax(target: str) -> bool:
-    """Return True if target uses unexpanded tilde, backticks, or backslashes."""
-    return not target or target.startswith("~") or "`" in target or "\\" in target
-
-
-def _is_glob_path_allowed(target: str, glob_idx: int, cwd: str, allowed_dirs: List[str], brain_root: Optional[str]) -> bool:
-    """Check globbed path prefix inside allowed dirs while rejecting '..' traversal."""
-    if ".." in target.replace("\\", "/").split("/"):
-        return False
-    prefix = target[:glob_idx]
-    prefix_dir = (prefix.rstrip("/") or "/") if prefix.endswith("/") else os.path.dirname(prefix)
-    if not prefix_dir:
-        return False
-    abs_dir = prefix_dir if os.path.isabs(prefix_dir) else os.path.join(cwd, prefix_dir)
-    allow_exact = bool(not prefix.endswith("/") and os.path.basename(prefix))
-    return _is_dir_inside_allowed(os.path.realpath(os.path.abspath(abs_dir)), allowed_dirs, brain_root, allow_exact)
-
-
-def is_path_inside_allowed(
-    target: str, cwd: str, allowed_dirs: List[str], brain_root: Optional[str] = None,
-    safe_mktemp_vars: Optional[Set[str]] = None, raw_stmt: str = "",
-) -> bool:
-    """Check if target resolves inside allowed_dirs, brain scratch, or bound mktemp -d."""
-    if _has_unsafe_path_syntax(target):
-        return False
-    if "$" in target:
-        return _is_safe_mktemp_var_target(target, raw_stmt, safe_mktemp_vars)
-    if "{" in target and "}" in target and ".." in re.split(r"[/\\,{}]", target):
-        return False
-    glob_indices = [target.find(ch) for ch in ("*", "?", "[", "]") if ch in target]
-    if glob_indices:
-        return _is_glob_path_allowed(target, min(glob_indices), cwd, allowed_dirs, brain_root)
-    abs_path = target if os.path.isabs(target) else os.path.join(cwd, target)
-    return _is_dir_inside_allowed(os.path.realpath(os.path.abspath(abs_path)), allowed_dirs, brain_root, False)
-
-
 def _skip_redirs_loop(tokens: List[str], idx: int) -> int:
     """Advance idx past zero or more consecutive unquoted redirections."""
     while idx < len(tokens):
@@ -150,12 +96,12 @@ def _consume_short_flag_val(tokens: List[str], clean_tok: str, after_redir: int,
         if ch not in short_vals:
             continue
         if pos + 1 < len(clean_tok):
-            return after_redir, f"-{ch}", clean_tok[pos + 1 :]
+            return after_redir, f"-{ch}", _slice_token(clean_tok, pos + 1)
         val_idx = _skip_redirs_loop(tokens, after_redir)
         if val_idx >= len(tokens):
             return val_idx, f"-{ch}", None
         val, nxt = strip_attached_redir_at(tokens, val_idx)
-        return nxt, f"-{ch}", str(val)
+        return nxt, f"-{ch}", val
     return after_redir, None, None
 
 
@@ -169,10 +115,10 @@ def _consume_wrapper_flag(tokens: List[str], idx: int, long_vals: Set[str], shor
         if val_idx >= len(tokens):
             return val_idx, clean_tok, None, False
         val, nxt = strip_attached_redir_at(tokens, val_idx)
-        return nxt, clean_tok, str(val), False
+        return nxt, clean_tok, val, False
     if clean_tok.startswith("--") and "=" in clean_tok:
-        name, val = clean_tok.split("=", 1)
-        return after_redir, (name if name in long_vals else None), (val if name in long_vals else None), False
+        name = clean_tok.split("=", 1)[0]
+        return after_redir, (name if name in long_vals else None), (_slice_token(clean_tok, len(name) + 1) if name in long_vals else None), False
     if clean_tok.startswith("-") and not clean_tok.startswith("--") and len(clean_tok) >= 2:
         nxt, matched, val = _consume_short_flag_val(tokens, clean_tok, after_redir, short_vals)
         return nxt, matched, val, False
@@ -236,29 +182,30 @@ def _try_expand_env_split(work: List[str], idx: int, after: int, val: str, depth
     return work[:idx] + expanded + work[after:], None
 
 
-def _consume_env_assign(work: List[str], idx: int, env_re: Optional[re.Pattern], on_env: Optional[Callable[[str], None]]) -> Optional[int]:
-    """If work[idx] is VAR=VAL, notify on_env and return next index; else None."""
-    if env_re is None:
-        return None
-    m_env = env_re.match(strip_attached_redir(work[idx]))
+def _consume_env_assign(
+    work: List[str], idx: int, env_re: Optional[re.Pattern], on_env: Optional[Callable[[str], None]],
+    on_assign_tok: Optional[Callable[[str], None]] = None,
+) -> Optional[int]:
+    """If work[idx] is VAR=VAL, notify callbacks and return next index; else None."""
+    stripped = strip_attached_redir(work[idx]) if env_re is not None else ""
+    m_env = env_re.match(stripped) if env_re is not None else None
     if not m_env:
         return None
     if on_env:
         on_env(m_env.group(1))
+    if on_assign_tok:
+        on_assign_tok(stripped)
     return strip_attached_redir_at(work, idx)[1]
 
 
 def skip_wrapper_flags(
-    tokens: List[str],
-    idx: int,
-    wrapper: str,
-    env_re: Optional[re.Pattern] = None,
-    on_env: Optional[Callable[[str], None]] = None,
-    depth: int = 0,
+    tokens: List[str], idx: int, wrapper: str, env_re: Optional[re.Pattern] = None,
+    on_env: Optional[Callable[[str], None]] = None, depth: int = 0,
+    on_assign_tok: Optional[Callable[[str], None]] = None,
+    on_flag: Optional[Callable[[str, Optional[str], Optional[str]], None]] = None,
 ) -> Tuple[int, List[str], Optional[str]]:
     """Advance past wrapper flags (including sudo/env/exec values and env -S splicing)."""
-    wrapper = os.path.basename(wrapper)
-    work = list(tokens)
+    wrapper, work = os.path.basename(wrapper), list(tokens)
     long_vals, short_vals = _WRAPPER_VAL_FLAGS.get(wrapper, (set(), set()))
     allow_env = wrapper == "env"
     while idx < len(work):
@@ -266,13 +213,16 @@ def skip_wrapper_flags(
         if nxt > idx:
             idx = nxt
             continue
-        env_nxt = _consume_env_assign(work, idx, env_re, on_env) if allow_env else None
+        env_nxt = _consume_env_assign(work, idx, env_re, on_env, on_assign_tok) if allow_env else None
         if env_nxt is not None:
             idx = env_nxt
             continue
-        if not strip_attached_redir(work[idx]).startswith("-"):
+        raw_flag = strip_attached_redir(work[idx])
+        if not raw_flag.startswith("-"):
             break
         after, matched, val, stop = _consume_wrapper_flag(work, idx, long_vals, short_vals)
+        if allow_env and on_flag:
+            on_flag(raw_flag, matched, val)
         if allow_env and matched in ("-S", "--split-string") and val is not None:
             new_work, err_val = _try_expand_env_split(work, idx, after, val, depth)
             if new_work is None:
@@ -287,9 +237,7 @@ def skip_wrapper_flags(
 
 def _skip_wrapper_args(tokens: List[str], idx: int, allow_env: bool = False, wrapper: str = "") -> int:
     """Advance past wrapper flags, optional env VAR=VAL assignments, and inline redirections."""
-    wname = "env" if allow_env else (wrapper or "sudo")
-    nxt, _, _ = skip_wrapper_flags(tokens, idx, wname, env_re=_ENV_ASSIGN_RE)
-    return nxt
+    return skip_wrapper_flags(tokens, idx, "env" if allow_env else (wrapper or "sudo"), env_re=_ENV_ASSIGN_RE)[0]
 
 
 def _consume_shell_c_opt(remaining: List[str], idx: int, saw_c: bool) -> Tuple[int, bool, bool]:
@@ -311,10 +259,10 @@ def _consume_shell_c_opt(remaining: List[str], idx: int, saw_c: bool) -> Tuple[i
     return nxt, saw_c, False
 
 
-def _extract_shell_c(remaining: List[str]) -> Tuple[List[str], Optional[str]]:
-    """Extract nested command string from sh/bash/zsh -c (skipping redirections & value opts)."""
+def _extract_shell_c(remaining: List[str]) -> Tuple[List[str], Optional[str], Optional[str]]:
+    """Extract nested command string and token from sh/bash/zsh -c."""
     if not remaining or os.path.basename(remaining[0]) not in SHELL_WRAPPERS:
-        return remaining, None
+        return remaining, None, None
     saw_c, idx = False, 1
     while idx < len(remaining):
         nxt_r = skip_redirection_at(remaining, idx)
@@ -325,32 +273,84 @@ def _extract_shell_c(remaining: List[str]) -> Tuple[List[str], Optional[str]]:
         if stop:
             break
     idx = _skip_redirs_loop(remaining, idx)
-    return ([], str(remaining[idx])) if (saw_c and idx < len(remaining)) else (remaining, None)
+    if saw_c and idx < len(remaining):
+        return [], str(remaining[idx]), remaining[idx]
+    return remaining, None, None
 
 
-def unwrap_command_tokens(tokens: List[str]) -> Tuple[List[str], Optional[str]]:
-    """Unwrap redirections, flow keywords, env vars, wrappers, and shell -c strings."""
-    work = list(tokens)
-    idx, depth = 0, 0
+def _step_wrapper_tmpdir(
+    work: List[str], after_redir: int, base_tok: str, depth: int,
+    eval_tmp: Optional[str], cur_tmp: Optional[str], dir_ctx: Optional[DirCtx],
+) -> Tuple[int, List[str], Optional[str], Optional[str], bool]:
+    """Advance past one wrapper and track effective child TMPDIR plus outer expansion."""
+    st: List[Any] = [cur_tmp, False]
+
+    def _on_assign(tok: str) -> None:
+        st[0] = "" if st[1] else maybe_update_tmpdir(tok, eval_tmp, st[0], dir_ctx)
+
+    def _on_flag(rf: str, m: Optional[str], v: Optional[str]) -> None:
+        st[1] = st[1] or (m in ("-S", "--split-string") and has_outer_expansion(v))
+        st[0] = "" if st[1] else apply_env_flag_to_tmpdir(rf, m, v, st[0])
+
+    nxt, new_work, bad = skip_wrapper_flags(
+        work, after_redir, base_tok, env_re=_ENV_ASSIGN_RE, depth=depth,
+        on_assign_tok=_on_assign if base_tok == "env" else None,
+        on_flag=_on_flag if base_tok == "env" else None,
+    )
+    if base_tok == "sudo" and st[0] != "" and not any(strip_attached_redir(t) in ("-E", "--preserve-env") for t in new_work[after_redir:nxt]):
+        st[0] = _UNSET_TMPDIR
+    return nxt, new_work, bad, st[0], bool(st[1])
+
+
+def _finish_sub_cmd(
+    sub_cmd: str, sub_tok: Optional[str], outer_exp: bool,
+    cur_tmp: Optional[str], outer_tmpdir: Optional[str], dir_ctx: Optional[DirCtx],
+) -> Tuple[List[str], Optional[str], Optional[str], bool]:
+    """Finalize unwrapped subcommand with outer-expansion TMPDIR and safe-var tainting."""
+    exp = outer_exp or has_outer_expansion(sub_tok)
+    tmp = "" if exp else resolve_sub_shell_tmpdir(cur_tmp, outer_tmpdir, sub_tok, dir_ctx)
+    return [], sub_cmd, tmp, not exp
+
+
+def _unwrap_command_core(
+    tokens: List[str], outer_tmpdir: Optional[str] = None, child_tmpdir: Optional[str] = None,
+    dir_ctx: Optional[DirCtx] = None, allow_safe_vars: bool = True,
+) -> Tuple[List[str], Optional[str], Optional[str], bool]:
+    """Unwrap redirections, wrappers, shell -c strings, TMPDIR, and safe-var trust."""
+    work, idx, depth, outer_exp = list(tokens), 0, 0, not allow_safe_vars
+    eval_tmp, cur_tmp = outer_tmpdir, child_tmpdir
     while idx < len(work):
         nxt = skip_redirection_at(work, idx)
         if nxt > idx:
             idx = nxt
             continue
         tok, after_redir = strip_attached_redir_at(work, idx)
-        if tok in _FLOW_KEYWORDS or _ENV_ASSIGN_RE.match(tok):
+        if tok in _FLOW_KEYWORDS:
+            idx = after_redir
+            continue
+        if _ENV_ASSIGN_RE.match(tok):
+            eval_tmp = cur_tmp = maybe_update_tmpdir(tok, eval_tmp, cur_tmp, dir_ctx)
             idx = after_redir
             continue
         base_tok = os.path.basename(tok)
         if base_tok in WRAPPERS or base_tok == "env":
-            idx, work, unparseable = skip_wrapper_flags(work, after_redir, base_tok, env_re=_ENV_ASSIGN_RE, depth=depth)
+            idx, work, unparseable, cur_tmp, step_outer = _step_wrapper_tmpdir(work, after_redir, base_tok, depth, eval_tmp, cur_tmp, dir_ctx)
+            outer_exp = outer_exp or step_outer
             if unparseable is not None:
-                return [], unparseable
+                return _finish_sub_cmd(str(unparseable), unparseable, outer_exp, cur_tmp, outer_tmpdir, dir_ctx)
             depth += 1
             continue
-        rem, sub_cmd = _extract_shell_c([tok] + work[after_redir:])
-        return ([], sub_cmd) if sub_cmd is not None else (strip_redirection_tokens(rem), None)
-    return [], None
+        rem, sub_cmd, sub_tok = _extract_shell_c([tok] + work[after_redir:])
+        if sub_cmd is not None:
+            return _finish_sub_cmd(sub_cmd, sub_tok, outer_exp, cur_tmp, outer_tmpdir, dir_ctx)
+        return strip_redirection_tokens(rem), None, cur_tmp, not outer_exp
+    return [], None, cur_tmp, not outer_exp
+
+
+def unwrap_command_tokens(tokens: List[str]) -> Tuple[List[str], Optional[str]]:
+    """Unwrap redirections, flow keywords, env vars, wrappers, and shell -c strings."""
+    unwrapped, sub_cmd, _, _ = _unwrap_command_core(tokens)
+    return unwrapped, sub_cmd
 
 
 def unwrap_git_subcommand(tokens: List[str]) -> Tuple[Optional[str], List[str]]:
@@ -453,14 +453,12 @@ def _eval_unwrapped_command(
 ) -> Tuple[Optional[str], Optional[str]]:
     """Run extra hooks and command-specific safety checks on an unwrapped command."""
     base_cmd = os.path.basename(unwrapped[0]) if unwrapped else ""
-    if extra_stmt_check:
-        dec, rk = (
-            extra_stmt_check(stmt, tokens, base_cmd, unwrapped, cwd, allowed_dirs, brain_root, safe_vars, in_heredoc_pipe)
-            if getattr(extra_stmt_check, "_accepts_heredoc_pipe", False)
-            else extra_stmt_check(stmt, tokens, base_cmd, unwrapped, cwd, allowed_dirs, brain_root, safe_vars)
-        )
-    else:
+    if not extra_stmt_check:
         dec, rk = None, None
+    elif getattr(extra_stmt_check, "_accepts_heredoc_pipe", False):
+        dec, rk = extra_stmt_check(stmt, tokens, base_cmd, unwrapped, cwd, allowed_dirs, brain_root, safe_vars, in_heredoc_pipe)
+    else:
+        dec, rk = extra_stmt_check(stmt, tokens, base_cmd, unwrapped, cwd, allowed_dirs, brain_root, safe_vars)
     if dec or not unwrapped:
         return dec, rk
     if base_cmd == "git":
@@ -473,19 +471,17 @@ def _eval_unwrapped_command(
 
 
 _LEX_OPS = SimpleNamespace(
-    parse_shell_statements=parse_shell_statements, advance_quote_state=advance_quote_state,
-    skip_redirection_at=skip_redirection_at, strip_redirection_tokens=strip_redirection_tokens,
-    strip_attached_redir=strip_attached_redir, strip_attached_redir_at=strip_attached_redir_at,
-    scan_balanced_pair=scan_balanced_pair, tokenize_shell_tokens=tokenize_shell_tokens,
-    skip_wrapper_flags=skip_wrapper_flags, find_arith_close=find_arith_close,
-    extract_arith_regions=extract_arith_regions,
+    parse_shell_statements=parse_shell_statements, advance_quote_state=advance_quote_state, skip_redirection_at=skip_redirection_at,
+    strip_redirection_tokens=strip_redirection_tokens, strip_attached_redir=strip_attached_redir, strip_attached_redir_at=strip_attached_redir_at,
+    scan_balanced_pair=scan_balanced_pair, tokenize_shell_tokens=tokenize_shell_tokens, skip_wrapper_flags=skip_wrapper_flags,
+    find_arith_close=find_arith_close, extract_arith_regions=extract_arith_regions,
 )
 
 
 def _eval_single_statement(
     stmt: str, heredoc_body: str, cwd: str, allowed_dirs: List[str],
     brain_root: Optional[str], state: MktempState, extra_stmt_check: Optional[StmtHookFn],
-    in_heredoc_pipe: bool = False,
+    in_heredoc_pipe: bool = False, next_sep: str = "",
 ) -> Tuple[Optional[str], Optional[str], Optional[str], bool]:
     """Parse and evaluate one non-empty statement; return (dec, rk, added_var, failed)."""
     try:
@@ -495,13 +491,16 @@ def _eval_single_statement(
         return (*evaluate_unparseable_statement(stmt, heredoc_body, cwd, allowed_dirs, brain_root), None, True)
     if not tokens:
         return None, None, None, False
-    added_var = _step_mktemp_state(stmt, tokens, cwd, allowed_dirs, brain_root, state, _LEX_OPS)
-    unwrapped, sub_cmd = unwrap_command_tokens(tokens)
-    if sub_cmd is not None:
-        return (*evaluate_command_line(sub_cmd, cwd, allowed_dirs, brain_root, extra_stmt_check), added_var, False)
-    res = _eval_unwrapped_command(
-        stmt, heredoc_body, tokens, unwrapped, cwd, allowed_dirs, brain_root, state.safe_vars, extra_stmt_check, in_heredoc_pipe
+    added_var = _step_mktemp_state(stmt, tokens, cwd, allowed_dirs, brain_root, state, _LEX_OPS, next_sep)
+    unwrapped, sub_cmd, sub_tmpdir, allow_sub_vars = _unwrap_command_core(
+        tokens, outer_tmpdir=state.chain_tmpdir, child_tmpdir=state.effective_child_tmpdir(),
+        dir_ctx=(cwd, allowed_dirs, brain_root), allow_safe_vars=state.allow_safe_vars,
     )
+    if sub_cmd is not None:
+        exp_flag = None if sub_tmpdir is None else True
+        return (*evaluate_command_line(sub_cmd, cwd, allowed_dirs, brain_root, extra_stmt_check, sub_tmpdir, exp_flag, allow_sub_vars), added_var, False)
+    eff_vars: Set[str] = _MktempVarSet(state.safe_vars, state.subpath_vars) if allow_sub_vars else set()
+    res = _eval_unwrapped_command(stmt, heredoc_body, tokens, unwrapped, cwd, allowed_dirs, brain_root, eff_vars, extra_stmt_check, in_heredoc_pipe)
     return (*res, added_var, False)
 
 
@@ -512,8 +511,7 @@ def _step_heredoc_pipe(stmt: str, sep: str, pipe_hd: bool, grp_hd: List[bool], l
         grp_hd.append(False)
         return pipe_hd, False
     if sep in (")", "}"):
-        had = stmt_hd or pipe_hd or (grp_hd.pop() if grp_hd else False)
-        return False, had
+        return False, (stmt_hd or pipe_hd or (grp_hd.pop() if grp_hd else False))
     if sep in ("|", "|&"):
         return (stmt_hd or pipe_hd or last_grp_hd), False
     if grp_hd and stmt:
@@ -522,25 +520,23 @@ def _step_heredoc_pipe(stmt: str, sep: str, pipe_hd: bool, grp_hd: List[bool], l
 
 
 def evaluate_command_line(
-    cmd_str: str, cwd: str, allowed_dirs: List[str], brain_root: Optional[str] = None, extra_stmt_check: Optional[StmtHookFn] = None
+    cmd_str: str, cwd: str, allowed_dirs: List[str], brain_root: Optional[str] = None,
+    extra_stmt_check: Optional[StmtHookFn] = None, initial_tmpdir: Optional[str] = None,
+    initial_tmpdir_exported: Optional[bool] = None, allow_mktemp_safe_vars: bool = True,
 ) -> Tuple[Optional[str], Optional[str]]:
     """Evaluate whole command line sequentially while tracking safe mktemp -d vars."""
-    state, prev_sep = MktempState(), ""
-    pipe_hd, grp_hd, last_grp_hd = False, [], False
-    for stmt, heredoc_body, sep in parse_shell_statements_with_ops(cmd_str):
-        added_var = None
+    state = MktempState(initial_tmpdir, initial_tmpdir_exported, allow_mktemp_safe_vars)
+    prev_sep, pipe_hd, grp_hd, last_grp_hd = "", False, [], False
+    stmts = parse_shell_statements_with_ops(cmd_str)
+    for idx, (stmt, heredoc_body, sep) in enumerate(stmts):
+        added_var, failed = None, False
         if stmt:
-            dec, rk, added_var, failed = _eval_single_statement(
-                stmt, heredoc_body, cwd, allowed_dirs, brain_root, state, extra_stmt_check, pipe_hd
-            )
+            next_sep = stmts[idx + 1][2] if (not sep and idx + 1 < len(stmts) and not stmts[idx + 1][0]) else sep
+            dec, rk, added_var, failed = _eval_single_statement(stmt, heredoc_body, cwd, allowed_dirs, brain_root, state, extra_stmt_check, pipe_hd, next_sep)
             if dec:
                 return dec, rk
-        else:
-            failed = False
         pipe_hd, last_grp_hd = _step_heredoc_pipe(stmt, sep, pipe_hd, grp_hd, last_grp_hd)
-        if failed:
-            prev_sep = sep
-            continue
-        state.finish_statement(prev_sep, sep, added_var)
+        if not failed:
+            state.finish_statement(prev_sep, sep, added_var)
         prev_sep = sep
     return None, None
