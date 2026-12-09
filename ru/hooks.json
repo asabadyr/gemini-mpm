@@ -12,5 +12,14 @@
         ]
       }
     ]
+  },
+  "swarm-stop-guard": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "./scripts/mpm-py ./scripts/swarm-stop-guard.py",
+        "timeout": 10
+      }
+    ]
   }
 }

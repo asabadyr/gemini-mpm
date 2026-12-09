@@ -14,7 +14,10 @@ import tempfile
 import unittest
 
 REPO_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+HOOKS_JSON = os.path.join(REPO_DIR, "hooks.json")
+RU_HOOKS_JSON = os.path.join(REPO_DIR, "ru", "hooks.json")
 GUARD_SCRIPT = os.path.join(REPO_DIR, "scripts", "destructive-cmd-guard.py")
+STOP_GUARD_SCRIPT = os.path.join(REPO_DIR, "scripts", "swarm-stop-guard.py")
 GIT_GUARD_SCRIPT = os.path.join(REPO_DIR, "scripts", "mpm-git-guard.py")
 LIVE_WATCH_SCRIPT = os.path.join(REPO_DIR, "scripts", "mpm-live-watch.py")
 MPM_PY_SCRIPT = os.path.join(REPO_DIR, "scripts", "mpm-py")
@@ -2955,6 +2958,644 @@ class TestWikiSyncWorkflow(unittest.TestCase):
             self.assertEqual(res.get("rounds"), 2)
             self.assertIn("W-2", str(res.get("unresolved_findings", [])))
             self.assertEqual(len(agent_calls), 5)
+
+
+class TestSwarmStopGuard(unittest.TestCase):
+    """Test suite for hooks.json Stop hook and scripts/swarm-stop-guard.py."""
+
+    def _run_stop_raw(self, raw_stdin: str, env: dict = None) -> dict:
+        proc = subprocess.run(
+            [sys.executable, STOP_GUARD_SCRIPT],
+            input=raw_stdin,
+            text=True,
+            capture_output=True,
+            env=env,
+        )
+        self.assertEqual(proc.returncode, 0, f"Stop guard failed: {proc.stderr}")
+        return json.loads(proc.stdout)
+
+    def _run_stop(self, payload: dict, env: dict = None) -> dict:
+        return self._run_stop_raw(json.dumps(payload), env=env)
+
+    def _setup_swarm(
+        self,
+        tmp_dir: str,
+        conv_id: str,
+        members: dict,
+        entries: list,
+        swarm_id: str = None,
+        use_full: bool = True,
+        truncated_entries: list = None,
+    ) -> tuple:
+        brain_root = os.path.join(tmp_dir, ".gemini", "antigravity", "brain", conv_id, ".system_generated")
+        logs_dir = os.path.join(brain_root, "logs")
+        swarm_dir = os.path.join(brain_root, "swarm")
+        os.makedirs(logs_dir, exist_ok=True)
+        os.makedirs(swarm_dir, exist_ok=True)
+        if swarm_id is not None or members is not None:
+            with open(os.path.join(swarm_dir, "swarm.json"), "w", encoding="utf-8") as f:
+                json.dump({"version": 1, "backend": "local", "swarm_id": conv_id if swarm_id is None else swarm_id}, f)
+        if members is not None:
+            with open(os.path.join(swarm_dir, "members.json"), "w", encoding="utf-8") as f:
+                json.dump({"title": "Sample Swarm", "members": members}, f)
+        tpath = os.path.join(logs_dir, "transcript.jsonl")
+        with open(tpath, "w", encoding="utf-8") as f:
+            for item in (truncated_entries if truncated_entries is not None else entries):
+                f.write(json.dumps(item) + "\n")
+        if use_full:
+            with open(os.path.join(logs_dir, "transcript_full.jsonl"), "w", encoding="utf-8") as f:
+                for item in entries:
+                    f.write(json.dumps(item) + "\n")
+        return tpath, swarm_dir
+
+    @staticmethod
+    def _base_members(coord_id: str, extra: dict = None) -> dict:
+        members = {
+            "coordinator": {
+                "conversation_id": coord_id,
+                "role": "coordinator",
+                "desired_state": "RUNNING",
+                "phase": "RUNNING",
+                "wake_mode": "mentions",
+                "killed": False,
+            }
+        }
+        if extra:
+            members.update(extra)
+        return members
+
+    @staticmethod
+    def _base_payload(conv_id: str, tpath: str, **overrides) -> dict:
+        payload = {
+            "hookEventName": "Stop",
+            "conversationId": conv_id,
+            "transcriptPath": tpath,
+            "terminationReason": "NO_TOOL_CALL",
+            "fullyIdle": True,
+            "continuationActive": False,
+        }
+        payload.update(overrides)
+        return payload
+
+    def test_hooks_json_swarm_stop_guard_schema(self):
+        """Verify hooks.json and ru/hooks.json configure flat Stop array alongside PreToolUse deletion-shield."""
+        for hooks_path in (HOOKS_JSON, RU_HOOKS_JSON):
+            with open(hooks_path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            self.assertIn("deletion-shield", data, hooks_path)
+            self.assertIn("PreToolUse", data["deletion-shield"], hooks_path)
+            self.assertIn("swarm-stop-guard", data, hooks_path)
+            stop_cfg = data["swarm-stop-guard"]
+            self.assertIn("Stop", stop_cfg, hooks_path)
+            stop_list = stop_cfg["Stop"]
+            self.assertIsInstance(stop_list, list, hooks_path)
+            self.assertEqual(len(stop_list), 1, hooks_path)
+            for handler in stop_list:
+                self.assertIsInstance(handler, dict, hooks_path)
+                self.assertNotIn("matcher", handler, hooks_path)
+                self.assertNotIn("hooks", handler, hooks_path)
+                self.assertEqual(handler.get("type"), "command", hooks_path)
+                self.assertEqual(handler.get("command"), "./scripts/mpm-py ./scripts/swarm-stop-guard.py", hooks_path)
+                self.assertEqual(handler.get("timeout"), 10, hooks_path)
+
+    def test_swarm_stop_guard_stdlib_and_ast_budgets(self):
+        """Verify swarm-stop-guard.py uses stdlib-only imports and stays within LOC/CC/depth limits."""
+        with open(STOP_GUARD_SCRIPT, "r", encoding="utf-8") as f:
+            src = f.read()
+        lines = src.splitlines()
+        self.assertLess(len(lines), 550)
+        tree = ast.parse(src)
+        stdlib_names = getattr(sys, "stdlib_module_names", None) or {
+            "json", "os", "pathlib", "re", "sys", "typing",
+        }
+        allowed_modules = set(stdlib_names) | {"watch_helpers"}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    self.assertIn(alias.name.split(".")[0], allowed_modules)
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                self.assertIn(node.module.split(".")[0], allowed_modules)
+
+        def calc_cc_depth(fn_node: ast.AST) -> tuple:
+            cc = 1
+            branch_types = (ast.If, ast.For, ast.AsyncFor, ast.While, ast.ExceptHandler, ast.With, ast.IfExp)
+            for sub in ast.walk(fn_node):
+                if isinstance(sub, branch_types):
+                    cc += 1
+                elif isinstance(sub, ast.BoolOp):
+                    cc += len(sub.values) - 1
+
+            def max_d(n: ast.AST, d: int = 0) -> int:
+                best = d
+                for ch in ast.iter_child_nodes(n):
+                    nd = d + 1 if isinstance(ch, (ast.If, ast.For, ast.AsyncFor, ast.While, ast.Try, ast.With)) else d
+                    best = max(best, max_d(ch, nd))
+                return best
+
+            return cc, max_d(fn_node)
+
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                fn_loc = (node.end_lineno or node.lineno) - node.lineno + 1
+                cc, depth = calc_cc_depth(node)
+                self.assertLessEqual(fn_loc, 50, f"{node.name} LOC={fn_loc}")
+                self.assertLessEqual(cc, 15, f"{node.name} CC={cc}")
+                self.assertLessEqual(depth, 4, f"{node.name} depth={depth}")
+
+    def test_fail_open_on_malformed_preconditions_and_corrupt_members(self):
+        """Fail open cleanly on invalid JSON, non-NO_TOOL_CALL, busy tasks, continuationActive, or corrupt members."""
+        self.assertEqual(self._run_stop_raw("{not-json"), {"decision": "allow"})
+        self.assertEqual(self._run_stop_raw(""), {"decision": "allow"})
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            cid = "11111111-1111-4111-8111-111111111111"
+            entries = [
+                {"type": "USER_INPUT", "content": "Run collector"},
+                {"type": "PLANNER_RESPONSE", "content": "Launching sample-collector now."},
+            ]
+            tpath, swarm_dir = self._setup_swarm(tmp_dir, cid, self._base_members(cid), entries)
+
+            for bad_overrides in (
+                {"terminationReason": "ERROR"},
+                {"terminationReason": "USER_CANCELED"},
+                {"terminationReason": "MAX_INVOCATIONS"},
+                {"terminationReason": ""},
+                {"fullyIdle": False},
+                {"continuationActive": True},
+                {"error": "boom"},
+            ):
+                res = self._run_stop(self._base_payload(cid, tpath, **bad_overrides))
+                self.assertEqual(res.get("decision"), "allow", f"Expected allow for {bad_overrides}")
+
+            for corrupt_members in ("", "[]", '"str"', "{bad", json.dumps({"title": "no-members"}) ):
+                with open(os.path.join(swarm_dir, "members.json"), "w", encoding="utf-8") as f:
+                    f.write(corrupt_members)
+                res = self._run_stop(self._base_payload(cid, tpath))
+                self.assertEqual(res.get("decision"), "allow", f"Expected allow for corrupt members: {corrupt_members}")
+
+            os.remove(os.path.join(swarm_dir, "swarm.json"))
+            self.assertEqual(self._run_stop(self._base_payload(cid, tpath)).get("decision"), "allow")
+
+    def test_worker_conversation_skipped_and_home_brain_fallback(self):
+        """Never fire inside worker sessions; resolve swarm dir via conversationId HOME fallback."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            coord_id = "22222222-2222-4222-8222-222222222222"
+            worker_id = "33333333-3333-4333-8333-333333333333"
+            worker_entries = [
+                {"type": "USER_INPUT", "content": "Analyze evidence"},
+                {"type": "PLANNER_RESPONSE", "content": "Launching analysis check."},
+            ]
+            # Worker has no swarm dir of its own
+            w_dir = os.path.join(tmp_dir, ".gemini", "antigravity", "brain", worker_id, ".system_generated", "logs")
+            os.makedirs(w_dir, exist_ok=True)
+            w_tpath = os.path.join(w_dir, "transcript.jsonl")
+            with open(w_tpath, "w", encoding="utf-8") as f:
+                for item in worker_entries:
+                    f.write(json.dumps(item) + "\n")
+            self.assertEqual(self._run_stop(self._base_payload(worker_id, w_tpath)).get("decision"), "allow")
+
+            # Even if swarm/members files exist alongside worker, worker role is excluded
+            members_with_worker = self._base_members(
+                coord_id,
+                {"sample-analyst": {"conversation_id": worker_id, "role": "worker", "phase": "RUNNING", "wake_mode": "working", "killed": False}},
+            )
+            w_tpath2, _ = self._setup_swarm(tmp_dir, worker_id, members_with_worker, worker_entries, swarm_id=coord_id)
+            self.assertEqual(self._run_stop(self._base_payload(worker_id, w_tpath2)).get("decision"), "allow")
+
+            # Coordinator fallback via HOME/.gemini/antigravity/brain/<conv_id>/.system_generated/swarm
+            coord_entries = [
+                {"type": "USER_INPUT", "content": "Start verification"},
+                {"type": "PLANNER_RESPONSE", "content": "Launching sample-verifier now.\n\n[Open the Swarm UI](sidecar://swarm/swarm_board/?auto_open=false)"},
+            ]
+            self._setup_swarm(tmp_dir, coord_id, self._base_members(coord_id), coord_entries)
+            unrelated_tpath = os.path.join(tmp_dir, "external", "transcript.jsonl")
+            os.makedirs(os.path.dirname(unrelated_tpath), exist_ok=True)
+            with open(unrelated_tpath, "w", encoding="utf-8") as f:
+                for item in coord_entries:
+                    f.write(json.dumps(item) + "\n")
+            env = dict(os.environ, HOME=tmp_dir)
+            res = self._run_stop(self._base_payload(coord_id, unrelated_tpath), env=env)
+            self.assertEqual(res.get("decision"), "continue")
+
+    def test_prefers_transcript_full_tail_and_camel_case_variants(self):
+        """Prefer untruncated transcript_full.jsonl, isolate latest merged turn, and handle camelCase schemas."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            cid = "44444444-4444-4444-8444-444444444444"
+            # Older turn had swarm tool call + huge padding >512KiB; latest merged wake batch dropped spawn
+            pad = "x" * 100000
+            entries = [
+                {"type": "USER_INPUT", "content": "Old wave"},
+                {"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "swarm", "args": {"action": "add"}}], "content": ""},
+                {"type": "GENERIC", "content": pad},
+                {"type": "GENERIC", "content": pad},
+                {"type": "GENERIC", "content": pad},
+                {"type": "GENERIC", "content": pad},
+                {"type": "GENERIC", "content": pad},
+                {"type": "GENERIC", "content": pad},
+                {"type": "PLANNER_RESPONSE", "content": "Old wave complete."},
+                {"type": "SYSTEM_MESSAGE", "content": "[swarm] new board message #10"},
+                {"type": "USER_INPUT", "content": "Proceed"},
+                {"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "read_board", "args": {}}], "content": ""},
+                {"type": "GENERIC", "content": '{"messages":[{"seq":10}],"head":10}'},
+                {"type": "PLANNER_RESPONSE", "content": "Analysis done. Launching sample-verifier now.\n\n[Open the Swarm UI](sidecar://swarm/swarm_board/?auto_open=false)"},
+            ]
+            truncated = list(entries[:-1]) + [
+                {"type": "PLANNER_RESPONSE", "content": "Analysis done...", "truncated_fields": ["content"]},
+            ]
+            tpath, _ = self._setup_swarm(tmp_dir, cid, self._base_members(cid), entries, use_full=True, truncated_entries=truncated)
+            res = self._run_stop(self._base_payload(cid, tpath))
+            self.assertEqual(res.get("decision"), "continue")
+
+            # Also verify camelCase / protojson format support
+            camel_entries = [
+                {"userInput": {"items": []}},
+                {"systemMessage": {"systemMessage": "[board] latest #11"}},
+                {
+                    "type": "CORTEX_STEP_TYPE_PLANNER_RESPONSE",
+                    "plannerResponse": {
+                        "toolCalls": [{"name": "read_board"}],
+                        "response": "Wave A completed; handing off to sample-reviewer.",
+                    },
+                },
+            ]
+            cid2 = "55555555-5555-4555-8555-555555555555"
+            tpath2, _ = self._setup_swarm(tmp_dir, cid2, self._base_members(cid2), camel_entries)
+            res2 = self._run_stop({
+                "conversation_id": cid2,
+                "transcript_path": tpath2,
+                "termination_reason": "NO_TOOL_CALL",
+                "fully_idle": True,
+                "continuation_active": False,
+            })
+            self.assertEqual(res2.get("decision"), "continue")
+
+    def test_synthetic_diagnosis_allow_replays(self):
+        """Replay sanitized L505, L501/L832, L742, and L222 clean scenarios -> all must allow."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            cid = "66666666-6666-4666-8666-666666666666"
+            scenarios = [
+                (
+                    "L505 inline-code ? + ! RU clarification",
+                    [
+                        {"type": "USER_INPUT", "content": "Как по безопасности?"},
+                        {
+                            "type": "PLANNER_RESPONSE",
+                            "content": (
+                                "Проверьте маршрут `/reconnect?mode=pair`.\n\n"
+                                "**Резюме:** схема безопасна.\n"
+                                "Подскажите только один параметр — сжигаем токен после 1-й попытки или 3 попыток "
+                                "— и сразу запускаю реализацию Варианта B2!"
+                            ),
+                        },
+                    ],
+                ),
+                (
+                    "L505 EN clarification ending in !",
+                    [
+                        {"type": "USER_INPUT", "content": "How should we proceed?"},
+                        {
+                            "type": "PLANNER_RESPONSE",
+                            "content": (
+                                "Inspect `/auth?strict=true`.\n\n"
+                                "Please confirm one setting — strict or lenient — and I am launching the worker immediately!"
+                            ),
+                        },
+                    ],
+                ),
+                (
+                    "L832 question before open_board link",
+                    [
+                        {"type": "USER_INPUT", "content": "Status on edge case?"},
+                        {"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "read_file", "args": {}}], "content": ""},
+                        {
+                            "type": "PLANNER_RESPONSE",
+                            "content": (
+                                "Редкий случай в `parser.ts` воспроизведён.\n\n"
+                                "Подготовить фикс сейчас или отложить до следующего релиза?\n\n"
+                                "[Open the Swarm UI](sidecar://swarm/swarm_board/?auto_open=false)"
+                            ),
+                        },
+                    ],
+                ),
+                (
+                    "L742 clean final summary with open_board",
+                    [
+                        {"type": "SYSTEM_MESSAGE", "content": "[swarm] new board message #98"},
+                        {"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "read_board", "args": {}}, {"name": "swarm", "args": {"action": "kill"}}], "content": ""},
+                        {
+                            "type": "PLANNER_RESPONSE",
+                            "content": (
+                                "Расследование завершено: подтверждены 2 причины и проверен фикс (`VERDICT: APPROVE`).\n\n"
+                                "[Open the Swarm UI](sidecar://swarm/swarm_board/?auto_open=false)"
+                            ),
+                        },
+                    ],
+                ),
+                (
+                    "L742 read_board-only clean completion summary with open_board",
+                    [
+                        {"type": "SYSTEM_MESSAGE", "content": "[swarm] new board message #99"},
+                        {"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "read_board", "args": {}}], "content": ""},
+                        {
+                            "type": "PLANNER_RESPONSE",
+                            "content": (
+                                "Все проверки завершены (`VERDICT: APPROVE`), инцидент закрыт.\n\n"
+                                "[Open the Swarm UI](sidecar://swarm/swarm_board/?auto_open=false)"
+                            ),
+                        },
+                    ],
+                ),
+                (
+                    "L222 async wiki sync completion ack",
+                    [
+                        {"type": "SYSTEM_MESSAGE", "content": "Task id task-223 finished with result: APPROVED"},
+                        {
+                            "type": "PLANNER_RESPONSE",
+                            "content": "Фоновая синхронизация базы знаний завершена и одобрена ревьюером на 1-м раунде: обновлены 8 файлов.",
+                        },
+                    ],
+                ),
+                (
+                    "Negated launch phrase in clean summary",
+                    [
+                        {"type": "USER_INPUT", "content": "Check status"},
+                        {
+                            "type": "PLANNER_RESPONSE",
+                            "content": "All checks passed; not launching any new workers.\n\n[Open the Swarm UI](sidecar://swarm/swarm_board/?auto_open=false)",
+                        },
+                    ],
+                ),
+            ]
+            for label, entries in scenarios:
+                tpath, _ = self._setup_swarm(tmp_dir, cid, self._base_members(cid), entries)
+                res = self._run_stop(self._base_payload(cid, tpath))
+                self.assertEqual(res.get("decision"), "allow", f"Expected allow for {label}, got {res}")
+
+    def test_synthetic_diagnosis_branch_b_active_workers(self):
+        """Replay L665 (>0 working + read_board + ongoing transition) -> continue; completion -> allow."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            cid = "77777777-7777-4777-8777-777777777777"
+            members = self._base_members(
+                cid,
+                {
+                    "deploy-runner": {
+                        "conversation_id": "88888888-8888-4888-8888-888888888888",
+                        "role": "worker",
+                        "desired_state": "RUNNING",
+                        "phase": "RUNNING",
+                        "wake_mode": "working",
+                        "killed": False,
+                    }
+                },
+            )
+            # L665 RU stall
+            ru_stall = [
+                {"type": "SYSTEM_MESSAGE", "content": "[swarm] new board message #87"},
+                {"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "read_board", "args": {"since": 86}}], "content": ""},
+                {
+                    "type": "PLANNER_RESPONSE",
+                    "content": (
+                        "Волна B подтверждена (`0` рестартов); переходим к финальной Волне C и синхронизации манифестов.\n\n"
+                        "[Open the Swarm UI](sidecar://swarm/swarm_board/?auto_open=false)"
+                    ),
+                },
+            ]
+            tpath, _ = self._setup_swarm(tmp_dir, cid, members, ru_stall)
+            res_ru = self._run_stop(self._base_payload(cid, tpath))
+            self.assertEqual(res_ru.get("decision"), "continue")
+            self.assertIn("swarm_wait", res_ru.get("reason", ""))
+
+            # EN Branch B stall
+            en_stall = [
+                {"type": "SYSTEM_MESSAGE", "content": "[swarm] new board message #88"},
+                {"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "read_board", "args": {"since": 87}}], "content": ""},
+                {
+                    "type": "PLANNER_RESPONSE",
+                    "content": (
+                        "Wave B complete; moving to next wave and waiting on deploy-runner.\n\n"
+                        "[Open the Swarm UI](sidecar://swarm/swarm_board/?auto_open=false)"
+                    ),
+                },
+            ]
+            self._setup_swarm(tmp_dir, cid, members, en_stall)
+            res_en = self._run_stop(self._base_payload(cid, tpath))
+            self.assertEqual(res_en.get("decision"), "continue")
+
+            # Negative controls while worker is still active:
+            for allow_case in (
+                # Pure completion after read_board
+                [
+                    {"type": "SYSTEM_MESSAGE", "content": "[swarm] new board message #89"},
+                    {"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "read_board", "args": {}}], "content": ""},
+                    {"type": "PLANNER_RESPONSE", "content": "Вся задача завершена (`VERDICT: APPROVE`).\n\n[Open the Swarm UI](sidecar://swarm/swarm_board/?auto_open=false)"},
+                ],
+                # Waiting for user approval
+                [
+                    {"type": "SYSTEM_MESSAGE", "content": "[swarm] new board message #89"},
+                    {"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "read_board", "args": {}}], "content": ""},
+                    {"type": "PLANNER_RESPONSE", "content": "Waiting for your approval before continuing.\n\n[Open the Swarm UI](sidecar://swarm/swarm_board/?auto_open=false)"},
+                ],
+                # swarm_wait WAS called
+                [
+                    {"type": "SYSTEM_MESSAGE", "content": "[swarm] new board message #89"},
+                    {"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "read_board", "args": {}}, {"name": "swarm_wait", "args": {}}], "content": ""},
+                    {"type": "PLANNER_RESPONSE", "content": "Переходим к следующей волне.\n\n[Open the Swarm UI](sidecar://swarm/swarm_board/?auto_open=false)"},
+                ],
+            ):
+                self._setup_swarm(tmp_dir, cid, members, allow_case)
+                self.assertEqual(self._run_stop(self._base_payload(cid, tpath)).get("decision"), "allow")
+
+    def test_synthetic_diagnosis_branch_a_zero_working_workers(self):
+        """Replay L704, L834, L855 (0 working workers + dropped launch/handoff) -> continue."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            cid = "99999999-9999-4999-8999-999999999999"
+            # Includes killed worker, parked waiting worker (wake_mode=mentions), and active monitor/narrator
+            # -> 0 working non-monitor/non-narrator workers!
+            members = self._base_members(
+                cid,
+                {
+                    "sample-collector": {
+                        "conversation_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+                        "role": "worker",
+                        "desired_state": "KILLED",
+                        "phase": "KILLED",
+                        "wake_mode": "working",
+                        "killed": True,
+                    },
+                    "sample-analyst": {
+                        "conversation_id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+                        "role": "worker",
+                        "desired_state": "RUNNING",
+                        "phase": "RUNNING",
+                        "wake_mode": "mentions",
+                        "killed": False,
+                    },
+                    "monitor": {
+                        "conversation_id": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+                        "role": "monitor",
+                        "phase": "RUNNING",
+                        "wake_mode": "working",
+                        "killed": False,
+                    },
+                },
+            )
+            stalls = [
+                (
+                    "L704 handoff after completion summary",
+                    [
+                        {"type": "SYSTEM_MESSAGE", "content": "[swarm] new board message #93"},
+                        {"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "read_board", "args": {}}, {"name": "read_file", "args": {}}], "content": ""},
+                        {
+                            "type": "PLANNER_RESPONSE",
+                            "content": (
+                                "Сбор логов по всем сервисам завершён (evidence.md собран); "
+                                "передаю данные аналитику (`sample-analyst`) для проверки выборки.\n\n"
+                                "[Open the Swarm UI](sidecar://swarm/swarm_board/?auto_open=false)"
+                            ),
+                        },
+                    ],
+                ),
+                (
+                    "L834 zero-tool launch on USER_INPUT",
+                    [
+                        {"type": "USER_INPUT", "content": "Investigate parser error in sample-env"},
+                        {
+                            "type": "PLANNER_RESPONSE",
+                            "content": (
+                                "Запускаю сбор фактических данных по инциденту (`sample-collector`): "
+                                "проверим записи в БД и логи сервисов.\n\n"
+                                "[Open the Swarm UI](sidecar://swarm/swarm_board/?auto_open=false)"
+                            ),
+                        },
+                    ],
+                ),
+                (
+                    "L855 launch after retrospective completion marker",
+                    [
+                        {"type": "SYSTEM_MESSAGE", "content": "[swarm] new board message #116"},
+                        {"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "read_board", "args": {}}, {"name": "read_file", "args": {}}], "content": ""},
+                        {
+                            "type": "PLANNER_RESPONSE",
+                            "content": (
+                                "Сквозной анализ цепочки завершён — выявлены 3 бага в обработке сообщений. "
+                                "Запускаю финального независимого верификатора (`sample-verifier`, `pro High`) "
+                                "для проверки выводов.\n\n"
+                                "[Open the Swarm UI](sidecar://swarm/swarm_board/?auto_open=false)"
+                            ),
+                        },
+                    ],
+                ),
+                (
+                    "EN Branch A launch after completion",
+                    [
+                        {"type": "SYSTEM_MESSAGE", "content": "[swarm] new board message #117"},
+                        {"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "read_board", "args": {}}], "content": ""},
+                        {
+                            "type": "PLANNER_RESPONSE",
+                            "content": (
+                                "Analysis complete (`VERDICT: APPROVE` pending). "
+                                "Launching independent verifier (`sample-verifier`) now.\n\n"
+                                "[Open the Swarm UI](sidecar://swarm/swarm_board/?auto_open=false)"
+                            ),
+                        },
+                    ],
+                ),
+            ]
+            for label, entries in stalls:
+                tpath, _ = self._setup_swarm(tmp_dir, cid, members, entries)
+                res = self._run_stop(self._base_payload(cid, tpath))
+                self.assertEqual(res.get("decision"), "continue", f"Expected continue for {label}, got {res}")
+                self.assertIn("swarm_wait", res.get("reason", ""))
+
+            # If a delegation/wait tool DID run, must allow
+            for tool_name in ("swarm", "swarm_wait", "post_message", "invoke_subagent", "run_workflow", "run_command"):
+                ok_entries = [
+                    {"type": "USER_INPUT", "content": "Go"},
+                    {"type": "PLANNER_RESPONSE", "tool_calls": [{"name": tool_name, "args": {}}], "content": ""},
+                    {"type": "PLANNER_RESPONSE", "content": "Запускаю воркера (`sample-collector`).\n\n[Open the Swarm UI](sidecar://swarm/swarm_board/?auto_open=false)"},
+                ]
+                tpath, _ = self._setup_swarm(tmp_dir, cid, members, ok_entries)
+                self.assertEqual(self._run_stop(self._base_payload(cid, tpath)).get("decision"), "allow", f"tool={tool_name}")
+
+    def test_rhetorical_question_vs_trailing_question_and_mpm_py_exec(self):
+        """Rhetorical ? before launch triggers continue; trailing ? allows; ./scripts/mpm-py invocation works."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            cid = "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+            rhetorical_entries = [
+                {"type": "USER_INPUT", "content": "Diagnose"},
+                {
+                    "type": "PLANNER_RESPONSE",
+                    "content": "What failed in parser? Missing field.\n\nLaunching sample-verifier now.\n\n[Open the Swarm UI](sidecar://swarm/swarm_board/?auto_open=false)",
+                },
+            ]
+            tpath, _ = self._setup_swarm(tmp_dir, cid, self._base_members(cid), rhetorical_entries)
+            # Execute via exact hooks.json wrapper command: ./scripts/mpm-py ./scripts/swarm-stop-guard.py
+            proc = subprocess.run(
+                [MPM_PY_SCRIPT, os.path.join("scripts", "swarm-stop-guard.py")],
+                input=json.dumps(self._base_payload(cid, tpath)),
+                text=True,
+                capture_output=True,
+                cwd=REPO_DIR,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual(json.loads(proc.stdout).get("decision"), "continue")
+
+            trailing_q_entries = [
+                {"type": "USER_INPUT", "content": "Next?"},
+                {
+                    "type": "PLANNER_RESPONSE",
+                    "content": "Launching sample-verifier next — should I proceed?\n\n[Open the Swarm UI](sidecar://swarm/swarm_board/?auto_open=false)",
+                },
+            ]
+            self._setup_swarm(tmp_dir, cid, self._base_members(cid), trailing_q_entries)
+            self.assertEqual(self._run_stop(self._base_payload(cid, tpath)).get("decision"), "allow")
+
+    def test_multiword_negations_and_comma_conditionals_vs_prior_sentence_allow(self):
+        """Multi-word negations and comma-separated conditionals allow; prior-sentence conditionals do not block launch."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            cid = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"
+            tpath = None
+            for allow_text in (
+                "I won't be launching any worker until logs are clear.",
+                "We will not be launching a verifier right now.",
+                "Если понадобится, запускаю дополнительную проверку позже.",
+                "Если всё ок, запускаю сбор на следующем этапе.",
+                "If all goes well, launching wave 2 shortly.",
+                "Без проблем и без запуска новых воркеров.",
+            ):
+                entries = [
+                    {"type": "USER_INPUT", "content": "Status"},
+                    {"type": "PLANNER_RESPONSE", "content": f"{allow_text}\n\n[Open the Swarm UI](sidecar://swarm/swarm_board/?auto_open=false)"},
+                ]
+                tpath, _ = self._setup_swarm(tmp_dir, cid, self._base_members(cid), entries)
+                res = self._run_stop(self._base_payload(cid, tpath))
+                self.assertEqual(res.get("decision"), "allow", f"Expected allow for: {allow_text}, got {res}")
+
+            for stall_text in (
+                "Сбор логов завершён; передаю данные аналитику (`sample-analyst`).",
+                "Сквозной анализ завершён. Запускаю финального верификатора (`sample-verifier`).",
+                "Если баг повторится, потребуется откат. Запускаю сборщика (`sample-collector`).",
+                "No errors found, launching sample-verifier now.",
+            ):
+                entries = [
+                    {"type": "USER_INPUT", "content": "Next"},
+                    {"type": "PLANNER_RESPONSE", "content": f"{stall_text}\n\n[Open the Swarm UI](sidecar://swarm/swarm_board/?auto_open=false)"},
+                ]
+                tpath, _ = self._setup_swarm(tmp_dir, cid, self._base_members(cid), entries)
+                res = self._run_stop(self._base_payload(cid, tpath))
+                self.assertEqual(res.get("decision"), "continue", f"Expected continue for: {stall_text}, got {res}")
+
+            # Ensure 'пока' / 'while' in active Branch B does NOT falsely exempt waiting/transition
+            active_members = self._base_members(
+                cid,
+                {"runner": {"conversation_id": "ffffffff-ffff-4fff-8fff-ffffffffffff", "role": "worker", "phase": "RUNNING", "wake_mode": "working", "killed": False}},
+            )
+            branch_b_entries = [
+                {"type": "SYSTEM_MESSAGE", "content": "[swarm] new board message #5"},
+                {"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "read_board", "args": {}}], "content": ""},
+                {"type": "PLANNER_RESPONSE", "content": "Пока воркер выполняет сбор, ждём завершения волны."},
+            ]
+            tpath, _ = self._setup_swarm(tmp_dir, cid, active_members, branch_b_entries)
+            self.assertEqual(self._run_stop(self._base_payload(cid, tpath)).get("decision"), "continue")
 
 
 if __name__ == "__main__":
