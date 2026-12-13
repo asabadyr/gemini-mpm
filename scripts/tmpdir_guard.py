@@ -1,21 +1,15 @@
 #!/usr/bin/env python3
-"""TMPDIR resolution, mktemp -d validation, and allowed path safety checks.
-
-Pure Python 3 standard library + leaf shell_tokens only (Python >=3.8 compatible).
-"""
+"""TMPDIR resolution, mktemp -d validation, and allowed path safety checks (Python >=3.8 stdlib)."""
 
 import os
 import re
+import tempfile
 from typing import Any, Iterable, List, Optional, Set, Tuple
 
+from guard_common import _env_short_prefix
 from shell_tokens import (
-    advance_quote_state,
-    parse_shell_statements,
-    scan_ansi_c_quote,
-    scan_atomic_expansion,
-    scan_backtick,
-    scan_balanced_pair,
-    tokenize_shell_tokens,
+    advance_quote_state, parse_shell_statements, scan_ansi_c_quote,
+    scan_atomic_expansion, scan_backtick, scan_balanced_pair, tokenize_shell_tokens,
 )
 
 DirCtx = Tuple[str, List[str], Optional[str]]
@@ -26,8 +20,16 @@ _TMPDIR_EXPR_RE = re.compile(r"^(?:\$TMPDIR|\$\{TMPDIR(?:(:-|:=|-)([^}]*))?\})(?
 _LIVE_TMPDIR_REF_RE = re.compile(r"\$(?:TMPDIR\b|\{TMPDIR\b)")
 _FORBIDDEN_MKTEMP_CHARS = ("$", "`", "\\")
 _FORBIDDEN_MKTEMP_ROOT_CHARS = ("*", "?", "[", "]", "{", "}")
-_UNSET_TMPDIR = "\0unset"
-_EMPTY_TMPDIR = "\0empty"
+_FORBIDDEN_LITERAL_TMP_CHARS = set("$`\\~*?[]{} \t\r\n;|&<>'\"")
+_STATIC_TEMP_ROOTS = ("/tmp", "/private/tmp", "/var/tmp", "/private/var/tmp")
+_VAR_FOLDERS_ROOT_RE = re.compile(r"^(?:/private)?/var/folders/[A-Za-z0-9_+-]{2}/[A-Za-z0-9_+-]+/T$")
+_VAR_FOLDERS_SUBDIR_RE = re.compile(r"^(?:/private)?/var/folders/[A-Za-z0-9_+-]{2}/[A-Za-z0-9_+-]+/T/(.+)$")
+_WRAPPER_CMDS = {"sudo", "time", "nohup", "command", "builtin", "exec", "env"}
+_RAW_REDIR_OPS = ("<<<", "<<-", "&>>", "<<", ">>", "<>", ">|", ">&", "<&", "&>", ">", "<")
+_RAW_FD_RE = re.compile(r"^(?:[0-9]+|\{[A-Za-z_][A-Za-z0-9_]*\})$")
+_RAW_ASSIGN_LHS_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)=(.*)$", re.DOTALL)
+_RAW_ENV_LHS_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)(?:\[[^\]'\"\\]+\])?\+?=")
+_UNSET_TMPDIR, _EMPTY_TMPDIR = "\0unset", "\0empty"
 
 
 class _MktempVarSet(set):
@@ -139,7 +141,7 @@ def _unwrap_cmd_sub(rhs: str, lex_ops: Any = None) -> Optional[str]:
     """Extract inner command from $(...) or `...`, rejecting compound/trailing suffixes."""
     val = rhs.strip()
     if len(val) >= 2 and val[0] == '"' and val[-1] == '"':
-        val = val[1:-1].strip()
+        val = val[1:-1]
     if val.startswith("$(") and val.endswith(")"):
         sbp = lex_ops.scan_balanced_pair if lex_ops is not None else scan_balanced_pair
         return val[2:-1].strip() if sbp(val, 2, "(", ")") == len(val) else None
@@ -154,10 +156,8 @@ def _slice_token(tok: str, start: int) -> str:
     if not hasattr(tok, "live_dollars"):
         return sub
     return tok.__class__(
-        sub, False, getattr(tok, "has_quotes", False),
-        tuple(p - start for p in tok.live_dollars if p >= start),
-        getattr(tok, "has_locale_quote", False),
-        getattr(tok, "has_backticks", False),
+        sub, False, getattr(tok, "has_quotes", False), tuple(p - start for p in tok.live_dollars if p >= start),
+        getattr(tok, "has_locale_quote", False), getattr(tok, "has_backticks", False),
         tuple(p - start for p in getattr(tok, "dq_dollars", ()) if p >= start),
     )
 
@@ -211,15 +211,12 @@ def resolve_tmpdir_assign(tok: str, prior: Optional[str], dir_ctx: DirCtx) -> st
 
 def has_outer_expansion(tok: Optional[str]) -> bool:
     """Return True if tok carries live outer $, backtick, or locale-quote expansions."""
-    return bool(
-        tok is not None
-        and (getattr(tok, "live_dollars", ()) or getattr(tok, "has_backticks", False) or getattr(tok, "has_locale_quote", False))
-    )
+    return tok is not None and bool(getattr(tok, "live_dollars", ()) or getattr(tok, "has_backticks", False) or getattr(tok, "has_locale_quote", False))
 
 
 def apply_env_flag_to_tmpdir(raw_flag: str, matched: Optional[str], val: Optional[str], cur_tmp: Optional[str]) -> Optional[str]:
     """Update child TMPDIR tracking for one env wrapper flag (-i, -, -u, --unset, -S)."""
-    if raw_flag in ("-", "--ignore-environment") or (not raw_flag.startswith("--") and raw_flag.startswith("-") and "i" in raw_flag[1:]):
+    if raw_flag in ("-", "--ignore-environment") or matched == "--ignore-environment" or "i" in _env_short_prefix(raw_flag, matched):
         cur_tmp = _UNSET_TMPDIR
     if matched in ("-u", "--unset"):
         if val is None or "$" in val or has_outer_expansion(val):
@@ -243,10 +240,10 @@ def is_concrete_safe_tmpdir(tmpdir: Optional[str], dir_ctx: DirCtx) -> bool:
     return bool(eff) and eff not in (_UNSET_TMPDIR, _EMPTY_TMPDIR) and _is_safe_mktemp_root(eff, *dir_ctx)
 
 
-def maybe_update_tmpdir(tok: str, eval_tmp: Optional[str], cur_tmp: Optional[str], dir_ctx: Optional[DirCtx]) -> Optional[str]:
-    """Update TMPDIR from tok if tok targets TMPDIR and dir_ctx is active."""
+def maybe_update_tmpdir(tok: str, eval_tmp: Optional[str], cur_tmp: Optional[str], dir_ctx: Optional[DirCtx], allow_set: bool = True) -> Optional[str]:
+    """Update TMPDIR from tok if tok targets TMPDIR and dir_ctx is active (tainting if disallowed)."""
     if dir_ctx is not None and tok.startswith(("TMPDIR=", "TMPDIR+=", "TMPDIR[")):
-        return resolve_tmpdir_assign(tok, eval_tmp, dir_ctx)
+        return resolve_tmpdir_assign(tok, eval_tmp, dir_ctx) if allow_set else ""
     return cur_tmp
 
 
@@ -257,19 +254,19 @@ def resolve_sub_shell_tmpdir(cur_tmp: Optional[str], outer_tmpdir: Optional[str]
     return "" if (has_live_tmpdir_ref(sub_tok) and not is_concrete_safe_tmpdir(outer_tmpdir, dir_ctx)) else cur_tmp
 
 
-def _skip_param_atom(stmt: str, i: int, in_sq: bool, in_dq: bool, escaped: bool) -> Optional[int]:
-    """Return end index to skip $'...' or subshell $(..)/`..` when scanning param assigns."""
+def _skip_param_atom(stmt: str, i: int, in_sq: bool, in_dq: bool, escaped: bool, eof: int) -> Optional[int]:
+    """Return end index to skip $'...', $(..), `..` (plus ${..}/<(..)/((..)) when eof < 0)."""
     if escaped or in_sq:
         return None
-    if not in_dq and stmt.startswith("$'", i):
-        end = scan_ansi_c_quote(stmt, i)
-        return len(stmt) if end is None else end
-    if stmt.startswith("$(", i):
-        end = scan_atomic_expansion(stmt, i)
-        return len(stmt) if end is None else end
+    if not in_dq:
+        if stmt.startswith("$'", i):
+            return scan_ansi_c_quote(stmt, i) or eof
+        if eof < 0 and stmt[i] in "<>(":
+            return scan_atomic_expansion(stmt, i)
+    if stmt.startswith("$(", i) or (eof < 0 and stmt.startswith("${", i)):
+        return scan_atomic_expansion(stmt, i) or eof
     if stmt[i] == "`":
-        end = scan_backtick(stmt, i + 1)
-        return len(stmt) if end is None else end
+        return scan_backtick(stmt, i + 1) or eof
     return None
 
 
@@ -279,7 +276,7 @@ def find_top_level_param_assigns(stmt: str) -> Set[str]:
     in_sq = in_dq = escaped = False
     i, length = 0, len(stmt)
     while i < length:
-        skip = _skip_param_atom(stmt, i, in_sq, in_dq, escaped)
+        skip = _skip_param_atom(stmt, i, in_sq, in_dq, escaped, length)
         if skip is not None:
             i = skip
             continue
@@ -292,8 +289,8 @@ def find_top_level_param_assigns(stmt: str) -> Set[str]:
     return found
 
 
-def _extract_mktemp_args(mktemp_cmd_str: str, chain_tmpdir: Optional[str], dir_ctx: DirCtx, lex_ops: Any = None) -> Optional[Tuple[Optional[str], List[str]]]:
-    """Parse inner mktemp statement and return (local_tmpdir, mktemp_args) if valid."""
+def _parse_mktemp_cmd_tokens(mktemp_cmd_str: str, lex_ops: Any) -> Optional[Tuple[List[str], List[str]]]:
+    """Tokenize single inner mktemp statement and align with raw non-redir words."""
     p_stmts = lex_ops.parse_shell_statements if lex_ops is not None else parse_shell_statements
     t_toks = lex_ops.tokenize_shell_tokens if lex_ops is not None else tokenize_shell_tokens
     stmts = p_stmts(mktemp_cmd_str)
@@ -301,12 +298,22 @@ def _extract_mktemp_args(mktemp_cmd_str: str, chain_tmpdir: Optional[str], dir_c
         tokens = t_toks(stmts[0][0]) if (len(stmts) == 1 and not stmts[0][1]) else []
     except Exception:
         return None
+    raw_words = extract_raw_words(stmts[0][0]) if tokens else None
+    return (tokens, raw_words) if (tokens and raw_words is not None and len(raw_words) == len(tokens)) else None
+
+
+def _extract_mktemp_args(mktemp_cmd_str: str, chain_tmpdir: Optional[str], dir_ctx: DirCtx, lex_ops: Any = None, tmpdir_readonly: bool = False) -> Optional[Tuple[Optional[str], List[str]]]:
+    """Parse inner mktemp statement and return (local_tmpdir, mktemp_args) if valid."""
+    parsed = _parse_mktemp_cmd_tokens(mktemp_cmd_str, lex_ops)
+    if not parsed:
+        return None
+    tokens, raw_words = parsed
     local_tmpdir, idx = chain_tmpdir, 0
     while idx < len(tokens):
         m_env = ENV_ASSIGN_RE.match(tokens[idx])
-        if not m_env:
+        if not m_env or not is_raw_assign_word(raw_words[idx], m_env.group(1)):
             break
-        if m_env.group(1) == "IFS":
+        if m_env.group(1) == "IFS" or (tmpdir_readonly and m_env.group(1) == "TMPDIR"):
             return None
         if m_env.group(1) == "TMPDIR":
             local_tmpdir = resolve_tmpdir_assign(tokens[idx], local_tmpdir, dir_ctx)
@@ -374,13 +381,10 @@ def _validate_mktemp_positional(tmpl: str, has_t: bool, explicit_dir: Optional[s
     return "/" in tmpl and not _has_forbidden_mktemp_root_chars(tmpl) and _is_safe_mktemp_root(os.path.dirname(tmpl) or "/", *dir_ctx)
 
 
-def _check_mktemp_cmd_safe(
-    mktemp_cmd_str: str, cwd: str, allowed_dirs: List[str],
-    brain_root: Optional[str] = None, chain_tmpdir: Optional[str] = None, lex_ops: Any = None,
-) -> bool:
+def _check_mktemp_cmd_safe(mktemp_cmd_str: str, cwd: str, allowed_dirs: List[str], brain_root: Optional[str] = None, chain_tmpdir: Optional[str] = None, lex_ops: Any = None, tmpdir_readonly: bool = False) -> bool:
     """Verify inner mktemp command uses -d and resolves strictly inside safe temp/scratch."""
     dir_ctx: DirCtx = (cwd, allowed_dirs, brain_root)
-    extracted = _extract_mktemp_args(mktemp_cmd_str, chain_tmpdir, dir_ctx, lex_ops)
+    extracted = _extract_mktemp_args(mktemp_cmd_str, chain_tmpdir, dir_ctx, lex_ops, tmpdir_readonly)
     parsed = _parse_mktemp_flags(extracted[1]) if extracted else None
     if not extracted or not parsed or not parsed[0] or len(parsed[3]) > 1:
         return False
@@ -407,10 +411,7 @@ def _has_nonlive_var_in_stmt(raw_stmt: str, var_name: str, lex_ops: Any = None) 
     return any(any(m.start() not in getattr(t, "dq_dollars", ()) for m in pat.finditer(t)) for t in tokens)
 
 
-def _is_safe_mktemp_subpath(
-    var_name: str, subpath: str, has_colon_q: bool,
-    safe_vars: Set[str], subpath_vars: Optional[Set[str]],
-) -> bool:
+def _is_safe_mktemp_subpath(var_name: str, subpath: str, has_colon_q: bool, safe_vars: Set[str], subpath_vars: Optional[Set[str]]) -> bool:
     """Require subpath targets to stay inside an unbroken && chain or use ${VAR:?}."""
     if subpath.startswith("~") or _has_forbidden_mktemp_chars(subpath):
         return False
@@ -418,10 +419,7 @@ def _is_safe_mktemp_subpath(
     return has_colon_q or var_name in allowed_sub
 
 
-def _is_safe_mktemp_var_target(
-    target: str, raw_stmt: str, safe_vars: Optional[Set[str]],
-    lex_ops: Any = None, subpath_vars: Optional[Set[str]] = None,
-) -> bool:
+def _is_safe_mktemp_var_target(target: str, raw_stmt: str, safe_vars: Optional[Set[str]], lex_ops: Any = None, subpath_vars: Optional[Set[str]] = None) -> bool:
     """Allow double-quoted $VAR / ${VAR} / ${VAR:?} targets bound to safe mktemp -d vars."""
     m = None if (not safe_vars or getattr(target, "has_locale_quote", False)) else _MKTEMP_VAR_TARGET_RE.match(target)
     if not m:
@@ -434,3 +432,110 @@ def _is_safe_mktemp_var_target(
     if hasattr(target, "dq_dollars"):
         return _has_dq_dollar0(target)
     return not (raw_stmt and _has_nonlive_var_in_stmt(raw_stmt, var_name, lex_ops))
+
+
+def _is_self_env_ref(vname: str, raw_rhs: str) -> bool:
+    """Return True only when raw_rhs is strictly a live self-reference $VAR or ${VAR}."""
+    if not vname or not raw_rhs or getattr(raw_rhs, "has_locale_quote", False) or getattr(raw_rhs, "has_backticks", False):
+        return False
+    if hasattr(raw_rhs, "live_dollars"):
+        if raw_rhs.live_dollars != (0,):
+            return False
+        val = str(raw_rhs)
+    else:
+        val = raw_rhs.strip()
+        val = val[1:-1] if len(val) >= 2 and val[0] == '"' and val[-1] == '"' else val
+    return val in (f"${vname}", f"${{{vname}}}")
+
+
+def _is_preserved_self_env(vname: str, arr_idx: Optional[str], op: str, raw_rhs: str, persist: bool, is_export: bool, is_paren_arr: bool) -> bool:
+    """Return True when a non-persistent prefix assignment is a safe self-reference VAR=$VAR."""
+    return not (persist or is_export or arr_idx or is_paren_arr or op != "=" or vname in ("TMPDIR", "IFS")) and _is_self_env_ref(vname, raw_rhs)
+
+
+def _has_forbidden_literal_tmp_chars(val: str) -> bool:
+    """Return True if val contains shell metacharacters, globs, spaces, control chars, or '..'/'.'."""
+    if not val or getattr(val, "has_locale_quote", False) or getattr(val, "has_backticks", False) or getattr(val, "live_dollars", ()):
+        return True
+    if any(ord(ch) < 32 or ord(ch) == 127 or ch.isspace() or ch in _FORBIDDEN_LITERAL_TMP_CHARS for ch in val):
+        return True
+    return _has_dotdot_traversal(val) or "." in val.split("/")
+
+
+def _is_strict_temp_subdir(real_dir: str, norm_raw: str, allowed_dirs: List[str]) -> bool:
+    """Return True only when real_dir is a strict non-empty subdir beneath a system temp root."""
+    temp_roots = {os.path.realpath(r) for r in _STATIC_TEMP_ROOTS} | set(_STATIC_TEMP_ROOTS)
+    sys_tmp = os.path.realpath(tempfile.gettempdir())
+    if any(_is_rel_inside(sys_tmp, r, True) for r in temp_roots) or _VAR_FOLDERS_ROOT_RE.match(sys_tmp) or _VAR_FOLDERS_SUBDIR_RE.match(sys_tmp):
+        temp_roots.add(sys_tmp)
+    exact_forbidden = temp_roots | {sys_tmp} | {os.path.realpath(d) for d in allowed_dirs}
+    if real_dir in exact_forbidden or os.path.basename(real_dir) in ("", ".", ".."):
+        return False
+    if any(_is_rel_inside(real_dir, root, False) for root in temp_roots):
+        return True
+    return bool(_VAR_FOLDERS_SUBDIR_RE.match(real_dir) and _VAR_FOLDERS_SUBDIR_RE.match(norm_raw))
+
+
+def _is_safe_literal_temp_dir(raw_val: str, cwd: str, allowed_dirs: List[str], brain_root: Optional[str] = None) -> bool:
+    """Return True if raw_val is a strict literal non-root subdir under an allowed temp root."""
+    if not raw_val or not raw_val.startswith("/") or raw_val.startswith("//") or _has_forbidden_literal_tmp_chars(raw_val):
+        return False
+    norm_raw = os.path.normpath(raw_val)
+    if norm_raw in ("/", ".") or norm_raw.startswith("//") or not _is_safe_mktemp_root(norm_raw, cwd, allowed_dirs, brain_root):
+        return False
+    return _is_strict_temp_subdir(os.path.realpath(norm_raw), norm_raw, allowed_dirs)
+
+
+def _flush_raw_word(words: List[str], stmt: str, start: int, end: int, skip: bool, op: str = "") -> Tuple[int, bool]:
+    """Append raw word (unless redir target or FD prefix) and return (next_start, next_skip)."""
+    if start < 0:
+        return -1, (skip or bool(op))
+    word = stmt[start:end]
+    if op and not op.startswith("&") and _RAW_FD_RE.match(word):
+        return -1, True
+    if not skip:
+        words.append(word)
+    return -1, bool(op)
+
+
+def _step_raw_unquoted(stmt: str, i: int, start: int, skip: bool, words: List[str], in_sq: bool, in_dq: bool, escaped: bool) -> Optional[Tuple[int, int, bool]]:
+    """Consume unquoted whitespace, comment, or redirection; return (next_i, next_start, next_skip) or None."""
+    if escaped or in_sq or in_dq:
+        return None
+    ch = stmt[i]
+    if ch == "#" and start < 0:
+        nl = stmt.find("\n", i)
+        return (len(stmt) if nl < 0 else nl), -1, skip
+    if ch in " \t\r\n":
+        return (i + 1, *_flush_raw_word(words, stmt, start, i, skip))
+    op = next((o for o in _RAW_REDIR_OPS if stmt.startswith(o, i)), None)
+    return None if op is None else (i + len(op), *_flush_raw_word(words, stmt, start, i, skip, op))
+
+
+def extract_raw_words(stmt: str) -> Optional[List[str]]:
+    """Extract raw non-redirection word slices from stmt; return None if unclosed."""
+    words: List[str] = []
+    start, skip, in_sq, in_dq, escaped, i, n = -1, False, False, False, False, 0, len(stmt)
+    while i < n:
+        atom = _skip_param_atom(stmt, i, in_sq, in_dq, escaped, -1)
+        if atom is not None:
+            if atom < 0:
+                return None
+            start, i = (i if start < 0 else start), atom
+            continue
+        step = _step_raw_unquoted(stmt, i, start, skip, words, in_sq, in_dq, escaped)
+        if step is not None:
+            i, start, skip = step
+            continue
+        _, in_sq, in_dq, escaped = advance_quote_state(stmt[i], in_sq, in_dq, escaped)
+        start, i = (i if start < 0 else start), i + 1
+    if in_sq or in_dq or escaped:
+        return None
+    _flush_raw_word(words, stmt, start, n, skip)
+    return words
+
+
+def is_raw_assign_word(raw_word: Optional[str], vname: Optional[str] = None, allow_ext: bool = False) -> bool:
+    """Return True if raw_word has an unquoted, unescaped VAR= prefix (matching vname if given)."""
+    m = (_RAW_ENV_LHS_RE if allow_ext else _RAW_ASSIGN_LHS_RE).match(raw_word) if raw_word else None
+    return bool(m) and (vname is None or m.group(1) == vname)

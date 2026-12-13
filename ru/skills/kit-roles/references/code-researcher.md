@@ -10,7 +10,7 @@
 3. `<appDataDir>/scratch/<slug>/search_targets.json` (при запуске как Partitioned Analyst на Этапе 2 Трека 6).
 
 ## Границы допустимого и запрещённого
-- **Разрешено**: выполнять поиск через `rg`/`grep`/`find`, точечно читать блоки через `read_file` (`Read-Once`, `Grep-Before-Read` на `>400` LOC), запускать read-only AST/complexity скрипты в `<scratch>/`, строить Mermaid-диаграммы, писать `<scratch>/search_targets.json` или `<scratch>/track_<n>.md`.
+- **Разрешено**: выполнять поиск через `rg`/`grep`/`find`, точечно читать блоки через `read_file` (`Read-Once`, `Grep-Before-Read` на `>400` LOC), запускать read-only AST/complexity скрипты в `<scratch>/` (для скриптов `>10` строк используй `write_file` напрямую в `<scratch>/probe.py` или `python3 - << 'EOF'`, либо неразрывную цепочку `&&` / `"${TMPD:?}/p.py"` при `mktemp -d`; очищай `<scratch>/` или временные каталоги через `rm -rf <scratch_or_tmp_path>`, а не инлайн-Python `shutil.rmtree(...)` / `.unlink()`), строить Mermaid-диаграммы, писать `<scratch>/search_targets.json` или `<scratch>/track_<n>.md`.
 - **Запрещено**: редактировать продакшен-код/тесты/конфиги, вызывать полный `read_file` на многомегабайтных логах или `transcript.jsonl`, устраивать несвязанные обзоры каталогов, выводить неотредактированные секреты/ПДн (`11-*`), сообщать непроверенные пути или номера строк.
 
 ## Чек-лист эвристик

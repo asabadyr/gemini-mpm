@@ -4,7 +4,6 @@
 import os
 import re
 import sys
-import tempfile
 from types import SimpleNamespace
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
@@ -12,11 +11,13 @@ _SCRIPTS_DIR = os.path.abspath(os.path.dirname(__file__))
 if _SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _SCRIPTS_DIR)
 
+from guard_common import _INVALID_WRAPPER_FLAG, _WRAPPER_LONG_OPTS, _resolve_wrapper_long_opt, _step_wrapper_tmpdir, _wrapper_env_policy, resolve_allowed_dirs  # noqa: E402, F401
 from mktemp_guard import (  # noqa: E402, F401
     DirCtx, WRAPPERS, MktempState, _ENV_ASSIGN_RE, _FLOW_KEYWORDS, _MktempVarSet, _UNSET_TMPDIR,
     _check_mktemp_cmd_safe, _discard_var_name, _is_dir_inside_allowed,
     _is_safe_mktemp_root, _is_safe_mktemp_var_target, _slice_token, _step_mktemp_state, _unwrap_cmd_sub,
-    apply_env_flag_to_tmpdir, has_outer_expansion, is_path_inside_allowed, maybe_update_tmpdir, resolve_sub_shell_tmpdir,
+    apply_env_flag_to_tmpdir, extract_raw_words, has_outer_expansion, is_path_inside_allowed, is_raw_assign_word,
+    maybe_update_tmpdir, resolve_sub_shell_tmpdir,
 )
 from shell_tokens import (  # noqa: E402, F401
     COMMENT_BOUNDARY_CHARS, HEREDOC_RE, ShellToken, advance_quote_state, extract_output_redir_targets, find_arith_close,
@@ -26,6 +27,7 @@ from shell_tokens import (  # noqa: E402, F401
 _find_arith_close, _parse_shell_statements_with_ops, _scan_balanced_pair = find_arith_close, parse_shell_statements_with_ops, scan_balanced_pair
 
 SHELL_WRAPPERS = {"sh", "bash", "zsh"}
+_ALL_WRAPPERS = WRAPPERS | {"env"}
 DANGEROUS_PYTHON = ("os.remove", "os.unlink", "shutil.rmtree", ".unlink(")
 UNPARSEABLE_DESTRUCTIVE_GIT_RE = re.compile(
     r"(?:^|[\s;|&(])git(?:\s+-[^\s]+|\s+--[^\s=]+(?:=\S+)?)*\s+"
@@ -38,10 +40,10 @@ UNPARSEABLE_FIND_DELETE_RE = re.compile(r"(?:^|[\s;|&(])find\b[^\n]*\s-delete(?:
 UNPARSEABLE_PYTHON_RE = re.compile(r"(?:^|[\s;|&(/])python[0-9.]*(?:\s|$)")
 _SHELL_VAL_FLAGS = {"-o", "+o", "-O", "+O", "--rcfile", "--init-file"}
 _GIT_VAL_FLAGS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env"}
-_WRAPPER_VAL_FLAGS: Dict[str, Tuple[Set[str], Set[str]]] = {
-    "sudo": ({"-u", "-g", "-h", "-p", "-r", "-t", "-U", "-C", "-T", "-D", "-R", "--user", "--group", "--host", "--prompt", "--role", "--type", "--other-user", "--close-from", "--command-timeout", "--cwd", "--chdir", "--chroot"}, set("ughprtUCTDR")),
-    "env": ({"-u", "-C", "-P", "-a", "-S", "--unset", "--chdir", "--argv0", "--split-string"}, set("uCPaS")),
-    "exec": ({"-a"}, set("a")),
+_WRAPPER_SHORT_VAL_FLAGS: Dict[str, Set[str]] = {
+    "sudo": set("ughprtUCTDR"),
+    "env": set("uCPaS"),
+    "exec": set("a"),
 }
 StmtHookFn = Callable[..., Tuple[Optional[str], Optional[str]]]
 
@@ -49,34 +51,6 @@ StmtHookFn = Callable[..., Tuple[Optional[str], Optional[str]]]
 def has_real_heredoc(stmt: str) -> bool:
     """Return True if stmt contains a real << / <<- heredoc (excluding <<< here-strings)."""
     return any((m.start() == 0 or stmt[m.start() - 1] != "<") and not stmt.startswith("<<<", m.start()) for m in HEREDOC_RE.finditer(stmt))
-
-
-def _add_brain_scratch(cur: str, allowed: Set[str], brain_root: Optional[str]) -> Optional[str]:
-    """Walk up to 3 parents from cur looking for Antigravity brain/scratch directory."""
-    for _ in range(3):
-        cur = os.path.dirname(cur)
-        if os.path.basename(cur) == "brain":
-            allowed.add(os.path.join(os.path.dirname(cur), "scratch"))
-            return brain_root or os.path.realpath(cur)
-    return brain_root
-
-
-def resolve_allowed_dirs(payload: Dict[str, Any]) -> Tuple[List[str], Optional[str]]:
-    """Compute (safe scratch/temp dirs, optional brain_root for sibling scratch)."""
-    allowed, brain_root, candidates = set(), None, []
-    if payload.get("artifactDirectoryPath"):
-        art = os.path.abspath(payload["artifactDirectoryPath"])
-        allowed.update((art, os.path.join(art, "scratch")))
-        candidates.append(art)
-    if payload.get("transcriptPath"):
-        p1 = os.path.abspath(os.path.dirname(payload["transcriptPath"]))
-        p2 = os.path.abspath(os.path.dirname(p1))
-        allowed.update((os.path.join(p1, "scratch"), os.path.join(p2, "scratch")))
-        candidates.append(p2)
-    for cur in candidates:
-        brain_root = _add_brain_scratch(cur, allowed, brain_root)
-    allowed.update(os.path.realpath(d) for d in ("/tmp", "/private/tmp", "/var/tmp", tempfile.gettempdir()) if os.path.exists(d))
-    return [os.path.realpath(d) for d in allowed], brain_root
 
 
 def _skip_redirs_loop(tokens: List[str], idx: int) -> int:
@@ -105,21 +79,32 @@ def _consume_short_flag_val(tokens: List[str], clean_tok: str, after_redir: int,
     return after_redir, None, None
 
 
-def _consume_wrapper_flag(tokens: List[str], idx: int, long_vals: Set[str], short_vals: Set[str]) -> Tuple[int, Optional[str], Optional[str], bool]:
+def _consume_long_wrapper_flag(tokens: List[str], clean_tok: str, after_redir: int, wrapper: str) -> Tuple[int, Optional[str], Optional[str], bool]:
+    """Consume one --long wrapper flag using getopt_long resolution for sudo/env."""
+    if wrapper not in _WRAPPER_LONG_OPTS:
+        return after_redir, None, None, False
+    name, has_eq = clean_tok.split("=", 1)[0], "=" in clean_tok
+    spec = _resolve_wrapper_long_opt(wrapper, name)
+    if spec is None or (spec[1] == "none" and has_eq):
+        return after_redir, _INVALID_WRAPPER_FLAG, clean_tok, True
+    canon, mode = spec
+    if has_eq or mode != "req":
+        return after_redir, canon, (_slice_token(clean_tok, len(name) + 1) if has_eq else None), False
+    val_idx = _skip_redirs_loop(tokens, after_redir)
+    if val_idx >= len(tokens):
+        return val_idx, _INVALID_WRAPPER_FLAG, clean_tok, True
+    val, nxt = strip_attached_redir_at(tokens, val_idx)
+    return nxt, canon, val, False
+
+
+def _consume_wrapper_flag(tokens: List[str], idx: int, short_vals: Set[str], wrapper: str = "") -> Tuple[int, Optional[str], Optional[str], bool]:
     """Consume one wrapper flag (+ value if required); return (nxt, matched_flag, val, stop)."""
     clean_tok, after_redir = strip_attached_redir_at(tokens, idx)
     if clean_tok == "--":
         return after_redir, None, None, True
-    if clean_tok in long_vals:
-        val_idx = _skip_redirs_loop(tokens, after_redir)
-        if val_idx >= len(tokens):
-            return val_idx, clean_tok, None, False
-        val, nxt = strip_attached_redir_at(tokens, val_idx)
-        return nxt, clean_tok, val, False
-    if clean_tok.startswith("--") and "=" in clean_tok:
-        name = clean_tok.split("=", 1)[0]
-        return after_redir, (name if name in long_vals else None), (_slice_token(clean_tok, len(name) + 1) if name in long_vals else None), False
-    if clean_tok.startswith("-") and not clean_tok.startswith("--") and len(clean_tok) >= 2:
+    if clean_tok.startswith("--"):
+        return _consume_long_wrapper_flag(tokens, clean_tok, after_redir, wrapper)
+    if clean_tok.startswith("-") and len(clean_tok) >= 2:
         nxt, matched, val = _consume_short_flag_val(tokens, clean_tok, after_redir, short_vals)
         return nxt, matched, val, False
     return after_redir, None, None, False
@@ -206,8 +191,8 @@ def skip_wrapper_flags(
 ) -> Tuple[int, List[str], Optional[str]]:
     """Advance past wrapper flags (including sudo/env/exec values and env -S splicing)."""
     wrapper, work = os.path.basename(wrapper), list(tokens)
-    long_vals, short_vals = _WRAPPER_VAL_FLAGS.get(wrapper, (set(), set()))
-    allow_env = wrapper == "env"
+    short_vals = _WRAPPER_SHORT_VAL_FLAGS.get(wrapper, set())
+    allow_env, seen_assign = wrapper in ("env", "sudo"), False
     while idx < len(work):
         nxt = skip_redirection_at(work, idx)
         if nxt > idx:
@@ -215,15 +200,15 @@ def skip_wrapper_flags(
             continue
         env_nxt = _consume_env_assign(work, idx, env_re, on_env, on_assign_tok) if allow_env else None
         if env_nxt is not None:
-            idx = env_nxt
+            idx, seen_assign = env_nxt, True
             continue
         raw_flag = strip_attached_redir(work[idx])
-        if not raw_flag.startswith("-"):
+        if seen_assign or not raw_flag.startswith("-"):
             break
-        after, matched, val, stop = _consume_wrapper_flag(work, idx, long_vals, short_vals)
-        if allow_env and on_flag:
+        after, matched, val, stop = _consume_wrapper_flag(work, idx, short_vals, wrapper)
+        if on_flag:
             on_flag(raw_flag, matched, val)
-        if allow_env and matched in ("-S", "--split-string") and val is not None:
+        if wrapper == "env" and matched in ("-S", "--split-string") and val is not None:
             new_work, err_val = _try_expand_env_split(work, idx, after, val, depth)
             if new_work is None:
                 return idx, work, err_val
@@ -278,30 +263,6 @@ def _extract_shell_c(remaining: List[str]) -> Tuple[List[str], Optional[str], Op
     return remaining, None, None
 
 
-def _step_wrapper_tmpdir(
-    work: List[str], after_redir: int, base_tok: str, depth: int,
-    eval_tmp: Optional[str], cur_tmp: Optional[str], dir_ctx: Optional[DirCtx],
-) -> Tuple[int, List[str], Optional[str], Optional[str], bool]:
-    """Advance past one wrapper and track effective child TMPDIR plus outer expansion."""
-    st: List[Any] = [cur_tmp, False]
-
-    def _on_assign(tok: str) -> None:
-        st[0] = "" if st[1] else maybe_update_tmpdir(tok, eval_tmp, st[0], dir_ctx)
-
-    def _on_flag(rf: str, m: Optional[str], v: Optional[str]) -> None:
-        st[1] = st[1] or (m in ("-S", "--split-string") and has_outer_expansion(v))
-        st[0] = "" if st[1] else apply_env_flag_to_tmpdir(rf, m, v, st[0])
-
-    nxt, new_work, bad = skip_wrapper_flags(
-        work, after_redir, base_tok, env_re=_ENV_ASSIGN_RE, depth=depth,
-        on_assign_tok=_on_assign if base_tok == "env" else None,
-        on_flag=_on_flag if base_tok == "env" else None,
-    )
-    if base_tok == "sudo" and st[0] != "" and not any(strip_attached_redir(t) in ("-E", "--preserve-env") for t in new_work[after_redir:nxt]):
-        st[0] = _UNSET_TMPDIR
-    return nxt, new_work, bad, st[0], bool(st[1])
-
-
 def _finish_sub_cmd(
     sub_cmd: str, sub_tok: Optional[str], outer_exp: bool,
     cur_tmp: Optional[str], outer_tmpdir: Optional[str], dir_ctx: Optional[DirCtx],
@@ -312,44 +273,76 @@ def _finish_sub_cmd(
     return [], sub_cmd, tmp, not exp
 
 
+def _align_raw_words(tokens: List[str], raw_stmt: Optional[str]) -> Tuple[List[str], Optional[List[str]], bool]:
+    """Strip redirections and align raw non-redirection words when raw_stmt is provided."""
+    if raw_stmt is None:
+        return list(tokens), None, False
+    base = strip_redirection_tokens(tokens)
+    raw_words = extract_raw_words(raw_stmt)
+    if raw_words is None or len(raw_words) != len(base):
+        return [], None, True
+    return base, raw_words, False
+
+
+def _unwrap_raw_prefix(tok: str, raw_words: Optional[List[str]], idx: int, allow_env: bool = True, allow_flow: bool = True) -> str:
+    """Classify leading flow/env token as 'flow', 'env', 'fail', or '' using raw_words."""
+    raw_w = raw_words[idx] if (raw_words is not None and idx < len(raw_words)) else None
+    if allow_flow and tok in _FLOW_KEYWORDS:
+        return "fail" if (raw_w is not None and raw_w != tok) else "flow"
+    if _ENV_ASSIGN_RE.match(tok):
+        if not allow_env or (raw_w is not None and not is_raw_assign_word(raw_w, allow_ext=True)):
+            return "fail"
+        return "env"
+    return ""
+
+
 def _unwrap_command_core(
     tokens: List[str], outer_tmpdir: Optional[str] = None, child_tmpdir: Optional[str] = None,
-    dir_ctx: Optional[DirCtx] = None, allow_safe_vars: bool = True,
-) -> Tuple[List[str], Optional[str], Optional[str], bool]:
+    dir_ctx: Optional[DirCtx] = None, allow_safe_vars: bool = True, raw_stmt: Optional[str] = None,
+    tmpdir_readonly: bool = False,
+) -> Tuple[List[str], Optional[str], Optional[str], bool, bool]:
     """Unwrap redirections, wrappers, shell -c strings, TMPDIR, and safe-var trust."""
-    work, idx, depth, outer_exp = list(tokens), 0, 0, not allow_safe_vars
-    eval_tmp, cur_tmp = outer_tmpdir, child_tmpdir
+    work, raw_words, bad_align = _align_raw_words(tokens, raw_stmt)
+    if bad_align:
+        return [], None, "", False, True
+    idx, depth, outer_exp, eval_tmp, cur_tmp = 0, 0, not allow_safe_vars, outer_tmpdir, child_tmpdir
+    can_env, can_set_tmp, can_time = True, not tmpdir_readonly, True
     while idx < len(work):
         nxt = skip_redirection_at(work, idx)
         if nxt > idx:
             idx = nxt
             continue
         tok, after_redir = strip_attached_redir_at(work, idx)
-        if tok in _FLOW_KEYWORDS:
-            idx = after_redir
-            continue
-        if _ENV_ASSIGN_RE.match(tok):
-            eval_tmp = cur_tmp = maybe_update_tmpdir(tok, eval_tmp, cur_tmp, dir_ctx)
+        kind = _unwrap_raw_prefix(tok, raw_words, idx, can_env, can_time)
+        if kind == "fail":
+            return [], None, "", False, True
+        if kind:
+            if kind == "env":
+                eval_tmp = cur_tmp = maybe_update_tmpdir(tok, eval_tmp, cur_tmp, dir_ctx, can_set_tmp)
+                can_time = False
             idx = after_redir
             continue
         base_tok = os.path.basename(tok)
-        if base_tok in WRAPPERS or base_tok == "env":
-            idx, work, unparseable, cur_tmp, step_outer = _step_wrapper_tmpdir(work, after_redir, base_tok, depth, eval_tmp, cur_tmp, dir_ctx)
-            outer_exp = outer_exp or step_outer
+        if base_tok in _ALL_WRAPPERS:
+            idx, new_work, unparseable, cur_tmp, step_outer, fail_step = _step_wrapper_tmpdir(work, after_redir, base_tok, depth, eval_tmp, cur_tmp, dir_ctx)
+            if fail_step:
+                return [], None, "", False, True
+            raw_words, work, outer_exp = (None if new_work != work else raw_words), new_work, (outer_exp or step_outer)
             if unparseable is not None:
-                return _finish_sub_cmd(str(unparseable), unparseable, outer_exp, cur_tmp, outer_tmpdir, dir_ctx)
+                return (*_finish_sub_cmd(str(unparseable), unparseable, outer_exp, cur_tmp, outer_tmpdir, dir_ctx), False)
+            can_env, can_set_tmp, can_time = _wrapper_env_policy(base_tok, tok, can_time, tmpdir_readonly)
             depth += 1
             continue
         rem, sub_cmd, sub_tok = _extract_shell_c([tok] + work[after_redir:])
         if sub_cmd is not None:
-            return _finish_sub_cmd(sub_cmd, sub_tok, outer_exp, cur_tmp, outer_tmpdir, dir_ctx)
-        return strip_redirection_tokens(rem), None, cur_tmp, not outer_exp
-    return [], None, cur_tmp, not outer_exp
+            return (*_finish_sub_cmd(sub_cmd, sub_tok, outer_exp, cur_tmp, outer_tmpdir, dir_ctx), False)
+        return strip_redirection_tokens(rem), None, cur_tmp, not outer_exp, False
+    return [], None, cur_tmp, not outer_exp, False
 
 
 def unwrap_command_tokens(tokens: List[str]) -> Tuple[List[str], Optional[str]]:
     """Unwrap redirections, flow keywords, env vars, wrappers, and shell -c strings."""
-    unwrapped, sub_cmd, _, _ = _unwrap_command_core(tokens)
+    unwrapped, sub_cmd, _, _, _ = _unwrap_command_core(tokens)
     return unwrapped, sub_cmd
 
 
@@ -492,10 +485,13 @@ def _eval_single_statement(
     if not tokens:
         return None, None, None, False
     added_var = _step_mktemp_state(stmt, tokens, cwd, allowed_dirs, brain_root, state, _LEX_OPS, next_sep)
-    unwrapped, sub_cmd, sub_tmpdir, allow_sub_vars = _unwrap_command_core(
+    unwrapped, sub_cmd, sub_tmpdir, allow_sub_vars, fail_closed = _unwrap_command_core(
         tokens, outer_tmpdir=state.chain_tmpdir, child_tmpdir=state.effective_child_tmpdir(),
-        dir_ctx=(cwd, allowed_dirs, brain_root), allow_safe_vars=state.allow_safe_vars,
+        dir_ctx=(cwd, allowed_dirs, brain_root), allow_safe_vars=state.allow_safe_vars, raw_stmt=stmt,
+        tmpdir_readonly=state.tmpdir_readonly,
     )
+    if fail_closed:
+        return "force_ask", "parse_failure", None, True
     if sub_cmd is not None:
         exp_flag = None if sub_tmpdir is None else True
         return (*evaluate_command_line(sub_cmd, cwd, allowed_dirs, brain_root, extra_stmt_check, sub_tmpdir, exp_flag, allow_sub_vars), added_var, False)

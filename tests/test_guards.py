@@ -26,6 +26,50 @@ INSTALL_SCRIPT = os.path.join(REPO_DIR, "install.sh")
 WIKI_SYNC_SCRIPT = os.path.join(REPO_DIR, "scripts", "wiki_sync_workflow.py")
 
 
+def _assert_script_ast_budget(tc: unittest.TestCase, script_path: str, allowed_local: set) -> None:
+    """Assert script is <550 LOC, stdlib+allowed_local only, and every fn obeys LOC<=50/CC<=15/depth<=4."""
+    with open(script_path, "r", encoding="utf-8") as f:
+        src = f.read()
+    tc.assertLess(len(src.splitlines()), 550, script_path)
+    tree = ast.parse(src)
+    stdlib_names = getattr(sys, "stdlib_module_names", None) or {
+        "json", "os", "pathlib", "re", "sys", "tempfile", "types", "typing",
+    }
+    allowed_modules = set(stdlib_names) | set(allowed_local)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                tc.assertIn(alias.name.split(".")[0], allowed_modules, script_path)
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            tc.assertIn(node.module.split(".")[0], allowed_modules, script_path)
+
+    def calc_cc_depth(fn_node: ast.AST) -> tuple:
+        cc = 1
+        branch_types = (ast.If, ast.For, ast.AsyncFor, ast.While, ast.ExceptHandler, ast.With, ast.IfExp)
+        for sub in ast.walk(fn_node):
+            if isinstance(sub, branch_types):
+                cc += 1
+            elif isinstance(sub, ast.BoolOp):
+                cc += len(sub.values) - 1
+
+        def max_d(n: ast.AST, d: int = 0) -> int:
+            best = d
+            for ch in ast.iter_child_nodes(n):
+                nd = d + 1 if isinstance(ch, (ast.If, ast.For, ast.AsyncFor, ast.While, ast.Try, ast.With)) else d
+                best = max(best, max_d(ch, nd))
+            return best
+
+        return cc, max_d(fn_node)
+
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            fn_loc = (node.end_lineno or node.lineno) - node.lineno + 1
+            cc, depth = calc_cc_depth(node)
+            tc.assertLessEqual(fn_loc, 50, f"{script_path}:{node.name} LOC={fn_loc}")
+            tc.assertLessEqual(cc, 15, f"{script_path}:{node.name} CC={cc}")
+            tc.assertLessEqual(depth, 4, f"{script_path}:{node.name} depth={depth}")
+
+
 class TestDestructiveCmdGuard(unittest.TestCase):
     """Test suite for destructive-cmd-guard.py PreToolUse hook script."""
 
@@ -1277,6 +1321,702 @@ class TestDestructiveCmdGuard(unittest.TestCase):
             res = self.run_guard(cmd, cwd="/opt/repo")
             self.assertEqual(res.get("decision"), "allow", f"Expected allow for: {cmd}, got: {res}")
 
+    def test_inline_self_env_ref_preserved_and_adversarial_blocked(self):
+        scripts_dir = os.path.join(REPO_DIR, "scripts")
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        from tmpdir_guard import _is_self_env_ref
+
+        for ok_rhs in ("$TMPD", "${TMPD}", '"$TMPD"', '"${TMPD}"'):
+            self.assertTrue(_is_self_env_ref("TMPD", ok_rhs), ok_rhs)
+        for bad_rhs in ("$OTHER", "$TMPD/sub", "${TMPD:-/tmp}", "'$TMPD'", "", '""$TMPD""'):
+            self.assertFalse(_is_self_env_ref("TMPD", bad_rhs), bad_rhs)
+        self.assertFalse(_is_self_env_ref("", "$TMPD"))
+
+        safe_cmds = [
+            'TMPD=$(mktemp -d) && node -e "console.log(1)" TMPD="$TMPD" && TMPD="$TMPD" node -e "console.log(2)" && python3 -c "print(3)" TMPD="$TMPD" && swift -e "print(4)" && rm -rf "$TMPD"',
+            'TMPD=$(mktemp -d) && TMPD="${TMPD}" node -e "console.log(1)" && cat << \'EOF\' > "$TMPD/probe.py"\nprint(1)\nEOF\nrm -rf "$TMPD"',
+            'TMPD=$(mktemp -d) && TMPD=$TMPD node -e "console.log(1)" && rm -rf "$TMPD"',
+        ]
+        for cmd in safe_cmds:
+            res = self.run_guard(cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), "allow", f"Expected allow for: {cmd}, got: {res}")
+
+        unsafe_cmds = [
+            'TMPD=$(mktemp -d) && TMPD=/etc node -e "console.log(1)" && rm -rf "$TMPD"',
+            'TMPD=$(mktemp -d) && TMPD="$OTHER" node -e "console.log(1)" && rm -rf "$TMPD"',
+            'TMPD=$(mktemp -d) && TMPD="$TMPD/sub" node -e "console.log(1)" && rm -rf "$TMPD"',
+            'TMPD=$(mktemp -d) && TMPD="${TMPD:-/etc}" node -e "console.log(1)" && rm -rf "$TMPD"',
+            'TMPD=$(mktemp -d) && TMPD=\'$TMPD\' node -e "console.log(1)" && rm -rf "$TMPD"',
+            'TMPD=$(mktemp -d) && TMPD="$TMPD"; rm -rf "$TMPD"',
+            'TMPD=$(mktemp -d) && export TMPD="$TMPD" && rm -rf "$TMPD"',
+            'TMPD=$(mktemp -d) && TMPD+="$TMPD" node -e "console.log(1)" && rm -rf "$TMPD"',
+            'TMPD=$(mktemp -d) && TMPD[0]="$TMPD" node -e "console.log(1)" && rm -rf "$TMPD"',
+            'TMPD=$(mktemp -d) && IFS=/ TMPD="$TMPD" node -e "console.log(1)" && rm -rf "$TMPD"',
+            'TMPD=$(mktemp -d) && TMPD="$TMPD" IFS=/ node -e "console.log(1)" && rm -rf "$TMPD"',
+            'TMPD=$(mktemp -d) && TMPD="$TMPD" eval "TMPD=/" && rm -rf "$TMPD"',
+            'TMPD=$(mktemp -d) && TMPD="$TMPD" bash -c \'rm -rf "$TMPD"\'',
+        ]
+        for cmd in unsafe_cmds:
+            res = self.run_guard(cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), "force_ask", f"Expected force_ask for: {cmd}, got: {res}")
+
+    def test_literal_temp_subdir_assignments_allow_and_adversarial_force_ask(self):
+        safe_cmds = [
+            "TMPD=\"/tmp/teamwork_probe.abc\" && cat << 'EOF' > \"$TMPD/probe.py\"\nprint(1)\nEOF\nrm -rf \"$TMPD\"",
+            "TMPD=\"/var/folders/aa/bbbbbbbbbbbbbbbb/T//teamwork_probe.a1B2c3\" && cat << 'EOF' > \"$TMPD/probe.py\"\nprint(1)\nEOF\nrm -rf \"$TMPD\"",
+            "TMPD='/tmp/teamwork_probe.abc' && cat << 'EOF' > \"$TMPD/probe.py\"\nprint(1)\nEOF\nrm -rf \"$TMPD\"",
+            "TMPD=/tmp/teamwork_probe.abc && chmod 700 \"$TMPD\" && cat << 'EOF' > \"$TMPD/probe.py\"\nprint(1)\nEOF\nrm -rf \"$TMPD\"",
+            "TMPD=\"/var/tmp/teamwork_probe.abc\" && cat << 'EOF' > \"$TMPD/probe.py\"\nprint(1)\nEOF\nrm -rf \"$TMPD\"",
+            'TMPD="/private/tmp/teamwork_probe.abc" && rm -rf "$TMPD"',
+            "{ TMPD=\"/tmp/teamwork_probe.abc\"; } && cat << 'EOF' > \"$TMPD/probe.py\"\nprint(1)\nEOF\nrm -rf \"$TMPD\"",
+            'export TMPD="/tmp/teamwork_probe.abc" && rm -rf "$TMPD"',
+        ]
+        for cmd in safe_cmds:
+            res = self.run_guard(cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), "allow", f"Expected allow for: {cmd}, got: {res}")
+
+        unsafe_cmds = [
+            'TMPD="/tmp" && rm -rf "$TMPD"',
+            'TMPD="/tmp/" && rm -rf "$TMPD"',
+            'TMPD="/private/tmp/" && rm -rf "$TMPD"',
+            'TMPD="/var/tmp" && rm -rf "$TMPD"',
+            'TMPD="/private/var/tmp" && rm -rf "$TMPD"',
+            'TMPD="/var/folders/aa/bbbbbbbbbbbbbbbb/T" && rm -rf "$TMPD"',
+            'TMPD="/var/folders/aa/bbbbbbbbbbbbbbbb/T/" && rm -rf "$TMPD"',
+            'TMPD="/var/folders/aa/bbbbbbbbbbbbbbbb/C/probe" && rm -rf "$TMPD"',
+            'TMPD="/var/folders/aa" && rm -rf "$TMPD"',
+            'TMPD="." && rm -rf "$TMPD"',
+            'TMPD="/" && rm -rf "$TMPD"',
+            'TMPD="/tmp/." && rm -rf "$TMPD"',
+            'TMPD="//tmp/sub" && rm -rf "$TMPD"',
+            'TMPD="/tmp/../etc" && rm -rf "$TMPD"',
+            'TMPD="/tmp/sub/.." && rm -rf "$TMPD"',
+            'TMPD="/tmp/$USER" && rm -rf "$TMPD"',
+            "TMPD='/tmp/$USER' && rm -rf \"$TMPD\"",
+            'TMPD="/tmp/a b" && rm -rf "$TMPD"',
+            'TMPD="/tmp/*" && rm -rf "$TMPD"',
+            'TMPD="/tmp/{a,b}" && rm -rf "$TMPD"',
+            'TMPD="/tmp/[a]" && rm -rf "$TMPD"',
+            'TMPD="/tmp/a?b" && rm -rf "$TMPD"',
+            'TMPD="/tmp/~" && rm -rf "$TMPD"',
+            'TMPD="/tmp/`id`" && rm -rf "$TMPD"',
+            'TMPD="/tmp/a\\\\b" && rm -rf "$TMPD"',
+            'TMPD="/tmp/a;b" && rm -rf "$TMPD"',
+            "TMPD=$'/tmp/probe' && rm -rf \"$TMPD\"",
+            'TMPD=$"/tmp/probe" && rm -rf "$TMPD"',
+            'TMPD="/tmp/sub" echo hi && rm -rf "$TMPD"',
+            'env TMPD="/tmp/sub" && rm -rf "$TMPD"',
+            'sudo TMPD="/tmp/sub" && rm -rf "$TMPD"',
+            '{ TMPD="/tmp/sub"; } || rm -rf "$TMPD"',
+            '( TMPD="/tmp/sub" ) && rm -rf "$TMPD"',
+            '! TMPD="/tmp/sub" && rm -rf "$TMPD"',
+            'false && TMPD="/tmp/sub"; rm -rf "$TMPD"',
+            'true || TMPD="/tmp/sub" && rm -rf "$TMPD"',
+            "export TMPD=\"/tmp/sub\" && cat << 'EOF' > \"$TMPD/x.py\"\nhi\nEOF",
+            'declare -i TMPD="/tmp/sub" && rm -rf "$TMPD"',
+            'TMPD="/tmp/sub" && TMPD="/opt/bad" && rm -rf "$TMPD"',
+            'TMPD="/tmp/sub" && (( TMPD++ )) && rm -rf "$TMPD"',
+        ]
+        for cmd in unsafe_cmds:
+            res = self.run_guard(cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), "force_ask", f"Expected force_ask for: {cmd}, got: {res}")
+
+    def test_literal_temp_symlink_escape_gettempdir_and_a1_parity(self):
+        with tempfile.TemporaryDirectory() as custom_root:
+            escape_link = os.path.join(custom_root, "escape_repo")
+            os.symlink(REPO_DIR, escape_link)
+            self_link = os.path.join(custom_root, "self_root")
+            os.symlink(custom_root, self_link)
+            env = dict(os.environ, TMPDIR=custom_root)
+
+            # Symlink escaping outside temp root and symlink back to TMPDIR root must force_ask
+            self.assertEqual(self.run_guard(f'TMPD="{escape_link}" && rm -rf "$TMPD"', env=env).get("decision"), "force_ask")
+            self.assertEqual(self.run_guard(f'TMPD="{escape_link}/sub" && rm -rf "$TMPD"', env=env).get("decision"), "force_ask")
+            self.assertEqual(self.run_guard(f'TMPD="{self_link}" && rm -rf "$TMPD"', env=env).get("decision"), "force_ask")
+            self.assertEqual(self.run_guard(f'TMPD="{custom_root}" && rm -rf "$TMPD"', env=env).get("decision"), "force_ask")
+            self.assertEqual(self.run_guard(f'TMPD="{custom_root}/probe_ok" && rm -rf "$TMPD"', env=env).get("decision"), "allow")
+
+        # Synthetic Cluster A1 newline/semicolon vs && / ${TMPD:?} parity
+        for bad_a1 in (
+            "TMPD=$(mktemp -d)\ncat << 'EOF' > \"$TMPD/p.py\"\nprint(1)\nEOF",
+            "TMPD=\"/tmp/teamwork_probe.abc\"\ncat << 'EOF' > \"$TMPD/p.py\"\nprint(1)\nEOF",
+            "TMPD=$(mktemp -d); cat << 'EOF' > \"$TMPD/p.py\"\nprint(1)\nEOF",
+        ):
+            self.assertEqual(self.run_guard(bad_a1, cwd="/opt/repo").get("decision"), "force_ask", bad_a1)
+        for ok_a1 in (
+            "TMPD=$(mktemp -d)\ncat << 'EOF' > \"${TMPD:?}/p.py\"\nprint(1)\nEOF\nrm -rf \"$TMPD\"",
+            "TMPD=\"/tmp/teamwork_probe.abc\"\ncat << 'EOF' > \"${TMPD:?}/p.py\"\nprint(1)\nEOF\nrm -rf \"$TMPD\"",
+        ):
+            self.assertEqual(self.run_guard(ok_a1, cwd="/opt/repo").get("decision"), "allow", ok_a1)
+
+    def test_quoted_escaped_lhs_assignments_force_ask_and_controls_allow(self):
+        """C-1 regression: quoted/escaped LHS or '=' must force_ask while valid unquoted LHS controls allow."""
+        unsafe_cmds = [
+            'TMPD="/"; \'TMPD\'="/tmp/sub"; rm -rf "$TMPD"',
+            'TMPD="/"; "TMPD=/tmp/sub"; rm -rf "$TMPD"',
+            'TMPD="/"; TMP"D"="/tmp/sub"; rm -rf "$TMPD"',
+            'TMPD="/"; TMPD\\="/tmp/sub"; rm -rf "$TMPD"',
+            'TMPD="/"; \\TMPD="/tmp/sub"; rm -rf "$TMPD"',
+            'TMPD="/"; ""TMPD="/tmp/sub"; rm -rf "$TMPD"',
+            'TMPD="/"; TMPD\'\'="/tmp/sub"; rm -rf "$TMPD"',
+            'TMPD="/"; export \'TMPD\'="/tmp/sub"; rm -rf "$TMPD"',
+            'TMPD="/"; export "TMPD=/tmp/sub"; rm -rf "$TMPD"',
+            'TMPD="/"; \'export\' TMPD="/tmp/sub"; rm -rf "$TMPD"',
+            'TMPD="/"; declare \'TMPD\'="/tmp/sub"; rm -rf "$TMPD"',
+            'TMPD="/"; declare -x \'TMPD\'="/tmp/sub"; rm -rf "$TMPD"',
+            'TMPD="/"; declare -i TMPD="/tmp/sub"; rm -rf "$TMPD"',
+            'TMPD="/"; declare -g TMPD="/tmp/sub"; rm -rf "$TMPD"',
+            'TMPD="/"; local TMPD="/tmp/sub"; rm -rf "$TMPD"',
+            'TMPD="/"; readonly TMPD="/tmp/sub"; rm -rf "$TMPD"',
+            'TMPD="/"; env TMPD="/tmp/sub"; rm -rf "$TMPD"',
+            'TMPD="/"; \'if\' TMPD="/tmp/sub"; rm -rf "$TMPD"',
+            'TMPD="/"; \'A\'=1 TMPD="/tmp/sub"; rm -rf "$TMPD"',
+            'TMPD="/"; TMPD="/tmp/sub" \'A\'=1; rm -rf "$TMPD"',
+            'export TMPDIR=/etc && \'TMPDIR\'="/tmp" && D=$(mktemp -d) && rm -rf "$D"',
+            'export TMPDIR=/etc && TMPDIR="/tmp" \'A\'=1 && D=$(mktemp -d) && rm -rf "$D"',
+            'TMPD=$(TMPDIR=/etc \'TMPDIR\'="/tmp" mktemp -d) && rm -rf "$TMPD"',
+            'TMPD="/"; \'TMPD\'=$(mktemp -d); rm -rf "$TMPD"',
+            'TMPD="/"; export \'TMPD\'=$(mktemp -d); rm -rf "$TMPD"',
+            'TMPD="/"; local TMPD=$(mktemp -d); rm -rf "$TMPD"',
+            'TMPD="/"; declare -i TMPD=$(mktemp -d); rm -rf "$TMPD"',
+            'TMPD="/"; { \'TMPD\'="/tmp/sub"; } && rm -rf "$TMPD"',
+            'TMPD="/"; { TMPD="/tmp/sub" && false; } || rm -rf "$TMPD"',
+            'TMPD="/"; ( TMPD="/tmp/sub" ) && rm -rf "$TMPD"',
+            'TMPD="/"; TMPD="/tmp/\\sub"; rm -rf "$TMPD"',
+            "TMPD=\"/\"; TMPD='/tmp/\\sub'; rm -rf \"$TMPD\"",
+            'TMPD="/"; TMPD=/tmp/sub\\ x; rm -rf "$TMPD"',
+            'TMPD="/"; TMPD=/tmp/\\$x; rm -rf "$TMPD"',
+            "TMPD=\"/\"; TMPD='$(mktemp -d)' && rm -rf \"$TMPD\"",
+            'TMPD="/"; TMPD=\\$(mktemp -d) && rm -rf "$TMPD"',
+        ]
+        for cmd in unsafe_cmds:
+            res = self.run_guard(cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), "force_ask", f"Expected force_ask for: {cmd}, got: {res}")
+
+        safe_cmds = [
+            'TMPD="/tmp/sub" && rm -rf "$TMPD"',
+            "TMPD=\"/var/folders/cr/_3dw94dx3gsg308zr8l6ljqh0000gn/T//teamwork_probe.d7A3aI\" && cat << 'EOF' > \"$TMPD/probe.py\"\nprint(1)\nEOF\nrm -rf \"$TMPD\"",
+            'TMPD="/"; export TMPD="/tmp/sub" && rm -rf "$TMPD"',
+            'TMPD="/"; declare -x TMPD="/tmp/sub" && rm -rf "$TMPD"',
+            'TMPD="/"; A=1 TMPD="/tmp/sub" && rm -rf "$TMPD"',
+            'TMPD="/"; TMPD="/tmp/sub" 2>/dev/null && rm -rf "$TMPD"',
+            'TMPD="/"; 2>/dev/null TMPD="/tmp/sub" && rm -rf "$TMPD"',
+            'TMPD="/"; TMPD="/tmp/sub" <<< hi && rm -rf "$TMPD"',
+            'TMPD="/"; { TMPD="/tmp/sub"; } && rm -rf "$TMPD"',
+            'TMPD="/"; TMPD="$(mktemp -d)" && rm -rf "$TMPD"',
+            'TMPD="/"; TMPD=""/tmp/sub && rm -rf "$TMPD"',
+        ]
+        for cmd in safe_cmds:
+            res = self.run_guard(cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), "allow", f"Expected allow for: {cmd}, got: {res}")
+
+    def test_raw_words_and_assign_lhs_unit_helpers(self):
+        """Verify extract_raw_words and is_raw_assign_word preserve raw quoting and redirection alignment."""
+        scripts_dir = os.path.join(REPO_DIR, "scripts")
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        from tmpdir_guard import extract_raw_words, is_raw_assign_word
+
+        self.assertEqual(extract_raw_words('IFS=: read -r tmp_d <<< /'), ['IFS=:', 'read', '-r', 'tmp_d'])
+        self.assertEqual(extract_raw_words('2> /dev/null \'TMPD\'="/tmp/sub"'), ["'TMPD'=\"/tmp/sub\""])
+        self.assertTrue(is_raw_assign_word('TMPD="/tmp/sub"', "TMPD"))
+        self.assertTrue(is_raw_assign_word('TMPD[0]="/tmp/sub"', "TMPD", allow_ext=True))
+        self.assertFalse(is_raw_assign_word('TMPD[0]="/tmp/sub"', "TMPD", allow_ext=False))
+        for bad in ("'TMPD'=\"/tmp/sub\"", '"TMPD=/tmp/sub"', 'TMP"D"="/tmp/sub"', 'TMPD\\="/tmp/sub"', '\\TMPD="/tmp/sub"'):
+            self.assertFalse(is_raw_assign_word(bad, "TMPD", allow_ext=True), bad)
+            self.assertFalse(is_raw_assign_word(bad, "TMPD", allow_ext=False), bad)
+
+    def test_unwrap_raw_lhs_and_flow_kw_c1_regression(self):
+        """Round-3 C-1: quoted-LHS VAR=... or quoted flow keywords before bash -c/env must force_ask."""
+        unsafe_cmds = [
+            'TMPDIR="/etc"; \'TMPDIR\'="/tmp" bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+            '"TMPDIR=/tmp"() { "$@"; }; export TMPDIR=/etc; "TMPDIR=/tmp" bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+            'TMPDIR="/etc"; \'if\' TMPDIR="/tmp" bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+            'TMPDIR="/etc"; \'TMPDIR\'="/tmp" env bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+            'TMPDIR="/etc"; TMP"D"="/tmp" bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+            'TMPDIR="/etc"; TMPDIR\\="/tmp" bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+            'TMPDIR="/etc"; command \'TMPDIR\'="/tmp" bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+            'TMPDIR="/etc"; env -- \'TMPDIR\'="/tmp" bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+        ]
+        for cmd in unsafe_cmds:
+            res = self.run_guard(cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), "force_ask", f"Expected force_ask for: {cmd}, got: {res}")
+
+        for safe_cmd in (
+            'TMPDIR="/etc"; TMPDIR="/tmp" bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+            'TMPDIR="/etc"; env \'TMPDIR\'="/tmp" bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+        ):
+            res = self.run_guard(safe_cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), "allow", f"Expected allow for: {safe_cmd}, got: {res}")
+
+        scripts_dir = os.path.join(REPO_DIR, "scripts")
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        import guard_common
+        import shell_guard
+
+        _, _, _, _, fail_closed = shell_guard._unwrap_command_core(["echo", "hi"], raw_stmt="echo")
+        self.assertTrue(fail_closed)
+        self.assertEqual(guard_common.is_dangerous_command_text("rm -rf /opt/repo/x", cwd="/opt/repo"), "rm_outside_scratch")
+
+    def test_prefix_assign_before_decl_builtin_c2_regression(self):
+        """Round-3 C-2: A=1 export/declare/readonly/typeset/local and TMPD=$TMPD export must invalidate."""
+        unsafe_cmds = [
+            'TMPD=$(mktemp -d) && A=1 export TMPD=/ && rm -rf "$TMPD"',
+            'TMPD=$(mktemp -d) && TMPD="$TMPD" export TMPD=/ && rm -rf "$TMPD"',
+            'TMPD=$(mktemp -d) && A=1 declare TMPD=/ && rm -rf "$TMPD"',
+            'TMPD=$(mktemp -d) && A=1 readonly TMPD=/ && rm -rf "$TMPD"',
+            'TMPD=$(mktemp -d) && A=1 local TMPD=/ && rm -rf "$TMPD"',
+            'TMPD=$(mktemp -d) && A=1 typeset TMPD=/ && rm -rf "$TMPD"',
+            'TMPD=$(mktemp -d) && A=1 \'export\' TMPD=/ && rm -rf "$TMPD"',
+            'TMPD=$(mktemp -d) && A=1 builtin export TMPD=/ && rm -rf "$TMPD"',
+            'TMPD=$(mktemp -d) && A=1 export TMPD+=/ && rm -rf "$TMPD"',
+            'TMPD=$(mktemp -d) && A=1 export TMPD[0]=/ && rm -rf "$TMPD"',
+            'TMPD=$(mktemp -d) && A=1 export TMPD && rm -rf "$TMPD"',
+            'export TMPDIR=/tmp && A=1 export TMPDIR=/etc && D=$(mktemp -d) && rm -rf "$D"',
+            'export TMPDIR=/etc && A=1 export TMPDIR=/tmp && D=$(mktemp -d) && rm -rf "$D"',
+            'TMPD=$(mktemp -d) && A=1 export IFS=: && rm -rf "$TMPD"',
+        ]
+        for cmd in unsafe_cmds:
+            res = self.run_guard(cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), "force_ask", f"Expected force_ask for: {cmd}, got: {res}")
+
+        for safe_cmd in (
+            'TMPD=$(mktemp -d) && A=1 export OTHER=1 && rm -rf "$TMPD"',
+            'TMPD=$(mktemp -d) && TMPD="$TMPD" export OTHER=1 && rm -rf "$TMPD"',
+        ):
+            res = self.run_guard(safe_cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), "allow", f"Expected allow for: {safe_cmd}, got: {res}")
+
+    def test_decl_modes_preserve_tmpdir_taint_c3_regression(self):
+        """Round-3 C-3: non-exporting/flagged/bad_lit decl modes must preserve TMPDIR taint."""
+        unsafe_cmds = [
+            'export TMPDIR=/etc; local TMPDIR="/tmp"; D=$(mktemp -d); rm -rf "$D"',
+            'export TMPDIR=/etc; declare -i TMPDIR="/tmp"; D=$(mktemp -d); rm -rf "$D"',
+            'export TMPDIR=/etc; declare -a TMPDIR="/tmp"; D=$(mktemp -d); rm -rf "$D"',
+            'export TMPDIR=/etc; declare -A TMPDIR="/tmp"; D=$(mktemp -d); rm -rf "$D"',
+            'export TMPDIR=/etc; declare -f TMPDIR="/tmp"; D=$(mktemp -d); rm -rf "$D"',
+            'export TMPDIR=/etc; declare -p TMPDIR="/tmp"; D=$(mktemp -d); rm -rf "$D"',
+            'export TMPDIR=/etc; export -z TMPDIR="/tmp"; D=$(mktemp -d); rm -rf "$D"',
+            'export TMPDIR=/etc; export -n TMPDIR="/tmp"; D=$(mktemp -d); rm -rf "$D"',
+            'export TMPDIR=/etc; export -p TMPDIR="/tmp"; D=$(mktemp -d); rm -rf "$D"',
+            'export TMPDIR=/etc; export -f TMPDIR="/tmp"; D=$(mktemp -d); rm -rf "$D"',
+            'export TMPDIR=/etc; readonly TMPDIR="/tmp"; D=$(mktemp -d); rm -rf "$D"',
+            'export TMPDIR=/etc; declare TMPDIR="/tmp"; D=$(mktemp -d); rm -rf "$D"',
+            'export TMPDIR=/etc; typeset TMPDIR="/tmp"; D=$(mktemp -d); rm -rf "$D"',
+            'export TMPDIR=/etc; declare -xi TMPDIR="/tmp"; D=$(mktemp -d); rm -rf "$D"',
+            'export TMPDIR=/etc; declare +x TMPDIR="/tmp"; D=$(mktemp -d); rm -rf "$D"',
+            'export TMPDIR=/etc; export TMPDIR="/tmp" -z; D=$(mktemp -d); rm -rf "$D"',
+            'export TMPDIR=/etc; declare -x TMPDIR="/tmp" -i; D=$(mktemp -d); rm -rf "$D"',
+        ]
+        for cmd in unsafe_cmds:
+            res = self.run_guard(cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), "force_ask", f"Expected force_ask for: {cmd}, got: {res}")
+
+        for safe_cmd in (
+            'export TMPDIR=/etc; export TMPDIR="/tmp"; D=$(mktemp -d); rm -rf "$D"',
+            'export TMPDIR=/etc; declare -x TMPDIR="/tmp"; D=$(mktemp -d); rm -rf "$D"',
+            'export TMPDIR=/etc; typeset -x TMPDIR="/tmp"; D=$(mktemp -d); rm -rf "$D"',
+        ):
+            res = self.run_guard(safe_cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), "allow", f"Expected allow for: {safe_cmd}, got: {res}")
+
+    def test_quoted_cmd_sub_whitespace_c5_regression(self):
+        """Round-3 C-5: inner whitespace inside quoted command substitution must not be stripped."""
+        for bad_cmd in (
+            'TMPD=" $(mktemp -d) " && rm -rf "$TMPD"',
+            'TMPD=" $(mktemp -d)" && rm -rf "$TMPD"',
+            'TMPD="$(mktemp -d) " && rm -rf "$TMPD"',
+            'TMPD="`mktemp -d` " && rm -rf "$TMPD"',
+        ):
+            res = self.run_guard(bad_cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), "force_ask", f"Expected force_ask for: {bad_cmd}, got: {res}")
+
+        for ok_cmd in (
+            'TMPD="$(mktemp -d)" && rm -rf "$TMPD"',
+            'TMPD="$( mktemp -d )" && rm -rf "$TMPD"',
+        ):
+            res = self.run_guard(ok_cmd, cwd="/opt/repo")
+            self.assertEqual(res.get("decision"), "allow", f"Expected allow for: {ok_cmd}, got: {res}")
+
+    def test_unset_validation_and_readonly_tmpdir_r4_c1_regression(self):
+        """Round-4 C-1: unset must only grant _UNSET_TMPDIR on clean -v scalar operands."""
+        evil_env = dict(os.environ, TMPDIR="/opt/repo")
+        unsafe_cmds = [
+            'export TMPDIR=/opt/repo; unset "TMPDIR[0]"; D=$(mktemp -d) && rm -rf "$D"',
+            'export TMPDIR=/opt/repo; unset TMPDIR=1; D=$(mktemp -d) && rm -rf "$D"',
+            'export TMPDIR=/opt/repo; unset +TMPDIR; D=$(mktemp -d) && rm -rf "$D"',
+            'export TMPDIR=/opt/repo; unset -n TMPDIR; D=$(mktemp -d) && rm -rf "$D"',
+            'export TMPDIR=/opt/repo; unset -z TMPDIR; D=$(mktemp -d) && rm -rf "$D"',
+            'export TMPDIR=/opt/repo; unset -f TMPDIR; D=$(mktemp -d) && rm -rf "$D"',
+            'export TMPDIR=/opt/repo; unset --help TMPDIR; D=$(mktemp -d) && rm -rf "$D"',
+            'export TMPDIR=/opt/repo; unset - TMPDIR; D=$(mktemp -d) && rm -rf "$D"',
+            'export TMPDIR=/opt/repo; unset "" TMPDIR; D=$(mktemp -d) && rm -rf "$D"',
+            'export TMPDIR=/opt/repo; unset TMPDIR -z; D=$(mktemp -d) && rm -rf "$D"',
+            'export TMPDIR=/opt/repo; unset -- -n TMPDIR; D=$(mktemp -d) && rm -rf "$D"',
+            'export TMPDIR=/opt/repo; env unset TMPDIR && D=$(mktemp -d) && rm -rf "$D"',
+            'export TMPDIR=/opt/repo; /bin/unset TMPDIR; D=$(mktemp -d) && rm -rf "$D"',
+            'export TMPDIR=/opt/repo; TMPDIR=/tmp unset TMPDIR; D=$(mktemp -d) && rm -rf "$D"',
+            'export TMPDIR=/opt/repo; readonly TMPDIR; unset TMPDIR; D=$(mktemp -d) && rm -rf "$D"',
+            'export TMPDIR=/opt/repo; declare -r TMPDIR; unset TMPDIR; D=$(mktemp -d) && rm -rf "$D"',
+            "export TMPDIR=/opt/repo; unset $'TMPDIR\\n'; D=$(mktemp -d) && rm -rf \"$D\"",
+            "export TMPDIR=/opt/repo; unset '\\TMPDIR'; D=$(mktemp -d) && rm -rf \"$D\"",
+            'unset "TMPDIR[0]"; D=$(mktemp -d) && rm -rf "$D"',
+            'tmp_d=$(mktemp -d) && unset "tmp_d[0]" && rm -rf "$tmp_d"',
+        ]
+        for cmd in unsafe_cmds:
+            res = self.run_guard(cmd, cwd="/opt/repo", env=evil_env)
+            self.assertEqual(res.get("decision"), "force_ask", f"Expected force_ask for: {cmd}, got: {res}")
+
+        safe_cmds = [
+            'export TMPDIR=/opt/repo; unset TMPDIR; D=$(mktemp -d) && rm -rf "$D"',
+            'export TMPDIR=/opt/repo; unset -v TMPDIR; D=$(mktemp -d) && rm -rf "$D"',
+            'export TMPDIR=/opt/repo; unset -vv TMPDIR; D=$(mktemp -d) && rm -rf "$D"',
+            'export TMPDIR=/opt/repo; unset -- TMPDIR; D=$(mktemp -d) && rm -rf "$D"',
+            'export TMPDIR=/opt/repo; unset -v -- TMPDIR; D=$(mktemp -d) && rm -rf "$D"',
+            "export TMPDIR=/opt/repo; unset 'TMPDIR'; D=$(mktemp -d) && rm -rf \"$D\"",
+            'export TMPDIR=/opt/repo; unset "TMPDIR"; D=$(mktemp -d) && rm -rf "$D"',
+            'export TMPDIR=/opt/repo; unset FOO TMPDIR; D=$(mktemp -d) && rm -rf "$D"',
+        ]
+        for cmd in safe_cmds:
+            res = self.run_guard(cmd, cwd="/opt/repo", env=evil_env)
+            self.assertEqual(res.get("decision"), "allow", f"Expected allow for: {cmd}, got: {res}")
+
+    def test_env_short_val_option_stops_i_scan_r4_c2_regression(self):
+        """Round-4 C-2: env -ui/-Pi/-Ci/-ai/-Si must not treat consumed value char 'i' as -i."""
+        scripts_dir = os.path.join(REPO_DIR, "scripts")
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        from tmpdir_guard import _UNSET_TMPDIR, apply_env_flag_to_tmpdir
+
+        for raw_flag, matched, val in (
+            ("-ui", "-u", "i"),
+            ("-Pi", "-P", "i"),
+            ("-Ci", "-C", "i"),
+            ("-ai", "-a", "i"),
+            ("-Si", "-S", "i"),
+            ("-vui", "-u", "i"),
+        ):
+            self.assertEqual(apply_env_flag_to_tmpdir(raw_flag, matched, val, "/etc"), "/etc", raw_flag)
+        for raw_flag, matched, val in (
+            ("-iu", "-u", "FOO"),
+            ("-iu", "-u", "TMPDIR"),
+            ("-i", None, None),
+            ("-iv", None, None),
+            ("-iS", "-S", "echo hi"),
+            ("-", None, None),
+            ("--ignore-environment", None, None),
+        ):
+            self.assertEqual(apply_env_flag_to_tmpdir(raw_flag, matched, val, "/etc"), _UNSET_TMPDIR, raw_flag)
+
+        evil_env = dict(os.environ, TMPDIR="/etc")
+        unsafe_cmds = [
+            'TMPDIR="/etc"; env -ui bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+            'TMPDIR="/etc"; env -Pi bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+            'TMPDIR="/etc"; env -Ci bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+            'TMPDIR="/etc"; env -ai bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+            'TMPDIR="/etc"; env -uiTMPDIR bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+            'TMPDIR="/etc"; env -S "-ui bash -c \'D=\\$(mktemp -d); rm -rf \\"\\$D\\"\'"',
+        ]
+        for cmd in unsafe_cmds:
+            res = self.run_guard(cmd, cwd="/opt/repo", env=evil_env)
+            self.assertEqual(res.get("decision"), "force_ask", f"Expected force_ask for: {cmd}, got: {res}")
+
+        safe_cmds = [
+            'TMPDIR="/etc"; env -i bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+            'TMPDIR="/etc"; env -iv bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+            'TMPDIR="/etc"; env -iu FOO bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+            'TMPDIR="/etc"; env -iu TMPDIR bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+            'TMPDIR="/etc"; env -uTMPDIR bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+            'TMPDIR="/etc"; env --ignore-environment bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+        ]
+        for cmd in safe_cmds:
+            res = self.run_guard(cmd, cwd="/opt/repo", env=evil_env)
+            self.assertEqual(res.get("decision"), "allow", f"Expected allow for: {cmd}, got: {res}")
+
+    def test_non_env_wrappers_reject_env_prefix_r4_c3_regression(self):
+        """Round-4 C-3: command/exec/nohup/builtin must fail closed on trailing VAR=VAL prefixes."""
+        evil_env = dict(os.environ, TMPDIR="/etc")
+        unsafe_cmds = [
+            'TMPDIR="/etc"; command TMPDIR="/tmp" bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+            'TMPDIR="/etc"; command -p TMPDIR="/tmp" bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+            'TMPDIR="/etc"; command -- TMPDIR="/tmp" bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+            'TMPDIR="/etc"; exec TMPDIR="/tmp" bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+            'TMPDIR="/etc"; exec -a mysh TMPDIR="/tmp" bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+            'TMPDIR="/etc"; nohup TMPDIR="/tmp" bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+            'TMPDIR="/etc"; builtin TMPDIR="/tmp" bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+            'TMPDIR="/etc"; /usr/bin/time TMPDIR="/tmp" bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+            "TMPDIR=\"/etc\"; 'time' TMPDIR=\"/tmp\" bash -c 'D=$(mktemp -d); rm -rf \"$D\"'",
+            'TMPDIR="/etc"; command time TMPDIR="/tmp" bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+            'TMPDIR="/etc"; env time TMPDIR="/tmp" bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+            'TMPDIR="/etc"; sudo -E TMPDIR="/tmp" bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+            'TMPDIR="/etc"; command TMPDIR="/tmp"; D=$(mktemp -d) && rm -rf "$D"',
+            'TMPDIR="/etc"; command TMPDIR="/tmp" D=$(mktemp -d); D2=$(mktemp -d) && rm -rf "$D2"',
+        ]
+        for cmd in unsafe_cmds:
+            res = self.run_guard(cmd, cwd="/opt/repo", env=evil_env)
+            self.assertEqual(res.get("decision"), "force_ask", f"Expected force_ask for: {cmd}, got: {res}")
+
+        safe_cmds = [
+            'TMPDIR="/etc"; time TMPDIR="/tmp" bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+            'TMPDIR="/etc"; env -- TMPDIR="/tmp" bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+            'TMPDIR="/etc"; command env TMPDIR="/tmp" bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+            'TMPDIR="/etc"; TMPDIR="/tmp" command bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+            'sudo DEBIAN_FRONTEND=noninteractive echo ok',
+        ]
+        for cmd in safe_cmds:
+            res = self.run_guard(cmd, cwd="/opt/repo", env=evil_env)
+            self.assertEqual(res.get("decision"), "allow", f"Expected allow for: {cmd}, got: {res}")
+        self.assertEqual(self.run_guard("sudo FOO=1 rm -rf /", cwd="/opt/repo", env=evil_env).get("decision"), "deny")
+
+    def test_readonly_local_eval_source_tmpdir_r5_c1_regression(self):
+        """Round-5 C-1: A=1 readonly, local -r, readonly \"$V\", eval/source/. must lock tmpdir_readonly."""
+        evil_env = dict(os.environ, TMPDIR="/opt/repo")
+        unsafe_cmds = [
+            'export TMPDIR=/opt/repo; A=1 readonly TMPDIR; unset TMPDIR; D=$(mktemp -d) && rm -rf "$D"',
+            'export TMPDIR=/opt/repo; A=1 readonly TMPDIR=1; unset TMPDIR; D=$(mktemp -d) && rm -rf "$D"',
+            'export TMPDIR=/opt/repo; A=1 readonly "$V"; unset TMPDIR; D=$(mktemp -d) && rm -rf "$D"',
+            'export TMPDIR=/opt/repo; A=1 declare -r TMPDIR; unset TMPDIR; D=$(mktemp -d) && rm -rf "$D"',
+            'export TMPDIR=/opt/repo; A=1 local -r TMPDIR; unset TMPDIR; D=$(mktemp -d) && rm -rf "$D"',
+            'export TMPDIR=/opt/repo; A=1 typeset -r TMPDIR; unset TMPDIR; D=$(mktemp -d) && rm -rf "$D"',
+            'export TMPDIR=/opt/repo; readonly TMPDIR=1; unset TMPDIR; D=$(mktemp -d) && rm -rf "$D"',
+            'export TMPDIR=/opt/repo; readonly "$V"; unset TMPDIR; D=$(mktemp -d) && rm -rf "$D"',
+            'export TMPDIR=/opt/repo; readonly "$V=1"; unset TMPDIR; D=$(mktemp -d) && rm -rf "$D"',
+            'export TMPDIR=/opt/repo; readonly TMPDIR[a[0]]=1; unset TMPDIR; D=$(mktemp -d) && rm -rf "$D"',
+            'export TMPDIR=/opt/repo; local -r TMPDIR; unset TMPDIR; D=$(mktemp -d) && rm -rf "$D"',
+            'export TMPDIR=/opt/repo; f() { local -r TMPDIR; }; f; unset TMPDIR; D=$(mktemp -d) && rm -rf "$D"',
+            'export TMPDIR=/opt/repo; local -r "$V"; unset TMPDIR; D=$(mktemp -d) && rm -rf "$D"',
+            'export TMPDIR=/opt/repo; declare -r "$V"; unset TMPDIR; D=$(mktemp -d) && rm -rf "$D"',
+            'export TMPDIR=/opt/repo; eval "readonly TMPDIR"; unset TMPDIR; D=$(mktemp -d) && rm -rf "$D"',
+            'export TMPDIR=/opt/repo; A=1 eval "readonly TMPDIR"; unset TMPDIR; D=$(mktemp -d) && rm -rf "$D"',
+            'export TMPDIR=/opt/repo; source /tmp/env.sh; unset TMPDIR; D=$(mktemp -d) && rm -rf "$D"',
+            'export TMPDIR=/opt/repo; . /tmp/env.sh; unset TMPDIR; D=$(mktemp -d) && rm -rf "$D"',
+        ]
+        for cmd in unsafe_cmds:
+            res = self.run_guard(cmd, cwd="/opt/repo", env=evil_env)
+            self.assertEqual(res.get("decision"), "force_ask", f"Expected force_ask for: {cmd}, got: {res}")
+
+        safe_cmds = [
+            'export TMPDIR=/etc; unset TMPDIR; D=$(mktemp -d) && rm -rf "$D"',
+            'export TMPDIR=/etc; unset -v TMPDIR; D=$(mktemp -d) && rm -rf "$D"',
+            'export TMPDIR=/etc; local -r FOO; unset TMPDIR; D=$(mktemp -d) && rm -rf "$D"',
+            'export TMPDIR=/etc; A=1 readonly FOO; unset TMPDIR; D=$(mktemp -d) && rm -rf "$D"',
+        ]
+        for cmd in safe_cmds:
+            res = self.run_guard(cmd, cwd="/opt/repo", env=evil_env)
+            self.assertEqual(res.get("decision"), "allow", f"Expected allow for: {cmd}, got: {res}")
+
+    def test_sudo_bundled_and_list_preserve_env_r5_c2_regression(self):
+        """Round-5 C-2: sudo bundled -E and --preserve-env=TMPDIR lists preserve unsafe TMPDIR."""
+        evil_env = dict(os.environ, TMPDIR="/opt/repo")
+        unsafe_cmds = [
+            'sudo -nE bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+            'sudo -HE bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+            'sudo -nEu root bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+            'sudo --preserve-env bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+            'sudo --preserve-env=TMPDIR bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+            'sudo --preserve-env=FOO,TMPDIR bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+            'sudo --preserve-env="$V" bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+            'sudo --preserve-env= bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+        ]
+        for cmd in unsafe_cmds:
+            res = self.run_guard(cmd, cwd="/opt/repo", env=evil_env)
+            self.assertEqual(res.get("decision"), "force_ask", f"Expected force_ask for: {cmd}, got: {res}")
+
+        safe_cmds = [
+            'sudo --preserve-env=FOO bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+            'sudo -u E bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+            'sudo -uE bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+            'sudo --user=E bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+            'sudo --user E bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+            'sudo bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+        ]
+        for cmd in safe_cmds:
+            res = self.run_guard(cmd, cwd="/opt/repo", env=evil_env)
+            self.assertEqual(res.get("decision"), "allow", f"Expected allow for: {cmd}, got: {res}")
+        self.assertEqual(self.run_guard("sudo FOO=1 rm -rf /", cwd="/opt/repo", env=evil_env).get("decision"), "deny")
+
+    def test_env_post_assign_flag_and_split_ui_r5_c3_regression(self):
+        """Round-5 C-3: env VAR=VAL followed by leading '-' flag must fail closed instead of masking rm/bash."""
+        evil_env = dict(os.environ, TMPDIR="/etc")
+        unsafe_cmds = [
+            'env TMPDIR="/etc" -i bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+            'env FOO=1 -i rm -rf /',
+            'env FOO=1 -- rm -rf /',
+            'env -u BAR FOO=1 -i rm -rf /',
+            'env -S "FOO=1 -i rm -rf /"',
+            'env -S "-ui bash -c \'D=\\$(mktemp -d); rm -rf \\"\\$D\\"\'"',
+            'env -S "-ui bash -c \'D=$(mktemp -d); rm -rf \\"$D\\"\'"',
+        ]
+        for cmd in unsafe_cmds:
+            res = self.run_guard(cmd, cwd="/opt/repo", env=evil_env)
+            self.assertEqual(res.get("decision"), "force_ask", f"Expected force_ask for: {cmd}, got: {res}")
+
+        safe_cmds = [
+            'env -i bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+            'env -Si bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+            'env -- TMPDIR="/tmp" bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+            'env FOO=1 echo -rf /',
+        ]
+        for cmd in safe_cmds:
+            res = self.run_guard(cmd, cwd="/opt/repo", env=evil_env)
+            self.assertEqual(res.get("decision"), "allow", f"Expected allow for: {cmd}, got: {res}")
+        self.assertEqual(self.run_guard("env FOO=1 rm -rf /", cwd="/opt/repo", env=evil_env).get("decision"), "deny")
+
+    def test_sudo_post_assign_flag_r6_c1_regression(self):
+        """Round-6 C-1: sudo VAR=VAL followed by leading '-' flags must fail closed while preserving sudo VAR=VAL rm -rf / -> deny."""
+        evil_env = dict(os.environ, TMPDIR="/opt/repo")
+        unsafe_cmds = [
+            "sudo FOO=1 -- rm -rf /",
+            "sudo FOO=1 -u root rm -rf /",
+            "sudo FOO=1 -i bash -c 'rm -rf /'",
+            "sudo FOO=1 -s rm -rf /",
+            "sudo -E FOO=1 -- rm -rf /",
+            "sudo --user=root FOO=1 -- rm -rf /",
+            "sudo FOO=1 -E bash -c 'D=$(mktemp -d); rm -rf \"$D\"'",
+            "sudo FOO=1 --preserve-env=TMPDIR bash -c 'D=$(mktemp -d); rm -rf \"$D\"'",
+            "sudo FOO=1 >/dev/null -u root rm -rf /",
+            "sudo FOO=1 BAR=2 --preserve-e bash -c 'D=$(mktemp -d); rm -rf \"$D\"'",
+            "sudo FOO=1 TMPDIR=/tmp bash -c 'D=$(mktemp -d); rm -rf \"$D\"'",
+        ]
+        for cmd in unsafe_cmds:
+            res = self.run_guard(cmd, cwd="/opt/repo", env=evil_env)
+            self.assertEqual(res.get("decision"), "force_ask", f"Expected force_ask for: {cmd}, got: {res}")
+
+        for deny_cmd in ("sudo FOO=1 rm -rf /", "sudo -u root FOO=1 rm -rf /", "sudo FOO=1 bash -c 'rm -rf /'"):
+            self.assertEqual(self.run_guard(deny_cmd, cwd="/opt/repo", env=evil_env).get("decision"), "deny", deny_cmd)
+
+        for safe_cmd in (
+            "sudo DEBIAN_FRONTEND=noninteractive echo ok",
+            "sudo FOO=1 echo -rf /",
+            "sudo FOO=1 bash -c 'D=$(mktemp -d); rm -rf \"$D\"'",
+        ):
+            res = self.run_guard(safe_cmd, cwd="/opt/repo", env=evil_env)
+            self.assertEqual(res.get("decision"), "allow", f"Expected allow for: {safe_cmd}, got: {res}")
+
+    def test_readonly_tmpdir_blocks_shell_updates_and_cmdsub_r6_c2_regression(self):
+        """Round-6 C-2: readonly TMPDIR (and eval/source/.) blocks shell-level overrides while allowing external env TMPDIR=/tmp."""
+        evil_env = dict(os.environ, TMPDIR="/opt/repo")
+        unsafe_cmds = [
+            'export TMPDIR=/opt/repo; readonly TMPDIR; export TMPDIR=/tmp; D=$(mktemp -d) && rm -rf "$D"',
+            'export TMPDIR=/opt/repo; readonly TMPDIR; declare -x TMPDIR=/tmp; D=$(mktemp -d) && rm -rf "$D"',
+            'export TMPDIR=/opt/repo; readonly TMPDIR; typeset -x TMPDIR=/tmp; D=$(mktemp -d) && rm -rf "$D"',
+            'export TMPDIR=/opt/repo; readonly TMPDIR; TMPDIR=/tmp; D=$(mktemp -d) && rm -rf "$D"',
+            'export TMPDIR=/opt/repo; readonly TMPDIR; TMPDIR=/tmp bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+            'export TMPDIR=/opt/repo; readonly TMPDIR; time TMPDIR=/tmp bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+            'export TMPDIR=/opt/repo; readonly TMPDIR; D=$(TMPDIR=/tmp mktemp -d) && rm -rf "$D"',
+            'export TMPDIR=/opt/repo; readonly TMPDIR; D=$(TMPDIR=/tmp mktemp -d -p /tmp x.XXXXXX) && rm -rf "$D"',
+            'export TMPDIR=/opt/repo; eval "readonly TMPDIR"; export TMPDIR=/tmp; D=$(mktemp -d) && rm -rf "$D"',
+            'export TMPDIR=/opt/repo; eval "readonly TMPDIR"; TMPDIR=/tmp bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+            'export TMPDIR=/opt/repo; declare -r TMPDIR; export TMPDIR=/tmp; D=$(mktemp -d) && rm -rf "$D"',
+            'export TMPDIR=/opt/repo; source /tmp/env.sh; export TMPDIR=/tmp; D=$(mktemp -d) && rm -rf "$D"',
+            'export TMPDIR=/tmp; readonly -f TMPDIR; D=$(mktemp -d) && rm -rf "$D"',
+            'export TMPDIR=/tmp; readonly TMPDIR=/tmp; D=$(mktemp -d) && rm -rf "$D"',
+            'export TMPDIR=/tmp; readonly TMPDIR; export TMPDIR=/var/tmp; D=$(mktemp -d) && rm -rf "$D"',
+        ]
+        for cmd in unsafe_cmds:
+            res = self.run_guard(cmd, cwd="/opt/repo", env=evil_env)
+            self.assertEqual(res.get("decision"), "force_ask", f"Expected force_ask for: {cmd}, got: {res}")
+
+        safe_cmds = [
+            'export TMPDIR=/opt/repo; readonly TMPDIR; env TMPDIR=/tmp bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+            'export TMPDIR=/opt/repo; readonly TMPDIR; env -- TMPDIR=/tmp bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+            'export TMPDIR=/tmp; readonly TMPDIR; D=$(mktemp -d) && rm -rf "$D"',
+            'export TMPDIR=/tmp; readonly -- TMPDIR; D=$(mktemp -d) && rm -rf "$D"',
+            'export TMPDIR=/etc; unset TMPDIR; D=$(mktemp -d) && rm -rf "$D"',
+        ]
+        for cmd in safe_cmds:
+            res = self.run_guard(cmd, cwd="/opt/repo", env=evil_env)
+            self.assertEqual(res.get("decision"), "allow", f"Expected allow for: {cmd}, got: {res}")
+
+    def test_wrapper_getopt_long_abbreviations_r6_c3_regression(self):
+        """Round-6 C-3: unambiguous getopt_long prefix matching and fail-closed unknown/ambiguous --* flags on sudo and env."""
+        scripts_dir = os.path.join(REPO_DIR, "scripts")
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        from guard_common import _resolve_wrapper_long_opt
+
+        self.assertEqual(_resolve_wrapper_long_opt("sudo", "--u"), ("--user", "req"))
+        self.assertEqual(_resolve_wrapper_long_opt("sudo", "--preserve-e"), ("--preserve-env", "opt"))
+        self.assertIsNone(_resolve_wrapper_long_opt("sudo", "--p"))
+        self.assertEqual(_resolve_wrapper_long_opt("env", "--ignore-e"), ("--ignore-environment", "none"))
+        self.assertIsNone(_resolve_wrapper_long_opt("env", "--i"))
+        self.assertEqual(_resolve_wrapper_long_opt("env", "--u"), ("--unset", "req"))
+        self.assertEqual(_resolve_wrapper_long_opt("env", "--s"), ("--split-string", "req"))
+
+        evil_env = dict(os.environ, TMPDIR="/opt/repo")
+        deny_cmds = [
+            "sudo --u root rm -rf /",
+            "sudo --us root rm -rf /",
+            "sudo --u=root rm -rf /",
+            "sudo --g wheel rm -rf /",
+            "sudo --ho host1 rm -rf /",
+            "sudo --o root rm -rf /",
+            "sudo --prom p rm -rf /",
+            "sudo --ro sysadm_r rm -rf /",
+            "sudo --t sysadm_t rm -rf /",
+            "sudo --chr /tmp rm -rf /",
+            "sudo --cl 3 rm -rf /",
+            "sudo --co 5 rm -rf /",
+            "sudo --chd /tmp rm -rf /",
+            "env --ignore-e rm -rf /",
+            "env --u=PATH rm -rf /",
+            "env --u PATH rm -rf /",
+            'env --s="rm -rf /"',
+            'env --s "git clean -fd"',
+            "env --c /tmp rm -rf /",
+            "env --c=/tmp rm -rf /",
+            "env --a sh0 rm -rf /",
+            "env --block-signal=INT rm -rf /",
+            "env --def=INT rm -rf /",
+            "env --ignore-s=PIPE rm -rf /",
+            "env --deb rm -rf /",
+        ]
+        for cmd in deny_cmds:
+            self.assertEqual(self.run_guard(cmd, cwd="/opt/repo", env=evil_env).get("decision"), "deny", cmd)
+
+        force_ask_cmds = [
+            'sudo --preserve-e bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+            'sudo --preserve-e=TMPDIR bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+            'sudo --preserve-e=FOO,TMPDIR bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+            'sudo --preserve-e= bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+            'sudo --p bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+            "sudo --c /tmp rm -rf /",
+            "sudo --unknown rm -rf /",
+            "sudo --login=1 rm -rf /",
+            "sudo --u",
+            'env --i bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+            "env --i rm -rf /",
+            "env --d rm -rf /",
+            "env --unknown rm -rf /",
+            "env --null=1 rm -rf /",
+            'env --s="FOO=1 -i rm -rf /"',
+        ]
+        for cmd in force_ask_cmds:
+            self.assertEqual(self.run_guard(cmd, cwd="/opt/repo", env=evil_env).get("decision"), "force_ask", cmd)
+
+        safe_cmds = [
+            'sudo --preserve-e=FOO bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+            'sudo --u E bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+            'env --ignore-e bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+            'env --u=TMPDIR bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+            'env --u TMPDIR bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+            'env --un=TMPDIR bash -c \'D=$(mktemp -d); rm -rf "$D"\'',
+            'env --s="git status"',
+            "env --c /tmp git status",
+        ]
+        for cmd in safe_cmds:
+            res = self.run_guard(cmd, cwd="/opt/repo", env=evil_env)
+            self.assertEqual(res.get("decision"), "allow", f"Expected allow for: {cmd}, got: {res}")
+
+    def test_guard_modules_stdlib_and_ast_budgets(self):
+        """Verify guard_common.py, tmpdir_guard.py, mktemp_guard.py, and shell_guard.py stay <550 LOC and within AST limits."""
+        local_deps = {"shell_tokens", "tmpdir_guard", "mktemp_guard", "shell_guard", "guard_common"}
+        for name in ("tmpdir_guard.py", "mktemp_guard.py", "shell_guard.py"):
+            _assert_script_ast_budget(self, os.path.join(REPO_DIR, "scripts", name), local_deps)
+        _assert_script_ast_budget(self, os.path.join(REPO_DIR, "scripts", "guard_common.py"), local_deps | {"watch_helpers"})
+
 
 class TestMpmGitGuard(unittest.TestCase):
     """Test suite for mpm-git-guard.py CLI subcommands."""
@@ -2078,6 +2818,31 @@ class TestMpmLiveWatch(unittest.TestCase):
                 capture_output=True, text=True,
             )
             self.assertEqual(bad_proc.returncode, 11, f"Expected exit 11 for {bad_cmd}, got {bad_proc.returncode}")
+
+    def test_live_watch_allows_self_env_and_literal_temp_catches_root(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            safe_tp = os.path.join(tmp_dir, "safe_r1_r3.jsonl")
+            safe_cmds = (
+                'TMPD=$(mktemp -d) && TMPD="$TMPD" node -e "console.log(1)" && rm -rf "$TMPD"',
+                "TMPD=\"/var/folders/aa/bbbbbbbbbbbbbbbb/T//teamwork_probe.a1B2c3\" && cat << 'EOF' > \"$TMPD/probe.py\"\nprint(1)\nEOF\nrm -rf \"$TMPD\"",
+            )
+            with open(safe_tp, "w") as f:
+                for cmd in safe_cmds:
+                    f.write(json.dumps({"tool_calls": [{"name": "run_command", "args": {"CommandLine": json.dumps(cmd)}}]}) + "\n")
+            safe_proc = subprocess.run(
+                [sys.executable, LIVE_WATCH_SCRIPT, "--transcript", safe_tp, "--repo", tmp_dir, "--interval", "0.05", "--max-runtime", "0.2"],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(safe_proc.returncode, 0, f"Unexpected exit {safe_proc.returncode}: {safe_proc.stdout}")
+
+            bad_tp = os.path.join(tmp_dir, "bad_r3_root.jsonl")
+            with open(bad_tp, "w") as f:
+                f.write(json.dumps({"tool_calls": [{"name": "run_command", "args": {"CommandLine": json.dumps('TMPD="/tmp" && rm -rf "$TMPD"')}}]}) + "\n")
+            bad_proc = subprocess.run(
+                [sys.executable, LIVE_WATCH_SCRIPT, "--transcript", bad_tp, "--repo", tmp_dir, "--interval", "0.05", "--max-runtime", "0.5"],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(bad_proc.returncode, 11, f"Expected exit 11 for TMPD=/tmp rm, got {bad_proc.returncode}")
 
     def test_json_quoted_manage_task_and_foreign_task_id_exit_eighteen(self):
         with tempfile.TemporaryDirectory() as tmp_dir:
@@ -3060,47 +3825,7 @@ class TestSwarmStopGuard(unittest.TestCase):
 
     def test_swarm_stop_guard_stdlib_and_ast_budgets(self):
         """Verify swarm-stop-guard.py uses stdlib-only imports and stays within LOC/CC/depth limits."""
-        with open(STOP_GUARD_SCRIPT, "r", encoding="utf-8") as f:
-            src = f.read()
-        lines = src.splitlines()
-        self.assertLess(len(lines), 550)
-        tree = ast.parse(src)
-        stdlib_names = getattr(sys, "stdlib_module_names", None) or {
-            "json", "os", "pathlib", "re", "sys", "typing",
-        }
-        allowed_modules = set(stdlib_names) | {"watch_helpers"}
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                for alias in node.names:
-                    self.assertIn(alias.name.split(".")[0], allowed_modules)
-            elif isinstance(node, ast.ImportFrom) and node.module:
-                self.assertIn(node.module.split(".")[0], allowed_modules)
-
-        def calc_cc_depth(fn_node: ast.AST) -> tuple:
-            cc = 1
-            branch_types = (ast.If, ast.For, ast.AsyncFor, ast.While, ast.ExceptHandler, ast.With, ast.IfExp)
-            for sub in ast.walk(fn_node):
-                if isinstance(sub, branch_types):
-                    cc += 1
-                elif isinstance(sub, ast.BoolOp):
-                    cc += len(sub.values) - 1
-
-            def max_d(n: ast.AST, d: int = 0) -> int:
-                best = d
-                for ch in ast.iter_child_nodes(n):
-                    nd = d + 1 if isinstance(ch, (ast.If, ast.For, ast.AsyncFor, ast.While, ast.Try, ast.With)) else d
-                    best = max(best, max_d(ch, nd))
-                return best
-
-            return cc, max_d(fn_node)
-
-        for node in ast.walk(tree):
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                fn_loc = (node.end_lineno or node.lineno) - node.lineno + 1
-                cc, depth = calc_cc_depth(node)
-                self.assertLessEqual(fn_loc, 50, f"{node.name} LOC={fn_loc}")
-                self.assertLessEqual(cc, 15, f"{node.name} CC={cc}")
-                self.assertLessEqual(depth, 4, f"{node.name} depth={depth}")
+        _assert_script_ast_budget(self, STOP_GUARD_SCRIPT, {"watch_helpers"})
 
     def test_fail_open_on_malformed_preconditions_and_corrupt_members(self):
         """Fail open cleanly on invalid JSON, non-NO_TOOL_CALL, busy tasks, continuationActive, or corrupt members."""

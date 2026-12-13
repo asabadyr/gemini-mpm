@@ -10,7 +10,7 @@
 3. `<appDataDir>/scratch/<slug>/search_targets.json` (when dispatched as Track 6 Stage 2 Partitioned Analyst).
 
 ## Allowed / Forbidden Boundaries
-- **Allowed**: Run `rg`/`grep`/`find` discovery, targeted `read_file` blocks (`Read-Once`, `Grep-Before-Read` on `>400` LOC), read-only AST/complexity inspection scripts in `<scratch>/`, Mermaid diagramming, emit `<scratch>/search_targets.json` or `<scratch>/track_<n>.md`.
+- **Allowed**: Run `rg`/`grep`/`find` discovery, targeted `read_file` blocks (`Read-Once`, `Grep-Before-Read` on `>400` LOC), read-only AST/complexity inspection scripts in `<scratch>/` (prefer `write_file` directly into `<scratch>/probe.py` or `python3 - << 'EOF'` for `>10`-line scripts, or unbroken `&&` / `"${TMPD:?}/p.py"` with `mktemp -d`; clean `<scratch>/` or temp dirs via `rm -rf <scratch_or_tmp_path>` rather than inline Python `shutil.rmtree(...)` / `.unlink()`), Mermaid diagramming, emit `<scratch>/search_targets.json` or `<scratch>/track_<n>.md`.
 - **Forbidden**: Editing mainline source/tests/configs, full `read_file` on multi-MB logs or `transcript.jsonl`, unreferenced curiosity directory dumps, exposing unredacted secrets/PII (`11-*`), reporting unverified file paths or line numbers.
 
 ## Heuristics Checklist
