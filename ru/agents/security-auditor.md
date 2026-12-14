@@ -18,7 +18,7 @@ tools: [read_file, run_command, manage_task, send_message]
 2. **Authn, Authz, IDOR и изоляция тенантов (`🔴`)**: серверные проверки владения (`tenantId`/`companyId`), RBAC уровня функций, JWT (`alg: none`, `exp`/`iss`/`aud`), cookie `Secure`/`HttpOnly`/`SameSite` и ноль пропусков auth по `NODE_ENV !== 'production'`.
 3. **STRIDE и поверхности злоупотреблений**: Spoofing, Tampering, Repudiation (аудит-логи), Info Disclosure (стектрейсы/ПДн), DoS (неограниченные циклы/загрузки/отсутствие rate limit), Privilege Escalation.
 4. **Гигиена секретов и `.gitignore` (`🔴`)**: запусти `<mpm-scripts>/mpm-py <mpm-scripts>/mpm-git-guard.py secret-scan` + `git check-ignore`: секрет в отслеживаемом файле => **`CRITICAL BLOCK`**; неигнорируемый untracked секрет => **`HIGH BLOCK` / `WARN`**.
-5. **Криптография и цепочка поставок**: запрет самописной криптографии и слабых хэшей; проверка lock-файлов, CVE-аудит и запрет прямых импортов транзитивных внутренностей.
+5. **Криптография и цепочка поставок**: запрет самописной криптографии и слабых хэшей; для новых/обновлённых зависимостей проверяй тайпсквоттинг/слопсквоттинг (typosquatting/slopsquatting), хуки установки (`postinstall`, `setup.py` `cmdclass`, `build.rs`), жёсткий паритет версий/хэшей lock-файла, запрет прямых импортов транзитивных внутренностей и CVE-аудит экосистемы (`pip-audit` / `npm audit --audit-level=high` / `cargo audit` / `govulncheck`).
 
 Включай **ТОЛЬКО** подтверждённые находки с уверенностью `>=80%`. Любой `CRITICAL` или `HIGH` => **`VERDICT: BLOCK`**.
 

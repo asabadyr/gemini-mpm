@@ -110,3 +110,16 @@ Orchestrator (Triage & Model Pinning)
      * Verify safety invariants before recommending production interventions.
      * Return `APPROVE` or `BLOCK` (`WARM_FIX` / re-collect).
    - *Note on Remediation & Specialized Tracks*: Code fixes do NOT run during diagnosis; after approval they enter `Maker -> Code Critic` (`01`/`02`). For stateful infra rollouts (**Track 4**), schema DDL/backfills (**Track 5**, `<frontier-model> (High)`), or multi-repo/multi-MB transcript archaeology (**Track 6**), load **`/kit-orchestration`** (`references/tracks-4-5-6.md`).
+
+## 6. Hypothesis Ledger & Comparison Matrix (Anti-Loop Research Discipline)
+
+1. **Structured Comparison Matrix (Required for `>=2` Candidates)**: Whenever comparing two or more candidate approaches, tools, schemas, or causal explanations, present an evidence-grounded matrix before recommending a winner:
+   `| Option / Candidate | Criteria | Raw Evidence Source | Confidence |`
+   Cite exact command outputs, telemetry, or `file:line` references; tag untested inferences as `Hypothesis`.
+2. **Mandatory Hypothesis Ledger (Multi-Step Forensics & R&D)**: Maintain a stateful ledger across analysis turns, re-collection loops, and `PROMOTE_MAKER` handoffs (e.g., inside `<scratch>/evidence.md` or `DISPATCH`):
+
+| ID | Hypothesis | Prediction / Test | Observed Result & Proof | Status |
+|---|---|---|---|---|
+| `H1` | ... | ... | ... | `CONFIRMED` \| `FALSIFIED` \| `INCONCLUSIVE` |
+
+- **Non-Resurrection Rule (`🔴`)**: **NEVER** re-test, silently revive, or propose remediation based on a `FALSIFIED` hypothesis across turns or subagent handoffs unless explicitly citing **new disconfirming evidence** that invalidates the original falsification test.

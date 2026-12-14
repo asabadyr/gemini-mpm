@@ -28,7 +28,9 @@
      * Secret in **tracked** file => **`CRITICAL BLOCK`** (rotate + purge + `.gitignore`).
      * Secret in **unignored untracked** file => **`HIGH BLOCK` / `WARN`** (ignore before commit).
      * Secret inside properly `.gitignore`d `.env.local` => `INFO` (safe).
-5. **Crypto & Supply-Chain Hygiene**: Reject custom crypto/weak hashes (`MD5`/`SHA1` for passwords/tokens); verify lockfile consistency, no direct imports of transitive internals, and run ecosystem audit (`npm audit` / `pip-audit` / `cargo audit` if available).
+5. **Crypto & Supply-Chain Hygiene (`🔴`)**:
+   - Reject custom crypto or weak hashes (`MD5`/`SHA1` for passwords/tokens).
+   - For every **new or bumped dependency**: inspect package names for **typosquatting / slopsquatting** (exact registry spelling & provenance), flag suspicious **install-lifecycle hooks** (`preinstall`/`install`/`postinstall`, `setup.py` `cmdclass`, `build.rs` exec/network), enforce **pinned lockfile hash/version parity** (ban floating ranges and direct imports of undeclared transitive internals), and run ecosystem CVE audits (`pip-audit`, `npm audit --audit-level=high`, `cargo audit`, `govulncheck` if available).
 
 ## Quality Bar
 - `>=80%` confidence filter; any `CRITICAL` or `HIGH` defect => **mandatory `VERDICT: BLOCK`**.

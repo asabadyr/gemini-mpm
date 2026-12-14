@@ -6,15 +6,15 @@
 
 **[🇬🇧 English](README.md) | [🇷🇺 Русский](README.ru.md)**
 
-`v2.14.0` · **MIT License** · **Native PreToolUse + Stop Hooks & 0 Daemon Overhead** · **`~6.8K` Startup Tokens (`~34.0%` Budget)** · **EN + RU Editions**
+`v3.0.0` · **MIT License** · **Native PreToolUse + Stop Hooks & 0 Daemon Overhead** · **`~7.1K` Startup Tokens (`~35.4%` Budget)** · **EN + RU Editions**
 
 ---
 
-`gemini-mpm` (`agy-mpm-kit`) packages battle-tested multi-agent engineering discipline into **100% native Google Antigravity primitives**—with zero external CLI wrappers or background daemons. Install it once globally as a local plugin, scaffold thin per-repository adapters in ~90 seconds, and keep architectural rigor, verification discipline, and predictable model costs across every repo at **`~6.8K` startup tokens** (`~34.0%` of the `20K` budget):
+`gemini-mpm` (`agy-mpm-kit`) packages battle-tested multi-agent engineering discipline into **100% native Google Antigravity primitives**—with zero external CLI wrappers or background daemons. Install it once globally as a local plugin, scaffold thin per-repository adapters in ~90 seconds, and keep architectural rigor, verification discipline, and predictable model costs across every repo at **`~7.1K` startup tokens** (`~35.4%` of the `20K` budget):
 
 - **Hooks & Safety Guardrails (`hooks.json` + `scripts/`)**: `PreToolUse` Deletion Shield & `shell_heredoc_write` guard (`destructive-cmd-guard.py` with safe intra-command `mktemp -d` cleanup and `${TMPDIR:-/tmp}` / literal `/tmp` subdir hardening), deterministic `/swarm` Coordinator `Stop` Hook (`swarm-stop-guard.py`), portable `mpm-py` Python auto-pinning, zero-dependency Git safety (`mpm-git-guard.py`: `snapshot`, `audit`, `restore`, `secret-scan`), and persistent zero-token `mpm-live-watch.py` (`--checkpoint`, `--after-epoch`, exit codes `10..20` incl. sliding `12: ERROR_LOOP`, hybrid `19: NO_WRITE_TILT`, `20: WRITE_REWRITE_LOOP` + `JUSTIFICATION_CHECK`).
-- **Adaptive Rules & Orchestration (`rules/00..04`, `20..28`)**: Caveman-compressed core rules featuring 3-mode orchestration (`T0` inline, `teamwork`/`/swarm` exact model+effort pinning, coarse `invoke_subagent` fallback), deterministic 1–3 file routing away from `teamwork`, tool-first `/swarm` `open_board` echo + `swarm_pane` + `>150K` rotation, unified `S1`/`S2` sensitive-domain `frontier High` lock, conditional `Post-APPROVE Public Surface Sync` (`Level A/B` skip gate), `T0` Circuit-Breaker, `Promote-on-Review`, `Zero-Fix-On-Audit`, proactive subagent reaping & nested `conversation://` links, `<=60%` CPU/RAM bounded parallelism, `Read-Once`, `Knowledge-First Boot`, and `9` zero-idle-cost polyglot `glob` packs (`20..28`).
-- **On-Demand Skills (`skills/`)**: `/kit-bootstrap` (`--lite`, `--full`, `--migrate`, `--deep-kb` with `external_surfaces:` detection, `Phase 2.5` Adaptive Owner Gate, 2-round KB verification & post-`APPROVE` `BRIEF.md` / `DEEP-DIVE.md`), `/kit-architecture` (God-file refactoring & 12-stack deep dives), `/kit-orchestration` (Tracks 4–6: Deploy, Schema/Backfills, Deep Forensics + `/swarm` vs `teamwork`), `/kit-roles` (`10` portable `role_preset:` boot contracts + `define_subagent` tool-mask recipes), `/kit-handoff` (redacted `LATEST.md`), and `/kit-wiki-sync` (3-agent background wiki sync with `Wiki Analyst` on `pro`, plus `--init` Deep KB onboarding alias).
+- **Adaptive Rules & Orchestration (`rules/00..04`, `20..28`)**: Caveman-compressed core rules featuring `Organic Ideation Gate` (auto-triggering `/kit-brainstorm` on non-trivial specs) & `Pre-Push Changelog Gate`, 3-mode orchestration (`T0` inline, `teamwork`/`/swarm` exact model+effort pinning, coarse `invoke_subagent` fallback), deterministic 1–3 file routing away from `teamwork`, tool-first `/swarm` `open_board` echo + `swarm_pane` + `>150K` rotation, unified `S1`/`S2` sensitive-domain `frontier High` lock, conditional `Post-APPROVE Public Surface Sync` (`Level A/B` skip gate), `T0` Circuit-Breaker, `Promote-on-Review`, `Zero-Fix-On-Audit`, proactive subagent reaping & nested `conversation://` links, `<=60%` CPU/RAM bounded parallelism, `Read-Once`, `Knowledge-First Boot`, Hypothesis Ledger & Comparison Matrix (`03`), Dependency/Lockfile & Negative API Contract gates (`02`/`20`), Visual & Design Critique Gate (`28`), and `9` zero-idle-cost polyglot `glob` packs (`20..28`).
+- **On-Demand Skills (`skills/`)**: `/kit-brainstorm` (auto-triggered or manual 4-stage ideation: `Elephant` Diverge -> `Goldfish` Fresh-Eyes -> Adaptive Owner Gate -> `3-Gate Nygard ADR`/`generative_ui`/`HSDF`), `/kit-bootstrap` (`--lite`, `--full`, `--migrate`, `--deep-kb` with `external_surfaces:` detection, `Phase 2.5` Adaptive Owner Gate, 2-round KB verification & post-`APPROVE` `BRIEF.md` / `DEEP-DIVE.md`), `/kit-architecture` (God-file refactoring & 12-stack deep dives), `/kit-orchestration` (Tracks 4–6: Deploy, Schema/Backfills, Deep Forensics + `/swarm` vs `teamwork`), `/kit-roles` (`10` portable `role_preset:` boot contracts incl. `qa-user-tester` Visual Gate & `public-surface-sync` `Goldfish Pass` + `define_subagent` tool-mask recipes), `/kit-handoff` (redacted `LATEST.md`), and `/kit-wiki-sync` (3-agent background wiki sync with `Wiki Analyst` on `pro`, plus `--init` Deep KB onboarding alias).
 - **Context-Isolated Read-Only Critics (`agents/`)**: Three tool-masked reviewers (`code-critic.md`, `incident-verifier.md`, `security-auditor.md`) locked to read/verify tools with zero repo-write permissions, `>=80%` confidence filtering, and unanchored diff/evidence audits.
 
 Ships with **native `EN` (root) and `RU` (`./ru/`) editions** managed via a single symlink (`./install.sh --lang en|ru`) to prevent double-loading, plus 1-click toggling in `/plugin`.
@@ -49,6 +49,7 @@ Then open any repository in **Google Antigravity** (IDE, App, or `agy` CLI) and 
 /kit-bootstrap --full       # Scaffold a production / multi-service / K8s workspace adapter
 /kit-bootstrap --deep-kb    # Deep KB onboarding (or /kit-wiki-sync --init): owner gate, 2-round audit & BRIEF/DEEP-DIVE
 /kit-bootstrap --lite       # Scaffold a lightweight library / CLI adapter
+/kit-brainstorm             # 4-stage ideation (Elephant -> Goldfish -> Owner Gate -> ADR/HSDF)
 /kit-architecture audit     # Scan for God files (>400/600 LOC), DRY duplicates & pattern gaps
 /kit-wiki-sync              # Sync hierarchical wiki & docs via 3-agent background workflow
 /kit-orchestration          # Load Tracks 4-6 playbooks (Deploy, Schema Migration, Deep Forensics)
@@ -81,17 +82,18 @@ Then open any repository in **Google Antigravity** (IDE, App, or `agy` CLI) and 
    - [1.3 Pausing, Resuming & Compounding Knowledge (`/kit-handoff` & `/learn`)](#13-pausing-resuming--compounding-knowledge-kit-handoff--learn)
    - [1.4 Clean Architecture, Safe God-File Refactoring & Polyglot Best Practices (`/kit-architecture`)](#14-clean-architecture-safe-god-file-refactoring--polyglot-best-practices-kit-architecture)
    - [1.5 Synergy with Built-In Antigravity Slash Commands](#15-synergy-with-built-in-antigravity-slash-commands)
-   - [1.6 Upgrading & Migrating Existing Installs (`v1.x` / `v2.0–v2.13` -> `v2.14.0`)](#16-upgrading--migrating-existing-installs-pre-v20-v1x--v20v213---v2140)
+   - [1.6 Upgrading & Migrating Existing Installs (`v1.x` / `v2.0–v2.15` -> `v3.0.0`)](#16-upgrading--migrating-existing-installs-pre-v20-v1x--v20v215---v300)
 2. [Motivation: Why Monolithic Instruction Files Break at Scale](#2-motivation-why-monolithic-instruction-files-break-at-scale)
 3. [Origins & Inspiration (`bobmatnyc/claude-mpm`) — Built-In Deletion Shield vs Heavy CLI Daemons](#3-origins--inspiration-bobmatnycclaude-mpm--built-in-deletion-shield-vs-heavy-cli-daemons)
-4. [Thirty Core Innovations Inside `agy-mpm-kit`](#4-thirty-core-innovations-inside-agy-mpm-kit)
+4. [Thirty-One Core Innovations Inside `agy-mpm-kit`](#4-thirty-one-core-innovations-inside-agy-mpm-kit)
 5. [Architecture Diagram & Token Budget](#5-architecture-diagram--token-budget)
 6. [Native Bilingual Support (`EN` Root vs `RU` `./ru/` Edition)](#6-native-bilingual-support-en-root-vs-ru-ru-edition)
 7. [Four Installation & Multi-Project Topologies (`realpath` Guide)](#7-four-installation--multi-project-topologies-realpath-guide)
    - [Python Runtime, Package Managers & Virtual Environments (`v2.3.0`)](#python-runtime-package-managers--virtual-environments-v230)
 8. [Repository Structure Map (`/` EN & `/ru` RU)](#8-repository-structure-map--en--ru-ru)
 9. [Customization & Extending the Kit](#9-customization--extending-the-kit)
-10. [Credits, Attribution & MIT License](#10-credits-attribution--mit-license)
+10. [Changelog](#10-changelog)
+11. [Credits, Attribution & MIT License](#11-credits-attribution--mit-license)
 
 ---
 
@@ -231,17 +233,17 @@ Only **after BOTH Round 1 and Round 2 emit `APPROVE`** does `KB Editor` synthesi
 
 | Scenario | Recommended Command |
 |---|---|
-| Align on architecture or ambiguous requirements before coding (`>500` LOC) | `/plan` or `/grill-me` |
+| Align on architecture or ambiguous requirements before coding (`>500` LOC) | `/kit-brainstorm`, `/plan`, or `/grill-me` |
 | Deep multi-perspective reasoning & rigorous verification on hard problems | `/boost` |
 | Coordinated autonomous multi-agent execution across a large project | `/teamwork` or `/goal` |
 | Inject calibrated role boot contracts across `/swarm`, `teamwork`, or `invoke_subagent` | `/kit-roles` |
 | Free up context window mid-session (pair with `/kit-handoff pause`) | `/compact` |
 | Promote a project discovery into a reusable global skill or rule | `/learn` |
 
-### 1.6 Upgrading & Migrating Existing Installs (Pre-v2.0 v1.x / v2.0–v2.13 -> v2.14.0)
+### 1.6 Upgrading & Migrating Existing Installs (Pre-v2.0 v1.x / v2.0–v2.15 -> v3.0.0)
 
 #### Dedicated Migration Steps for Pre-v2.0 (`v1.x`) Users
-Pre-v2.0 (`v1.x`) installations had zero Python dependencies, may have copied directories physically without symlinks, and lacked `hooks.json` lifecycle hooks. Follow this 4-step migration path to upgrade safely to `v2.14.0`:
+Pre-v2.0 (`v1.x`) installations had zero Python dependencies, may have copied directories physically without symlinks, and lacked `hooks.json` lifecycle hooks. Follow this 4-step migration path to upgrade safely to `v3.0.0`:
 
 1. **Pull Latest Release**:
    ```bash
@@ -307,26 +309,26 @@ In Claude Code, `claude-mpm` had to grow into a ~250-file Click/FastAPI/Socket.I
 2. An upstream model-routing bug ignored subagent frontmatter `model:` fields, requiring Python `PreToolUse` hooks to route model tiers.
 3. Subagents were stateless one-shot calls (`~95K`-token cold reload on every lint/test rework), and monitoring required an external Socket.IO + Svelte web server.
 
-**Google Antigravity solves orchestration, stateful reactive subagents, and slash UI natively.** Rather than running a monolithic external Python CLI or socket server, `agy-mpm-kit v2.14.0` leverages native plugin primitives plus lightweight, pure Python standard library lifecycle hooks (**`PreToolUse` Deletion Shield** `hooks.json` -> `scripts/mpm-py` -> `scripts/destructive-cmd-guard.py` and **`Stop` `/swarm` Coordinator Guard** -> `scripts/swarm-stop-guard.py`) and git safety helper (`scripts/mpm-git-guard.py`):
+**Google Antigravity solves orchestration, stateful reactive subagents, and slash UI natively.** Rather than running a monolithic external Python CLI or socket server, `agy-mpm-kit v3.0.0` leverages native plugin primitives plus lightweight, pure Python standard library lifecycle hooks (**`PreToolUse` Deletion Shield** `hooks.json` -> `scripts/mpm-py` -> `scripts/destructive-cmd-guard.py` and **`Stop` `/swarm` Coordinator Guard** -> `scripts/swarm-stop-guard.py`) and git safety helper (`scripts/mpm-git-guard.py`):
 
-| Capability | `claude-mpm` (`v6.5+`) | `agy-mpm-kit` on Google Antigravity (`v2.14.0`) |
+| Capability | `claude-mpm` (`v6.5+`) | `agy-mpm-kit` on Google Antigravity (`v3.0.0`) |
 |---|---|---|
 | **Pre-Turn Rule Loading & Progressive Disclosure** | Python CLI wrapper assembling system prompts + `build-agent.py` | Native pre-turn `GEMINI.md` / `.agents/rules/*.md` / Plugin `rules/` with `always_on`, `model_decision`, `glob`, and `manual` triggers + `@[label](path)` includes |
 | **Dynamic Subagent Model & Sandbox Routing** | Python `PreToolUse` hook (`model_tier_hook.py`) | Native `invoke_subagent(Model="flash_lite"\|"flash"\|"pro"\|"inherit", Workspace="inherit"\|"branch"\|"share")` |
 | **Rework Continuation & Live Subagent UI** | Stateless re-dispatch + external Socket.IO/Svelte monitor | Stateful subagents woken reactively via **`send_message(Recipient=conversationId)`** (zero cold reload!) + native Subagents/Tasks UI |
-| **Strategic Planning, Autonomous & Learning Flows** | Custom CLI commands & hook scripts | Native `/plan`, `/grill-me`, `/boost`, `/teamwork`, `/goal`, `/compact`, `/learn` + cross-surface `/kit-bootstrap`, `/kit-architecture`, `/kit-handoff`, `/kit-wiki-sync`, `/kit-orchestration` & `/kit-roles` skills |
+| **Strategic Planning, Autonomous & Learning Flows** | Custom CLI commands & hook scripts | Native `/plan`, `/grill-me`, `/boost`, `/teamwork`, `/goal`, `/compact`, `/learn` + cross-surface `/kit-bootstrap`, `/kit-brainstorm`, `/kit-architecture`, `/kit-handoff`, `/kit-wiki-sync`, `/kit-orchestration` & `/kit-roles` skills |
 | **PreToolUse Deletion Shield & Shell Safety** | External CLI wrapper & prompt checks | Native **`hooks.json` PreToolUse hook** executing stdlib `scripts/destructive-cmd-guard.py` (hard-blocks `git clean`, `git reset --hard`, worktree `git checkout/restore`, catastrophic `rm`, force-push to `main`; forces confirmation for deletes outside `<scratch>/` or `/tmp/`) |
 | **Real-World Dirty-Tree & Multi-Repo Safety** | Mandates `ONE FILE PER COMMIT`, auto-commits every phase, and assumes root `.git` | **Upgraded**: Pure stdlib `scripts/mpm-git-guard.py` (`snapshot`, `audit`, `restore`, `secret-scan`), protects dirty user WIP, enforces explicit-path `git add <file>`, and checks `<workspace>/.git` for multi-repo non-git umbrellas |
 
 ---
 
-## 4. Thirty Core Innovations Inside `agy-mpm-kit`
+## 4. Thirty-One Core Innovations Inside `agy-mpm-kit`
 
 ### 1. Caveman Table-Driven Prompt Compression & HSDF Messaging
 Grounded in empirical MPM benchmarks where converting verbose prose rules (`47 KB` / `~12.7K` tokens) into dense decision tables (`10.8 KB` / `~2.7K` tokens) cut system-prompt tokens by **`-77%`**, reduced total session tokens by **`-47%`**, and **improved QA rubric adherence by `+17%` (`3.75/5 -> 4.40/5`)**. Subagent delegations use **HSDF (Hybrid Structured Delegation Format)** (`tier`, `Effort`, `task`, `scope_allowlist`, `contracts`, `observable`, `return`, `context`), keeping prompts compact while never compressing exact file paths, line numbers, tool names, or stack traces.
 
 ### 2. Two-Tier Architecture (Universal Core vs Thin Project Adapter)
-Separates **Tier 1 (`agy-mpm-core` Global Plugin)**—which is byte-for-byte identical across Python, TypeScript, Go, Rust, JVM/.NET, Frontend UI, and Kubernetes projects—from **Tier 2 (Thin Per-Repo Project Adapter)** generated by `/kit-bootstrap`. Tier 1 session-start overhead stays at **`~6.8K` tokens** (`~34.0%` of Antigravity's `20,000`-token `defaultRulesBudget`), while stack-specific `glob` rules (`20..28`) consume **`0` tokens** until matching files are active.
+Separates **Tier 1 (`agy-mpm-core` Global Plugin)**—which is byte-for-byte identical across Python, TypeScript, Go, Rust, JVM/.NET, Frontend UI, and Kubernetes projects—from **Tier 2 (Thin Per-Repo Project Adapter)** generated by `/kit-bootstrap`. Tier 1 session-start overhead stays at **`~7.1K` tokens** (`~35.4%` of Antigravity's `20,000`-token `defaultRulesBudget`), while stack-specific `glob` rules (`20..28`) consume **`0` tokens** until matching files are active.
 
 ### 3. Context-Isolated Adversarial `code-critic`
 `agents/code-critic.md` defines a dedicated Checker subagent restricted to `[read_file, run_command, manage_task, send_message]` (omitting `edit_file` and `write_file` for tool-surface hygiene). When invoked, the orchestrator **strips the Maker's narrative rationale and commit prose**, supplying only requirements, contracts, `git diff`, raw test stdout, and the exact runtime observable. `code-critic` applies a strict **`>=80%` confidence filter**, enforces a strictness-upgraded verdict rule (**any `CRITICAL` or `HIGH` defect => mandatory `BLOCK`**), and runs automatic **OWASP + multi-tenant security audits** whenever diffs touch auth/JWT, crypto/secrets, SQL/NoSQL queries, shell execution, file uploads/paths, deserialization, or tenant boundaries.
@@ -535,7 +537,7 @@ Closes real-world multi-agent loop and false-positive gaps uncovered by transcri
 - **JSON-Quoted Arg Decoding (`_decode_arg`) & Accurate `exit 18` (`ORPHANED_CHILD_TASKS`)**: Decodes serialized JSON tool args before matching `manage_task`, `manage_subagents`, `Path`, and `CommandLine`, drops brittle FIFO queues in favor of own-conversation UUID ownership checks and line-start unquoted header filtering (`Ignoring Showing lines / Partial read / Command output`), and handles out-of-order parallel task completions cleanly.
 - **`EXIT_WRITE_REWRITE_LOOP = 20` & Sliding-Window `ERROR_LOOP` (`exit 12`)**: Detects `>=3` full `write_file` overwrites hitting the same path within `12` tool turns / `900s` paired with `>=2` failed post-write verifications or oscillating/non-convergent sizes (measuring LOC via untruncated `Content`, `transcript_full.jsonl`, disk files, `wc -l` stdout, or `<truncated N bytes>` — never counting `\n` on truncated log previews, and never penalizing incremental `edit_file` TDD cycles). Upgrades `exit 12` to a 10-turn tool-result sliding window classifying `Command exited with code [1-9]` (`SyntaxError`, `mypy:<file>`, `ruff:<code>`, `pytest:fail`, `cargo:err`, `edit_mismatch`, `exit:<code>`) while skipping `PLANNER_RESPONSE`/`update_focus OK` and benign `grep`/`rg` exit `1`.
 - **Hybrid `NO_WRITE_TILT` (`exit 19`), `--deliverable`, `--checkpoint` & Child Retirement**: Combines turn count (`35`) with wall-clock time (`--no-write-sec 900`, or `480s` when `--deliverable <path>` is passed with `>=8` min turns — holding Collectors/Analysts accountable instead of `--read-tilt 999`). Persists per-child byte offsets, `last_extend_epoch`, `extension_count`, and retired `manage_subagents(kill)` child IDs across `--checkpoint` restarts (`--after-epoch` prevents pre-extend replay and rediscovers `>60s` active children).
-- **Bidirectional Drift Verification Protocol (`JUSTIFICATION_CHECK`) & Persistent Watchdog**: Routes hard alerts (`10, 11, 14..18`) to immediate `kill` + restore, and soft drift/loops (`12, 13, 19, 20`) to a 1-turn `send_message` `JUSTIFICATION_CHECK` (`<=5` lines, 0 tool calls) -> either **1x `EXTEND`** (re-arming with `--checkpoint` + `--after-epoch`) or `kill` + unanchored `PROMOTE_MAKER`. Launches **one** session-wide `--parent-transcript --follow-children --checkpoint` watchdog and verifies `manage_task(list)` before sleeping on Mode 3 / `PROMOTE_MAKER` turns (validated by **`144` passing unit tests** in `tests/test_guards.py`).
+- **Bidirectional Drift Verification Protocol (`JUSTIFICATION_CHECK`) & Persistent Watchdog**: Routes hard alerts (`10, 11, 14..18`) to immediate `kill` + restore, and soft drift/loops (`12, 13, 19, 20`) to a 1-turn `send_message` `JUSTIFICATION_CHECK` (`<=5` lines, 0 tool calls) -> either **1x `EXTEND`** (re-arming with `--checkpoint` + `--after-epoch`) or `kill` + unanchored `PROMOTE_MAKER`. Launches **one** session-wide `--parent-transcript --follow-children --checkpoint` watchdog and verifies `manage_task(list)` before sleeping on Mode 3 / `PROMOTE_MAKER` turns (validated by **`148` passing unit tests** in `tests/test_guards.py`).
 
 ### 28. Conditional `Post-APPROVE Public Surface Sync` & Zero-Waste Skip Gate (v2.11.0)
 Prevents public API specs and user-facing product documentation from drifting behind shipped code while burning **`0` extra tokens** when a repository has no public surface or a diff is purely internal:
@@ -574,20 +576,31 @@ Solves cold-start onboarding for large existing codebases with zero prior AI doc
     - **`.agents/knowledge/DEEP-DIVE.md`** *(Layered System Guide)*: service types/entrypoints, data & state layer, external integrations, E2E cross-service flows, and operational caveats.
   * Final user handoff **leads with clickable links to `BRIEF.md`, `DEEP-DIVE.md`, and `00-INDEX.md`** rather than dumping raw KB files. *(See [§1.1](#11-deep-project-onboarding--verified-knowledge-base-kit-bootstrap---deep-kb--kit-wiki-sync---init) for the full visual pipeline and concrete walkthrough examples.)*
 
+### 31. Organic `/kit-brainstorm`, Visual & Design Critique, Fresh-Eyes `Goldfish Pass`, Negative API / Supply-Chain Pre-Check, Hypothesis Ledger & Pre-Push Changelog Gate (`v3.0.0`)
+Extends pre-code ideation, UI/UX verification, public documentation audits, dependency/API contracts, release hygiene, and forensics anti-loop discipline using 100% built-in Antigravity primitives:
+1. **Organic `/kit-brainstorm` Auto-Triggering & 4-Stage Ideation (`rules/00`, `rules/01`, `spec-architect`, `skills/kit-brainstorm/SKILL.md`)**: Automatically activates `/kit-brainstorm` via the `Organic Ideation Gate` when architectural ambiguity, competing designs, or `<90%` spec confidence appear (plus manual invocation). **Phase 1 (*Elephant* Diverge)** generates `>=3` genuinely distinct options (Conservative / Balanced / Bold) + Trade-off Matrix under `S1`/`S2` constraints -> **Phase 2 (*Goldfish* Fresh-Eyes Challenge)** dispatches a zero-history unanchored reviewer (`research` / `code-critic`) attacking blind spots, missing states, and YAGNI (with optional **`generative_ui`** interactive wireframes) -> **Phase 3 (Adaptive Owner Gate)** skips silently at `>=90%` clarity on 2-way doors or issues one batched `2–4` item `ask_question` checkpoint -> **Phase 4 (Converge)** produces a **3-Gate Nygard ADR**, **`generative_ui` interactive mockup**, or **Contract-First HSDF/`DISPATCH` brief** (`Zero Premature Implementation`).
+2. **Visual & Design Critique Gate (`rules/28-domain-frontend-ui.md` + `skills/kit-roles/references/qa-user-tester.md`)**: Mandates all **4 UI states** (`empty`, `loading`, `error`, `overflow`/long-string), **3-viewport layout fit** (`document.documentElement.scrollWidth <= window.innerWidth` across Desktop `1920x1080`, Tablet `768x1024`, Mobile `375x667`), WCAG contrast (`>=4.5:1` body, `>=3:1` UI/large), visible `:focus-visible`, clear primary CTA hierarchy, zero `CLS` jumps, interactive **`generative_ui`** prototyping first, and live built-in **`browser`** subagent verification grounded in `BROWSER_HOST_FACTS` (zero external SaaS).
+3. **Fresh-Eyes Doc Verification (`Goldfish Pass` in `skills/kit-roles/references/public-surface-sync.md`)**: After syncing `api:`, `user_docs:`, `README`, or CLI `--help`, enforces a zero-prior-context audit proving an outside user can execute (1) auth/permissions, (2) configuration/env setup, (3) exact commands/requests/flags, and (4) error handling & recovery using only the updated docs.
+4. **Negative API Contract Matrix & Supply-Chain Pre-Check (`rules/20` + `rules/02` + `security-auditor`)**:
+   - *Negative API Contract Matrix (`rules/20`)*: Every HTTP/RPC handler must verify deterministic rejection with `0` partial state mutation across `400`/`422` (malformed/validation), `401`/`403` (authn/authz/IDOR), `404` (missing/soft-deleted), `409` (`Idempotency-Key` replay/stale ETag), and `408`/`429`/`504` (bounded timeout/rate-limit).
+   - *Dependency, Lockfile & Negative-Contract Pre-Check (`rules/02` §2.1 #5 + `agents/security-auditor.md` + `references/security-auditor.md`)*: Requires manifest-to-lockfile hash/version parity, typosquatting/slopsquatting inspection, install-hook auditing (`preinstall`/`postinstall`/`setup.py` `cmdclass`/`build.rs`), transitive internal import bans, and ecosystem CVE checks (`pip-audit` / `npm audit` / `cargo audit` / `govulncheck`) before Checker handoff.
+5. **Hypothesis Ledger & Comparison Matrix (`rules/03` §6 + `incident-verifier`)**: Requires an evidence-grounded Comparison Matrix (`Option / Candidate | Criteria | Raw Evidence Source | Confidence`) for `>=2` candidates, a stateful **Hypothesis Ledger** (`CONFIRMED | FALSIFIED | INCONCLUSIVE`), and a **`🔴` Non-Resurrection Rule** enforced by `incident-verifier` banning revival of `FALSIFIED` hypotheses without citing new disconfirming evidence.
+6. **Pre-Push Changelog Gate (`rules/00`)**: Enforces deterministic release documentation hygiene before push—every `MINOR` (`x.Y.0`) or `MAJOR` (`X.0.0`) release must update the Changelog across `README.md`, `README.ru.md`, and `ru/README.md` (single bugfixes and `PATCH` releases `x.y.Z` with `Z > 0` are exempt).
+
 ---
 
 ## 5. Architecture Diagram & Token Budget
 
 ```mermaid
 flowchart TD
-    subgraph Tier1["Tier 1: Global Plugin agy-mpm-core (~6.8K Startup Tokens)"]
+    subgraph Tier1["Tier 1: Global Plugin agy-mpm-core (~7.1K Startup Tokens)"]
         A00["00-core-guardrails.md (always_on: Tiers, Verification, Git/WIP, 3-Strike)"]
         A01["01-orchestration.md (always_on: T0..T3, Promote-on-Review, role_preset, Echo open_board, Reap, mpm-live-watch 10..20)"]
         M02["02-code-debug-and-critic.md (model_decision: Clean Arch, DRY, S1/S2 Lock, 5-Phase Debug)"]
         M03["03-analytical-forensics.md (model_decision: 6-Point Self-Check, R&D, Incident Collector)"]
         M04["04-memory-knowledge-adr.md (model_decision: FIFO memories.md, 00-INDEX, ADR, post-task wiki-sync)"]
         G20["20..28-domain-*.md (glob: Tests, Py, TS, K8s, DB, Go, Rust, JVM/.NET, UI - 0 Idle Tok)"]
-        SK["Slash Skills: /kit-bootstrap, /kit-architecture, /kit-handoff, /kit-wiki-sync, /kit-orchestration, /kit-roles"]
+        SK["Slash Skills: /kit-brainstorm, /kit-bootstrap, /kit-architecture, /kit-handoff, /kit-wiki-sync, /kit-orchestration, /kit-roles"]
         CC["Read-Only Subagents: code-critic, incident-verifier, security-auditor (Zero Repo Write, >=80% Filter)"]
     end
 
@@ -617,16 +630,16 @@ flowchart TD
 
 ### Complete File & Token Budget Breakdown
 
-Every rule file in both editions (`EN` and `RU`) sits safely below Antigravity's `24,000`-byte per-file hard cap (at most `~18.4 KB` EN / `~22.3 KB` RU), while heavy playbooks and role presets live in progressive-disclosure skills (`0` body tokens until invoked). Because `04-memory-knowledge-adr.md` is `model_decision` and `01-orchestration.md` is unchanged, the `rules/00..04` Tier 1 startup budget remains **`~6.8K` tokens (`~34.0%` of Antigravity's `20,000`-token `defaultRulesBudget`**, `~35.8%` with a workspace adapter):
+Every rule file in both editions (`EN` and `RU`) sits safely below Antigravity's `24,000`-byte per-file hard cap (at most `~18.5 KB` EN / `~22.4 KB` RU), while heavy playbooks and role presets live in progressive-disclosure skills (`0` body tokens until invoked). Because `02..04` are `model_decision` (loading only their short descriptions at startup), the Tier 1 startup budget remains **`~7.1K` tokens (`~35.4%` of Antigravity's `20,000`-token `defaultRulesBudget`**, `~37.9%` with a workspace adapter):
 
 | Layer | File | Trigger | Disk Size (EN) | Startup Tokens | On-Demand Tokens |
 |---|---|---|---|---|---|
-| **Tier 1 Core** | `rules/00-core-guardrails.md` | `always_on` | `7,030 B` (`7.0 KB`) | `~1,758` | *(Already loaded)* |
-| **Tier 1 Core** | `rules/01-orchestration.md` | `always_on` | `18,431 B` (`18.4 KB`) | `~4,608` | *(Already loaded)* |
-| **Tier 1 Core** | `rules/02-code-debug-and-critic.md` | `model_decision` | `17,212 B` (`17.2 KB`) | `~45` *(desc)* | `~4,303` |
-| **Tier 1 Core** | `rules/03-analytical-forensics.md` | `model_decision` | `12,463 B` (`12.5 KB`) | `~35` *(desc)* | `~3,116` |
+| **Tier 1 Core** | `rules/00-core-guardrails.md` | `always_on` | `7,863 B` (`7.9 KB`) | `~1,966` | *(Already loaded)* |
+| **Tier 1 Core** | `rules/01-orchestration.md` | `always_on` | `18,450 B` (`18.5 KB`) | `~4,613` | *(Already loaded)* |
+| **Tier 1 Core** | `rules/02-code-debug-and-critic.md` | `model_decision` | `17,693 B` (`17.7 KB`) | `~45` *(desc)* | `~4,423` |
+| **Tier 1 Core** | `rules/03-analytical-forensics.md` | `model_decision` | `13,616 B` (`13.6 KB`) | `~35` *(desc)* | `~3,404` |
 | **Tier 1 Core** | `rules/04-memory-knowledge-adr.md` | `model_decision` | `7,280 B` (`7.3 KB`) | `~35` *(desc)* | `~1,820` |
-| **Tier 1 Domain** | `rules/20-domain-tests-and-contracts.md` | `glob` *(test files)* | `5,523 B` (`5.5 KB`) | **`0`** | `~1,380` |
+| **Tier 1 Domain** | `rules/20-domain-tests-and-contracts.md` | `glob` *(test files)* | `6,775 B` (`6.8 KB`) | **`0`** | `~1,694` |
 | **Tier 1 Domain** | `rules/21-domain-python.md` | `glob` (`*.py`, `pyproject.toml`) | `3,821 B` (`3.8 KB`) | **`0`** | `~955` |
 | **Tier 1 Domain** | `rules/22-domain-typescript-node.md` | `glob` (`*.ts`, `*.tsx`, `*.js`) | `2,890 B` (`2.9 KB`) | **`0`** | `~725` |
 | **Tier 1 Domain** | `rules/23-domain-k8s-and-infra.md` | `glob` (`*.yaml`, `Dockerfile`, `*.tf`, `*.sh`) | `2,235 B` (`2.2 KB`) | **`0`** | `~560` |
@@ -634,36 +647,37 @@ Every rule file in both editions (`EN` and `RU`) sits safely below Antigravity's
 | **Tier 1 Domain** | `rules/25-domain-go.md` | `glob` (`*.go`, `go.mod`, `go.sum`) | `3,286 B` (`3.3 KB`) | **`0`** | `~820` |
 | **Tier 1 Domain** | `rules/26-domain-rust.md` | `glob` (`*.rs`, `Cargo.toml`) | `3,080 B` (`3.1 KB`) | **`0`** | `~770` |
 | **Tier 1 Domain** | `rules/27-domain-jvm-and-dotnet.md` | `glob` (`*.java`, `*.kt`, `*.cs`, `pom.xml`, `*.csproj`) | `3,170 B` (`3.2 KB`) | **`0`** | `~795` |
-| **Tier 1 Domain** | `rules/28-domain-frontend-ui.md` | `glob` (`*.tsx`, `*.jsx`, `*.vue`, `*.svelte`, `*.css`) | `3,395 B` (`3.4 KB`) | **`0`** | `~850` |
+| **Tier 1 Domain** | `rules/28-domain-frontend-ui.md` | `glob` (`*.tsx`, `*.jsx`, `*.vue`, `*.svelte`, `*.css`) | `5,100 B` (`5.1 KB`) | **`0`** | `~1,275` |
 | **Tier 1 Skills** | `skills/kit-architecture/SKILL.md` (+ 4 guides) | Slash `/kit-architecture` | `5,337 B` (`5.3 KB`) | `~40` *(desc)* | `~1,334` *(+ refs)* |
 | **Tier 1 Skills** | `skills/kit-bootstrap/SKILL.md` (+ 8 templates & 1 guide) | Slash `/kit-bootstrap` | `27,767 B` (`27.8 KB`) | `~45` *(desc)* | `~6,942` |
+| **Tier 1 Skills** | `skills/kit-brainstorm/SKILL.md` | Slash `/kit-brainstorm` | `7,445 B` (`7.4 KB`) | `~40` *(desc)* | `~1,861` |
 | **Tier 1 Skills** | `skills/kit-handoff/SKILL.md` (+ 1 template) | Slash `/kit-handoff` | `4,238 B` (`4.2 KB`) | `~35` *(desc)* | `~1,060` |
 | **Tier 1 Skills** | `skills/kit-orchestration/SKILL.md` (+ 2 guides) | Slash `/kit-orchestration` | `7,503 B` (`7.5 KB`) | `~40` *(desc)* | `~1,876` *(+ refs)* |
-| **Tier 1 Skills** | `skills/kit-roles/SKILL.md` (+ 10 presets) | Slash `/kit-roles` | `9,466 B` (`9.5 KB`) | `~40` *(desc)* | `~2,367` *(+ refs)* |
+| **Tier 1 Skills** | `skills/kit-roles/SKILL.md` (+ 10 presets) | Slash `/kit-roles` | `10,046 B` (`10.0 KB`) | `~40` *(desc)* | `~2,512` *(+ refs)* |
 | **Tier 1 Skills** | `skills/kit-wiki-sync/SKILL.md` | Slash `/kit-wiki-sync` | `6,005 B` (`6.0 KB`) | `~35` *(desc)* | `~1,501` |
 | **Tier 1 Agent** | `agents/code-critic.md` | Subagent `code-critic` | `11,491 B` (`11.5 KB`) | `~40` *(desc)* | `~2,873` *(isolated)* |
-| **Tier 1 Agent** | `agents/incident-verifier.md` | Subagent `incident-verifier` | `3,359 B` (`3.4 KB`) | `~40` *(desc)* | `~840` *(isolated)* |
-| **Tier 1 Agent** | `agents/security-auditor.md` | Subagent `security-auditor` | `3,555 B` (`3.6 KB`) | `~40` *(desc)* | `~889` *(isolated)* |
+| **Tier 1 Agent** | `agents/incident-verifier.md` | Subagent `incident-verifier` | `3,753 B` (`3.8 KB`) | `~40` *(desc)* | `~938` *(isolated)* |
+| **Tier 1 Agent** | `agents/security-auditor.md` | Subagent `security-auditor` | `3,797 B` (`3.8 KB`) | `~40` *(desc)* | `~949` *(isolated)* |
 | **Tier 1 Extras** | `extras/manual-rules-fallback/90..92` | `manual` (`@90...`, `@91...`, `@92...`) | `14,582 B` *(3 files: `9,061 + 2,520 + 3,001`)* | **`0`** | *IDE/App fallback* |
 | **Tier 2 Adapter** | `<repo>/GEMINI.md` *(or `AGENTS.md`)* | Plain MD (`always_on`) | `~1.8–2.5 KB` | `~450–625` | *(Already loaded)* |
 | **Tier 2 Adapter** | `.agents/rules/10-project-operations.md` | `model_decision` *(`--full`)* | `~2.0–5.0 KB` | `~35` *(desc)* | `~500–1,250` |
 | **Tier 2 Adapter** | `.agents/rules/11-project-confidentiality.md` | `always_on` *(optional)* | `~1.1–1.5 KB` | `~275–375` *(opt)* | *(Already loaded)* |
 | **Tier 2 Lore** | `.agents/knowledge/*` & `handoffs/LATEST.md` | Read on demand | `<=4 KB` (`memories.md`) | **`0`** | Read selectively |
-| **TOTAL** | **Baseline Session Start (`Core ~6.8K + Adapter`)** | — | — | **`~7,160–7,330` tokens** (`~7.6K` w/ `11-*`) | **`~35.8%` of `20K` budget** |
+| **TOTAL** | **Baseline Session Start (`Tier 1 ~7.1K + Adapter`)** | — | — | **`~7,574–7,749` tokens** (`~7.9K–8.1K` w/ `11-*`) | **`~37.9%` of `20K` budget** |
 
 ---
 
 ## 6. Native Bilingual Support (`EN` Root vs `RU` `./ru/` Edition)
 
 `agy-mpm-kit` ships two complete, self-contained plugin trees inside the same repository:
-- **English Edition (`/` repository root)** — English rules (`00..04`, `20..28`), English skills (`/kit-bootstrap`, `/kit-architecture`, `/kit-handoff`, `/kit-orchestration`, `/kit-roles`, `/kit-wiki-sync`), English read-only agents (`code-critic`, `incident-verifier`, `security-auditor`), and English project adapter templates.
+- **English Edition (`/` repository root)** — English rules (`00..04`, `20..28`), English skills (`/kit-brainstorm`, `/kit-bootstrap`, `/kit-architecture`, `/kit-handoff`, `/kit-orchestration`, `/kit-roles`, `/kit-wiki-sync`), English read-only agents (`code-critic`, `incident-verifier`, `security-auditor`), and English project adapter templates.
 - **Russian Edition (`./ru/` directory)** — 100% native Russian translations of every rule, skill, read-only verifier agent, fallback playbook, and `/kit-bootstrap` + `/kit-handoff` template (`GEMINI.md`, `memories.md`, `00-INDEX.md`, `LATEST.md`).
 
 Because `~/.gemini/config/plugins/agy-mpm-core` is a **single symlink** pointing to *either* `<repo>` (`EN`) *or* `<repo>/ru` (`RU`), **both editions never load at the same time**—guaranteeing zero rule duplication.
 
 | Aspect | `EN` Edition (`--lang en`, Default) | `RU` Edition (`--lang ru`, `./ru/`) |
 |---|---|---|
-| **Session-Start Token Cost** | **`~6.8K` Tier 1 startup tokens** (~35–40% fewer BPE tokens per rule) | **`~7.8K–8.5K` Tier 1 startup tokens** *(Cyrillic BPE tokenization; still safely below `20K` budget)* |
+| **Session-Start Token Cost** | **`~7.1K` Tier 1 startup tokens** (~35–40% fewer BPE tokens per rule) | **`~8.1K–8.9K` Tier 1 startup tokens** *(Cyrillic BPE tokenization; still safely below `20K` budget)* |
 | **Chat Response Language** | Agent still answers fluently in **English, Russian, or any language** you prompt in | Agent answers in Russian with Russian audit/self-check headers |
 | **Generated Repo Templates (`/kit-bootstrap`)** | Scaffolds `GEMINI.md`, `memories.md`, `00-INDEX.md`, `LATEST.md` in **English** | Scaffolds `GEMINI.md`, `memories.md`, `00-INDEX.md`, `LATEST.md` in **Russian** |
 | **Best For** | Maximum context-window efficiency, OSS/international repos, mixed-language coding | Russian-first engineering teams wanting native Russian project docs & memory files |
@@ -771,7 +785,7 @@ A fundamental design invariant in `v2.3.0` is **decoupled interpreter isolation*
 
 #### Health Diagnostics: `--doctor` & `--status`
 - **`./install.sh --status`**: Inspects installation topology, active edition (`EN` or `RU`), resolved Python binary, and `hooks.json` hook registration.
-- **`./install.sh --doctor`**: Runs a full 5-stage diagnostic verifying installation status & `agy-mpm-core.env` pin validity, Python environment managers (`uv`, `virtualenv`, `poetry`, `conda`, `pyenv`, stdlib `venv`), Python resolution origin, live `destructive-cmd-guard.py` hook smoke execution, and the `144`-test unit suite in `tests/test_guards.py` *(pass `--check-projects <dir...>` to also inspect project adapter readiness)*.
+- **`./install.sh --doctor`**: Runs a full 5-stage diagnostic verifying installation status & `agy-mpm-core.env` pin validity, Python environment managers (`uv`, `virtualenv`, `poetry`, `conda`, `pyenv`, stdlib `venv`), Python resolution origin, live `destructive-cmd-guard.py` hook smoke execution, and the `148`-test unit suite in `tests/test_guards.py` *(pass `--check-projects <dir...>` to also inspect project adapter readiness)*.
 - **`agy plugin validate . --strict` & `agy plugin validate ru --strict`**: Validates both Marketplace-compliant `plugin.json` manifests (`$schema`, `license`, `keywords`, `<=450`-char description, `3` `suggestedPrompts`, `assets/logo.svg`), skills, agents, and `hooks.json` with `0` errors and `0` warnings (`[ok]`).
 
 ---
@@ -781,7 +795,7 @@ A fundamental design invariant in `v2.3.0` is **decoupled interpreter isolation*
 ```text
 gemini-mpm/
 ├── pyproject.toml                                  # Python packaging & tool metadata (Python >=3.8, optional dev extras)
-├── plugin.json                                     # EN plugin manifest (agy-mpm-core v2.14.0; passes agy plugin validate . --strict)
+├── plugin.json                                     # EN plugin manifest (agy-mpm-core v3.0.0; passes agy plugin validate . --strict)
 ├── hooks.json                                      # PreToolUse Deletion Shield & Stop /swarm coordinator hooks (via ./scripts/mpm-py)
 ├── install.sh                                      # Safe installer & switcher (--lang, --python, --venv, --no-pin, --status, --doctor, --migrate, --check-projects, --uninstall, --force)
 ├── LICENSE                                         # MIT License + claude-mpm conceptual attribution
@@ -803,14 +817,14 @@ gemini-mpm/
 │   ├── mpm-live-watch.py                           # Zero-token continuous OS monitor (codes 10..20, --checkpoint, ~1–2s Wakeup)
 │   └── wiki_sync_workflow.py                       # 3-agent background /kit-wiki-sync workflow (Wiki Analyst on pro)
 ├── tests/                                          # Comprehensive test suite (unittest)
-│   └── test_guards.py                              # 144 unit tests for hooks, stop guard, mktemp guard, git-guard, live-watch, wiki-sync & manifest schema
+│   └── test_guards.py                              # 148 unit tests for hooks, stop guard, mktemp guard, git-guard, live-watch, wiki-sync & manifest schema
 ├── rules/                                          # FLAT 1-level directory (Antigravity scans 1 level deep!)
 │   ├── 00-core-guardrails.md                       # always_on: severity tiers, item-by-item, verification, Git/WIP, deletion shield, 3-strike
 │   ├── 01-orchestration.md                         # always_on: T0..T3 Maker<Checker, Promote-on-Review, role_preset, mpm-live-watch & 600s fallback
-│   ├── 02-code-debug-and-critic.md                 # model_decision: Clean Arch, LOC/DRY caps, S1/S2 sensitive-domain lock, 5-phase debug, Gate 6 audit
-│   ├── 03-analytical-forensics.md                  # model_decision: 6-point Visible Self-Check, R&D tracks, bounded Stage 1 incident collector
+│   ├── 02-code-debug-and-critic.md                 # model_decision: Clean Arch, LOC/DRY caps, S1/S2 lock, supply-chain pre-check, 5-phase debug, Gate 6 audit
+│   ├── 03-analytical-forensics.md                  # model_decision: 6-point Visible Self-Check, R&D tracks, Incident Collector, Hypothesis Ledger
 │   ├── 04-memory-knowledge-adr.md                  # model_decision: FIFO memories.md (<=4KB), 00-INDEX matrix, 3-gate ADRs, post-task wiki-sync
-│   ├── 20-domain-tests-and-contracts.md            # glob: anti-tautology, mental mutation, 3-level contracts, safe multi-core runner/batch parallelism
+│   ├── 20-domain-tests-and-contracts.md            # glob: anti-tautology, mental mutation, 3-level & negative API contracts, safe multi-core parallelism
 │   ├── 21-domain-python.md                         # glob: uv/ruff/mypy, Protocol/DI, frozen dataclasses, import purity, async timeouts, multi-core compute
 │   ├── 22-domain-typescript-node.md                # glob: unknown narrowing, discriminated unions, interface DI, no barrel cycles
 │   ├── 23-domain-k8s-and-infra.md                  # glob: dynamic spec.replicas guard, registry-anchored regex, shell safety
@@ -818,7 +832,7 @@ gemini-mpm/
 │   ├── 25-domain-go.md                             # glob: consumer interfaces, context/errgroup lifecycle, %w errors, -race
 │   ├── 26-domain-rust.md                           # glob: borrowing over .clone(), enum ADTs/traits, Result discipline, clippy
 │   ├── 27-domain-jvm-and-dotnet.md                 # glob: constructor DI, immutable records, sealed hierarchies, N+1/ORM boundaries
-│   └── 28-domain-frontend-ui.md                    # glob: <=150-200 LOC components, derived state over useEffect sync, cleanup & a11y
+│   └── 28-domain-frontend-ui.md                    # glob: <=150-200 LOC components, derived state, cleanup, a11y & Visual/Design Critique Gate
 ├── skills/                                         # Cross-surface slash skills (IDE, Antigravity 2.0 App & agy CLI)
 │   ├── kit-architecture/
 │   │   ├── SKILL.md                                # /kit-architecture [audit | refactor | patterns | lang]
@@ -827,6 +841,8 @@ gemini-mpm/
 │   │   ├── SKILL.md                                # /kit-bootstrap [--lite | --full | --migrate | --deep-kb]
 │   │   ├── references/deep-kb-onboarding.md        # Deep KB Onboarding guide (Owner Gate, Two-Round Fact + Cold-Start, BRIEF/DEEP-DIVE)
 │   │   └── resources/                              # GEMINI.{lite,full}.md, 10/11 rule templates, knowledge/* templates
+│   ├── kit-brainstorm/
+│   │   └── SKILL.md                                # /kit-brainstorm (Elephant Diverge -> Goldfish Fresh-Eyes -> Adaptive Gate -> Converge ADR/HSDF)
 │   ├── kit-handoff/
 │   │   ├── SKILL.md                                # /kit-handoff [pause | resume | postmortem]
 │   │   └── resources/LATEST.template.md            # 7-section redacted handoff template (<=10K tokens)
@@ -840,7 +856,7 @@ gemini-mpm/
 │       └── SKILL.md                                # /kit-wiki-sync (3-agent background sync + --init Deep KB onboarding alias)
 ├── agents/
 │   ├── code-critic.md                              # Context-isolated adversarial Checker (no edit_file/write_file)
-│   ├── incident-verifier.md                        # Context-isolated Stage 3 Incident & Track 6 Forensics Verifier (read-only)
+│   ├── incident-verifier.md                        # Context-isolated Stage 3 Incident & Track 6 Forensics Verifier (read-only + Hypothesis Ledger)
 │   └── security-auditor.md                         # Context-isolated OWASP/STRIDE/tenant/secret/supply-chain Checker (read-only)
 ├── extras/
 │   └── manual-rules-fallback/                      # Optional zero-skill fallback (trigger: manual, IDE/App @mentions)
@@ -849,12 +865,12 @@ gemini-mpm/
 │       └── 92-playbook-architecture.md
 └── ru/                                             # Complete standalone Russian plugin edition (--lang ru)
     ├── README.md                                   # Russian edition quickstart & Python runtime guide
-    ├── plugin.json                                 # RU plugin manifest (agy-mpm-core-ru v2.14.0; passes agy plugin validate ru --strict)
+    ├── plugin.json                                 # RU plugin manifest (agy-mpm-core-ru v3.0.0; passes agy plugin validate ru --strict)
     ├── hooks.json                                  # RU PreToolUse Deletion Shield (--lang ru) & Stop /swarm hooks
     ├── scripts -> ../scripts                       # Symlink to shared scripts (pure Python stdlib guards & mpm-py)
     ├── assets/logo.svg
     ├── rules/{00..04,20..28}-*.md                  # Native Russian core & polyglot rules
-    ├── skills/{kit-architecture,kit-bootstrap,kit-handoff,kit-orchestration,kit-roles,kit-wiki-sync}/
+    ├── skills/{kit-architecture,kit-bootstrap,kit-brainstorm,kit-handoff,kit-orchestration,kit-roles,kit-wiki-sync}/
     ├── agents/{code-critic,incident-verifier,security-auditor}.md
     └── extras/manual-rules-fallback/{90..92}-*.md  # Native Russian manual playbooks
 ```
@@ -880,7 +896,61 @@ gemini-mpm/
 
 ---
 
-## 10. Credits, Attribution & MIT License
+## 10. Changelog
+
+> **Changelog Policy**: This Changelog records **MAJOR (`X.0.0`)** and **MINOR (`x.Y.0`)** milestones from tagged releases only. Single bugfixes and **PATCH (`x.y.Z`, `Z > 0`)** releases are excluded.
+
+### `v3.0.0` — Organic Ideation & Full-Lifecycle Verification
+- **Organic `/kit-brainstorm` (`Organic Ideation Gate`)**: Auto-triggers 4-stage ideation (`Elephant` `>=3` options -> `Goldfish` fresh-eyes challenge -> Adaptive Owner Gate -> `3-Gate Nygard ADR` / `generative_ui` / `HSDF`) across `rules/00`, `rules/01`, `spec-architect`, and `skills/kit-brainstorm/SKILL.md`.
+- **Visual & Design Critique Gate (`rules/28`, `qa-user-tester`)**: Enforces 4 UI states (`empty`, `loading`, `error`, `overflow`), 3-viewport fit (`1920x1080`, `768x1024`, `375x667`), WCAG contrast, `CLS`, `generative_ui` prototyping, and live `browser` verification grounded in `BROWSER_HOST_FACTS`.
+- **Fresh-Eyes `Goldfish Pass` (`public-surface-sync`)**: Audits updated `api:`, `user_docs:`, `README`, and `--help` surfaces from a zero-prior-context perspective.
+- **Negative API Matrix, Supply-Chain Pre-Check & `Hypothesis Ledger` (`rules/20`, `rules/02`, `rules/03`, `security-auditor`, `incident-verifier`)**: Enforces `400/422/401/403/404/409/408/429/504` rejection contracts, lockfile/typosquatting/install-hook/CVE checks, Comparison Matrix, and `Non-Resurrection Rule` for `FALSIFIED` hypotheses.
+- **`Pre-Push Changelog Gate` (`rules/00`)**: Verifies every `MINOR` and `MAJOR` (`patch == 0`) release updates the Changelog sections in `README.md`, `README.ru.md`, and `ru/README.md`.
+
+### `v2.14.0` — Adaptive Domain-Owner Confirmation Gate & Synthesis Deliverables
+- **Adaptive Domain-Owner Gate (`Phase 2.5`)**: Silently skips when researcher confidence is `>=90%`, or batches `2–5` unresolved ambiguities into a single `ask_question` checkpoint stamped `[Verified by Owner YYYY-MM-DD]`.
+- **Post-`APPROVE` Synthesis Deliverables**: Produces `.agents/knowledge/BRIEF.md` (executive brief) and `DEEP-DIVE.md` (layered system guide) strictly from verified KB files.
+- **Cold-Start Comprehension Audit**: Pairs Round 1 `Fact Critic` with Round 2 blind `Cold-Start Reader` + `Comprehension Assessor` verification.
+
+### `v2.13.0` — Deep KB Onboarding (`--deep-kb` / `--init`)
+- **Multi-Agent Deep KB Pipeline**: Coordinates `Index Surveyor` -> parallel `Code Researchers` (`<=60%` CPU/RAM) -> `KB Editor` to document undocumented codebases from scratch.
+- **Two-Round Verification**: Enforces independent Round 1 factual accuracy against live code and Round 2 blind readability under `Zero-Fix-On-Audit`.
+- **Structured Ambiguity Ledger**: Tracks `DEAD_VS_LIVE`, `UNDOCUMENTED_WHY`, `EXTERNAL_CONTRACT`, and `OWNERSHIP_BOUNDARY` flags in `UNRESOLVED_AMBIGUITIES`.
+
+### `v2.12.0` — `/swarm` Stop Hook Guard & Orchestration Hardening
+- **Deterministic `/swarm` `Stop` Hook (`swarm-stop-guard.py`)**: Prevents silent `NO_TOOL_CALL` coordinator stalls while staying zero-token on clean turns and fail-open on Q&A/summaries/workers.
+- **Tool-First `open_board` & Context Rotation**: Enforces tool-first `/swarm` dispatch before emitting `open_board`, plus coordinator rotation/escalation above `~150K` tokens.
+- **Defense-in-Depth & Subagent Reaping**: Integrates `swarm_monitor` and proactive per-wave/`>=10–15` subagent cleanup rules.
+
+### `v2.11.0` — Post-`APPROVE` Public Surface Sync & Zero-Waste Gate
+- **Conditional Public Surface Sync**: Updates `external_surfaces:` (`api:`, `user_docs:`, `--help`) via preset `#10` (`public-surface-sync`) + mini `code-critic` review before commit.
+- **Level A / Level B Zero-Waste Gate**: Skips at `0` tokens when `external_surfaces: none` or when accepted diffs are strictly internal.
+- **Bootstrap Auto-Detection**: Discovers and populates `external_surfaces:` automatically during `/kit-bootstrap`.
+
+### `v2.10.0` — Watchdog Hardening, Quote-Aware Shell Guard & Bidirectional Drift Protocol
+- **Persistent Session `mpm-live-watch.py` (`10..20`)**: Introduces `--checkpoint`, `--after-epoch`, sliding `12: ERROR_LOOP`, hybrid `19: NO_WRITE_TILT` (`--deliverable`), and `20: WRITE_REWRITE_LOOP`.
+- **Quote-Aware Shell Lexer (`shell_tokens.py`)**: Accurately parses statements, heredocs, and redirections for `PreToolUse` safety checks.
+- **Bidirectional `JUSTIFICATION_CHECK`**: Replaces blind drift kills with a 1-turn proof gate (`1x EXTEND` vs `kill` + `PROMOTE_MAKER`).
+
+<details>
+<summary>Older Minor & Major Releases (v2.0.0 – v2.9.0)</summary>
+
+- **`v2.9.0`**: `/kit-roles` (`role_preset:` boot contracts across all 3 engines), tool-masked `agents/{code-critic,incident-verifier,security-auditor}.md`, and `/kit-architecture` deep stack packs.
+- **`v2.8.0`**: Unified `S1`/`S2` sensitive-domain `<frontier-model> (High)` lock, `/kit-orchestration` (Tracks 4–6), `Wiki Analyst pro`, and `/swarm` `open_board` echo.
+- **`v2.7.0`**: Lightweight Prod Incident Troubleshooting Flow (`Collector -> Validator/Analyst -> Strong Reviewer`).
+- **`v2.6.0`**: `Background Task Drain`, `Post-Acceptance Subagent Reap`, `exit 18` orphaned-task watchdog, and `shell_heredoc_write` shield.
+- **`v2.5.0`**: Post-Task Hierarchical Wiki Sync (`run_workflow` 3-agent background pipeline in `wiki_sync_workflow.py`).
+- **`v2.4.0`**: Zero-polling continuous `mpm-live-watch` (`exit 16`/`17`, `--follow-children`) and `600s` emergency fallback timer.
+- **`v2.3.0`**: Portable `mpm-py` shim (`uv`/`virtualenv`/`conda`/`pyenv`), `--doctor`/`--migrate` CLI, and pre-v2 migration guide.
+- **`v2.2.0`**: Pre-Dispatch `T1` trivial opt-in, Hard Veto Gate, and `PROMOTE_REVIEWER`.
+- **`v2.1.0`**: Contract-First `DISPATCH`, frozen `acceptance_checks`, and Pre-Dispatch `T3` escalation.
+- **`v2.0.0`**: `PreToolUse` Deletion Shield (`hooks.json`), `mpm-git-guard.py`, continuous OS watchdog, and local-branch `teamwork` commits.
+
+</details>
+
+---
+
+## 11. Credits, Attribution & MIT License
 
 ### Conceptual Inspiration & Acknowledgements
 - **[Bob Matsuoka (`@bobmatnyc`)](https://github.com/bobmatnyc)** and contributors to [**`claude-mpm`**](https://github.com/bobmatnyc/claude-mpm), [**`claude-mpm-agents`**](https://github.com/bobmatnyc/claude-mpm-agents), and [**`claude-mpm-skills`**](https://github.com/bobmatnyc/claude-mpm-skills) — for pioneering Caveman table-driven prompt compression, Hybrid Structured Delegation Format (HSDF), 5-phase systematic debugging, context-isolated `code-critic` review with confidence filtering, anti-tautology test inspection, bounded typed memory schemas, and 7-section session handoff logs.

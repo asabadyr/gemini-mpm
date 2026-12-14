@@ -28,6 +28,17 @@ For contract-bearing, financial, parsing, or state-machine functions, layer test
 2. **Level 2 — Property-Based Invariant Tests** (`hypothesis` / `fast-check` / `rapid`): Encode preconditions directly in **generators** (avoid heavy `assume()` filtering that starves test cases) and assert structural invariants (round-trip, conservation, ordering, monotonicity).
 3. **Level 3 — Negative Precondition Tests**: Feed invalid types, out-of-range values, expired/malformed tokens, and concurrent races to prove explicit rejection without partial state corruption.
 
+### Negative API Contract Matrix (HTTP / RPC Endpoints & Handlers)
+For every external or internal API handler, verify deterministic rejection with **zero partial state mutation**:
+
+| Failure Class | Status / Outcome | Required Test Coverage |
+|---|---|---|
+| **Malformed / Validation** | `400` / `422` | Invalid JSON/type mismatch, missing required keys, unknown strict fields, boundary/NaN/negative values -> structured validation error, `0` DB writes |
+| **Authn / Authz / Tenant** | `401` / `403` *(or scoped `404`)* | Missing/expired/tampered credentials (`401`); wrong role or cross-tenant/foreign `tenantId`/`ownerId` IDOR attempt (`403`) -> `0` cross-tenant reads/writes |
+| **Missing Resource** | `404` | Non-existent or soft-deleted (`deleted: true`) resource ID -> deterministic not-found without leaking existence across tenants |
+| **Conflict & Idempotency** | `409` / safe replay | Duplicate unique key, stale version/ETag race, or replayed `Idempotency-Key` -> explicit conflict or idempotent replay with `0` duplicate mutations |
+| **Timeout / Rate Limit** | `408` / `429` / `504` | Oversized payload, rate-limit exhaustion, or downstream timeout -> bounded failure & clean rollback/release with `0` dangling locks or partial commits |
+
 ## 4. Safe Bounded Multi-Core Parallelism (`<=60%` CPU/RAM) (`🟡`)
 - **When to Parallelize**: For CPU-bound test suites or multi-item local scripts (grid sweeps, simulations, batch processing `>15–30s` across independent scenarios/items), parallelize within safe host bounds while keeping `>=40%` headroom for OS, IDE, and agents.
 - **Bounded Runner Parallelism (`<=60%` CPU Cap)**:

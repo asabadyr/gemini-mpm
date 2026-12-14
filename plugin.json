@@ -2,7 +2,7 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "agy-mpm-core",
   "displayName": "AGY MPM Core Kit",
-  "version": "2.14.0",
+  "version": "3.0.0",
   "license": "MIT",
   "keywords": [
     "multi-agent",
@@ -19,7 +19,7 @@
   },
   "homepage": "https://github.com/asabadyr/gemini-mpm",
   "repository": "https://github.com/asabadyr/gemini-mpm",
-  "description": "Multi-agent engineering rules, read-only code review, PreToolUse safety hooks, and <=60% CPU/RAM discipline for Antigravity. Features /kit-bootstrap --deep-kb and /kit-wiki-sync --init onboarding with an Adaptive Domain-Owner gate, two-round fact & Cold-Start audits, plus BRIEF.md and DEEP-DIVE.md deliverables.",
+  "description": "Multi-agent engineering rules, read-only critics, PreToolUse/Stop hooks & <=60% CPU/RAM discipline for Antigravity. Organic /kit-brainstorm ideation, /kit-bootstrap --deep-kb & /kit-wiki-sync --init (Adaptive Domain-Owner Phase 2.5 <90% gate, Cold-Start audits, BRIEF.md/DEEP-DIVE.md), plus Visual Critique, Negative API, Hypothesis Ledger & full-lifecycle verification gates.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
     "/kit-bootstrap --deep-kb",

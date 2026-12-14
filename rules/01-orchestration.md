@@ -10,7 +10,7 @@ description: "3-mode orchestration, T0 triage & breaker, Promote-on-Review, Zero
 |---|---|---|
 | **Direct (`T0` Inline)** | Simple Q&A (`00-INDEX`/`memories`), 1 wave `<=3` quick reads (0 scripts/probes), trivial `<20` LOC 1-step edit | **Mode 1 — Inline (Main Agent)** (0 subagents) |
 | **Standard Multi-Step** | Multi-file changes (`20–500` LOC), tests; deterministic `1–3` file fixes; Track 2 R&D (`03` §4); Track 3 Incident (`03` §5) | **Mode 3 (`invoke_subagent`)** or **`/swarm`** for `1–3` files; **Mode 2 (`teamwork` / `/swarm`)** for multi-file campaigns |
-| **Complex / Ops / Forensics** | `>500` LOC, Track 4 Infra Rollout, Track 5 Schema/Backfill, Track 6 Cross-Repo/Transcript Forensics, ambiguous specs | `/plan` or `/grill-me`; **Mode 2 (`teamwork` / `/swarm`)** + **`/kit-orchestration`** (`tracks-4-5-6.md`) |
+| **Complex / Ops / Forensics** | `>500` LOC, Track 4 Infra Rollout, Track 5 Schema/Backfill, Track 6 Cross-Repo/Transcript Forensics, ambiguous specs | `/kit-brainstorm`, `/plan` or `/grill-me`; **Mode 2 (`teamwork` / `/swarm`)** + **`/kit-orchestration`** (`tracks-4-5-6.md`) |
 
 ## 2. Asymmetric Maker–Checker & Pre-Dispatch Model + Effort Routing (`🔴`)
 Every non-trivial research, code, or test task requires **Maker** + context-isolated **Checker** (`code-critic`).

@@ -27,12 +27,16 @@
    - Inspect the accepted `git diff` for any `api:` or `user_docs:` files already modified in Wave 1.
    - Avoid duplicating or reverting Wave 1 work; instead audit and sync all remaining impacted specs (`openapi*`, `swagger*`, `proto/`, GraphQL SDL, gateway docs) and user-facing docs (`help`, onboarding, integration guides, CLI `--help`, and every `i18n/` locale).
 3. **Zero Core-Logic Mutation (`🔴`)**: Keep `git status -s` strictly within `baseline + scope_allowlist` for public surfaces; never edit domain/service/DB logic that already passed `code-critic APPROVE`.
-4. **Surface Verification & Mini `code-critic` Handoff**:
+4. **Fresh-Eyes Doc Verification (`Goldfish Pass`) (`🟡`)**:
+   - After syncing `api:`, `user_docs:`, `README`, or CLI `--help`, execute a zero-prior-context audit (reading **ONLY** the updated docs from scratch, or dispatching a blank-slate reader subagent / requesting a cold-start check during mini `code-critic` on non-trivial public API or onboarding diffs).
+   - Prove an outside user can execute (1) **authentication / permissions**, (2) **configuration / env setup**, (3) **exact commands, requests, & flags**, and (4) **error handling & recovery** using **ONLY** the updated docs without tribal knowledge, undocumented defaults, or prior chat context.
+5. **Surface Verification & Mini `code-critic` Handoff**:
    - Run target doc/schema/i18n/contract/lint checks verbatim (`> 0` checks, zero silent skips).
    - Drain all non-daemon tasks via `manage_task(Action="list")` + `kill`, then hand off for mini `code-critic APPROVE` (`Zero-Fix-On-Audit` applies to parent).
 
 ## Quality Bar
 - 100% parity between the accepted core `git diff` and every impacted `api:` / `user_docs:` surface (zero stale examples, missing locales, or mismatched schema keys/flags).
+- Passing `Goldfish Pass` confirming cold-start self-sufficiency across auth, configuration, commands/requests, and error handling.
 - Zero mutations to already-approved core logic; verbatim passing surface validation stdout.
 
 ## Output Schema
@@ -41,6 +45,7 @@
 - **Accepted Core Triggers**: <exact changed routes / schemas / CLI flags / UI workflows from core diff>
 - **Surfaces Updated (`scope_allowlist`)**: <list of `api:` and `user_docs:` paths updated + Wave 1 deduplication notes>
 - **Core Logic Isolation**: Verified 0 edits to already-approved core runtime/test files (`git diff --stat`)
+- **Goldfish Pass (Fresh-Eyes Audit)**: <PASS | FAIL — verified auth, config, commands/requests & error handling using updated docs alone (fresh reader ref)>
 - **Surface Checks (Verbatim)**: `<command>` -> `<verbatim pass summary>`
 - **Cleanup**: `0` orphaned tasks (`manage_task(list)` empty)
 ```

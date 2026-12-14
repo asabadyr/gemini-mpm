@@ -70,11 +70,11 @@ context: |
 
 ### 2.1. Пре-хэндофф самоаудит Maker (`Anti-Facade Self-Audit`, `🟡`)
 Перед сдачей на ревью Maker обязан выполнить:
-1. **Working-Tree Parity**: `git status -s` строго внутри `baseline + scope_allowlist` (0 мусора вне `<scratch_dir>`).
+1. **Working-Tree Parity и инкрементальные правки**: `git status -s` строго внутри `baseline + scope_allowlist` (0 мусора вне `<scratch_dir>`); после создания файла вноси правки через `edit_file` (серия `>=3` перезаписей `write_file` при сбоях триггерит `exit 20: WRITE_REWRITE_LOOP`).
 2. **Anti-Facade Check**: 0 захардкоженных вердиктов или бутафорских метрик в отчётах и скриптах.
 3. **Frozen Gate Execution**: дословно прогнать `acceptance_checks` (`>0` тестов, 0 тихих skip, lint/typecheck PASS; запрещено ослаблять проверки).
-4. **Background Task Drain (`🔴`)**: до `send_message` вызвать `manage_task(Action="list")` и `kill` для всех оставшихся не-демон задач во избежание `waiting_for_dependents`.
-5. **Инкрементальные `edit_file` и `JUSTIFICATION_CHECK` (`🔴`)**: после создания файла вноси правки через `edit_file` (серия `>=3` перезаписей `write_file` при сбоях линта/тестов триггерит `20: WRITE_REWRITE_LOOP`). При получении `JUSTIFICATION_CHECK` ответь `<=5` строк через `send_message` (**0 новых чтений/правок/команд** в этом ходе).
+4. **Background Task Drain и `JUSTIFICATION_CHECK` (`🔴`)**: до `send_message` вызвать `manage_task(Action="list")` и `kill` для всех оставшихся не-демон задач во избежание `waiting_for_dependents`. При `JUSTIFICATION_CHECK` ответь `<=5` строк через `send_message` (**0 новых чтений/правок/команд**); до сна в Mode 3 / `PROMOTE_MAKER` Оркестратор проверяет живой `--checkpoint`-вотчдог в `manage_task(list)`.
+5. **Предпроверка зависимостей, lock-файлов и негативных контрактов**: при добавлении/обновлении зависимостей или изменении публичных API до передачи Checker проверь паритет хэшей/версий манифеста и lock-файла, защиту от тайпсквоттинга и опасных install-хуков, аудит уязвимостей (`pip-audit` / `npm audit` / `cargo audit` / `govulncheck` при наличии) и Матрицу негативных API-контрактов из `rules/20` (`400/422`, `401/403`, `404`, `409`, ограниченный таймаут/rate-limit с нулевой частичной мутацией состояния).
 
 ## 3. Систематический 5-фазный шлюз отладки (`🔴`)
 | Фаза | Обязательное действие | Запрещённый анти-паттерн |

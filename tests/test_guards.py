@@ -4324,31 +4324,38 @@ class TestSwarmStopGuard(unittest.TestCase):
 
 
 class TestDeepKbOnboardingContract(unittest.TestCase):
-    """Verify v2.14.0 metadata, installer compatibility, and Deep KB Onboarding EN + RU contracts."""
+    """Verify v3.0.0 metadata, installer compatibility, and Deep KB Onboarding EN + RU contracts."""
 
-    def test_v2140_version_metadata_and_installer_compatibility(self):
-        """(1) plugin.json, pyproject.toml, and install.sh align on 2.14.0 without breaking legacy repos."""
+    def test_v300_version_metadata_and_installer_compatibility(self):
+        """(1) plugin.json, ru/plugin.json, pyproject.toml, and install.sh align on 3.0.0 without breaking legacy repos."""
         with open(os.path.join(REPO_DIR, "plugin.json"), "r", encoding="utf-8") as f:
             plugin_data = json.load(f)
-        self.assertEqual(plugin_data.get("version"), "2.14.0")
+        self.assertEqual(plugin_data.get("version"), "3.0.0")
         desc = plugin_data.get("description", "")
-        for token in ("--deep-kb", "/kit-wiki-sync --init", "Cold-Start", "Adaptive Domain-Owner", "BRIEF.md", "DEEP-DIVE.md"):
+        self.assertLessEqual(len(desc), 450)
+        for token in ("--deep-kb", "/kit-wiki-sync --init", "Cold-Start", "Adaptive Domain-Owner", "Phase 2.5", "<90%", "BRIEF.md", "DEEP-DIVE.md", "/kit-brainstorm"):
             self.assertIn(token, desc)
 
         with open(os.path.join(REPO_DIR, "pyproject.toml"), "r", encoding="utf-8") as f:
             pyproject_src = f.read()
-        self.assertIn('version = "2.14.0"', pyproject_src)
+        self.assertIn('version = "3.0.0"', pyproject_src)
 
         with open(INSTALL_SCRIPT, "r", encoding="utf-8") as f:
             install_src = f.read()
-        self.assertIn("v2.14.0", install_src)
-        self.assertNotIn("2.13.0", install_src)
+        self.assertIn("v3.0.0", install_src)
+        self.assertNotIn("2.15.0", install_src)
 
         with tempfile.TemporaryDirectory() as tmp_dir:
             repo_v212 = os.path.join(tmp_dir, "legacy_v212")
-            repo_v213 = os.path.join(tmp_dir, "legacy_v213")
-            repo_v214 = os.path.join(tmp_dir, "fresh_v214")
-            for rdir, ver in ((repo_v212, "v2.12.2"), (repo_v213, "v2.13.0"), (repo_v214, "v2.14.0")):
+            repo_v214 = os.path.join(tmp_dir, "legacy_v214")
+            repo_v215 = os.path.join(tmp_dir, "legacy_v215")
+            repo_v300 = os.path.join(tmp_dir, "fresh_v300")
+            for rdir, ver in (
+                (repo_v212, "v2.12.2"),
+                (repo_v214, "v2.14.0"),
+                (repo_v215, "v2.15.0"),
+                (repo_v300, "v3.0.0"),
+            ):
                 os.makedirs(rdir, exist_ok=True)
                 with open(os.path.join(rdir, ".gitignore"), "w", encoding="utf-8") as f:
                     f.write(".agents/teamwork/\n.agents/handoffs/\n")
@@ -4356,21 +4363,25 @@ class TestDeepKbOnboardingContract(unittest.TestCase):
                     f.write(f"# Sample Project Adapter (`agy-mpm-core {ver}`)\n")
 
             p = subprocess.run(
-                [INSTALL_SCRIPT, "--check-projects", repo_v212, repo_v213, repo_v214],
+                [INSTALL_SCRIPT, "--check-projects", repo_v212, repo_v214, repo_v215, repo_v300],
                 capture_output=True,
                 text=True,
             )
             self.assertEqual(p.returncode, 0, p.stderr)
-            self.assertIn("Checking Projects for Antigravity v2.14.0 Compatibility", p.stdout)
+            self.assertIn("Checking Projects for Antigravity v3.0.0 Compatibility", p.stdout)
             self.assertIn(f"[OK]    {repo_v212}", p.stdout)
-            self.assertIn(f"[OK]    {repo_v213}", p.stdout)
             self.assertIn(f"[OK]    {repo_v214}", p.stdout)
+            self.assertIn(f"[OK]    {repo_v215}", p.stdout)
+            self.assertIn(f"[OK]    {repo_v300}", p.stdout)
             self.assertIn("All inspected projects are up to date.", p.stdout)
             self.assertNotIn("[STALE]", p.stdout)
         with open(os.path.join(REPO_DIR, "ru", "plugin.json"), "r", encoding="utf-8") as f:
             ru_plugin = json.load(f)
         self.assertEqual(plugin_data["version"], ru_plugin["version"])
-        self.assertEqual(ru_plugin["version"], "2.14.0")
+        self.assertEqual(ru_plugin["version"], "3.0.0")
+        ru_desc = ru_plugin.get("description", "")
+        self.assertLessEqual(len(ru_desc), 450)
+        self.assertIn("/kit-brainstorm", ru_desc)
 
     def test_v2140_deep_kb_en_contract(self):
         """(2) Verify EN skill routing, rule 04 size/section, fallback playbook, and deep-kb-onboarding.md."""
@@ -4505,7 +4516,7 @@ class TestDeepKbOnboardingContract(unittest.TestCase):
         ru_plugin_path = os.path.join(ru_dir, "plugin.json")
         with open(ru_plugin_path, "r", encoding="utf-8") as f:
             ru_plugin = json.load(f)
-        self.assertEqual(ru_plugin.get("version"), "2.14.0")
+        self.assertEqual(ru_plugin.get("version"), "3.0.0")
         ru_desc = ru_plugin.get("description", "")
         for token in ("--deep-kb", "/kit-wiki-sync --init", "Cold-Start", "Phase 2.5", "<90%", "BRIEF.md", "DEEP-DIVE.md"):
             self.assertIn(token, ru_desc)
@@ -4750,6 +4761,272 @@ class TestDeepKbOnboardingContract(unittest.TestCase):
                 skill_desc = fields.get("description", "")
                 self.assertGreaterEqual(len(skill_desc), 1, f"{skill_md}: empty description")
                 self.assertLessEqual(len(skill_desc), 1024, f"{skill_md}: description len={len(skill_desc)} > 1024")
+
+
+class TestV300NativeCapabilitiesContract(unittest.TestCase):
+    """Verify EN + RU v3.0.0 native capabilities, Changelog gate, rule caps, frontmatter, and OSS sterility."""
+
+    def _read(self, *parts):
+        path = os.path.join(REPO_DIR, *parts)
+        self.assertTrue(os.path.isfile(path), f"Missing expected file: {path}")
+        with open(path, "r", encoding="utf-8") as f:
+            return path, f.read()
+
+    def test_v300_en_and_ru_contracts(self):
+        """Verify EN + RU contracts for /kit-brainstorm, Visual Gate, Goldfish Pass, Negative API/Supply-Chain & Hypothesis Ledger."""
+        import re
+
+        # 1. /kit-brainstorm (EN + RU)
+        for prefix in ((), ("ru",)):
+            bs_path, bs_src = self._read(*prefix, "skills", "kit-brainstorm", "SKILL.md")
+            fm_match = re.match(r"\A---\r?\n(.*?)\r?\n---(?:\r?\n|\Z)", bs_src, re.S)
+            self.assertIsNotNone(fm_match, f"Missing frontmatter in {bs_path}")
+            self.assertIn("name: kit-brainstorm", fm_match.group(1), bs_path)
+            for token in (
+                "Elephant",
+                "Goldfish",
+                ">=3",
+                ">=90%",
+                "<90%",
+                "generative_ui",
+                "ask_question",
+                "3-Gate Nygard ADR",
+                "HSDF",
+                "DISPATCH",
+                "S1",
+                "S2",
+                "Knowledge-First Boot",
+            ):
+                self.assertIn(token, bs_src, f"Missing '{token}' in {bs_path}")
+
+        # 2. Visual & Design Critique Gate (rules/28 + qa-user-tester EN + RU)
+        _, r28_en = self._read("rules", "28-domain-frontend-ui.md")
+        for token in (
+            "Visual & Design Critique Gate",
+            "Empty",
+            "Loading",
+            "Error",
+            "Overflow",
+            "1920x1080",
+            "768x1024",
+            "375x667",
+            "scrollWidth <= window.innerWidth",
+            "4.5:1",
+            "3:1",
+            ":focus-visible",
+            "CLS",
+            "generative_ui",
+            "browser",
+            "BROWSER_HOST_FACTS",
+        ):
+            self.assertIn(token, r28_en, f"Missing '{token}' in rules/28-domain-frontend-ui.md")
+
+        _, r28_ru = self._read("ru", "rules", "28-domain-frontend-ui.md")
+        for token in (
+            "empty",
+            "loading",
+            "error",
+            "overflow",
+            "1920x1080",
+            "768x1024",
+            "375x667",
+            "scrollWidth <= window.innerWidth",
+            "4.5:1",
+            "3:1",
+            ":focus-visible",
+            "CLS",
+            "generative_ui",
+            "browser",
+            "BROWSER_HOST_FACTS",
+        ):
+            self.assertIn(token, r28_ru, f"Missing '{token}' in ru/rules/28-domain-frontend-ui.md")
+
+        for prefix in ((), ("ru",)):
+            qa_path, qa_src = self._read(*prefix, "skills", "kit-roles", "references", "qa-user-tester.md")
+            for token in (
+                "Visual & Design Critique Gate",
+                "empty",
+                "loading",
+                "error",
+                "overflow",
+                "1920x1080",
+                "768x1024",
+                "375x667",
+                "scrollWidth <= window.innerWidth",
+                "BROWSER_HOST_FACTS",
+            ):
+                self.assertIn(token, qa_src, f"Missing '{token}' in {qa_path}")
+
+        # 3. Fresh-Eyes Doc Verification (Goldfish Pass in public-surface-sync EN + RU)
+        for prefix in ((), ("ru",)):
+            pss_path, pss_src = self._read(*prefix, "skills", "kit-roles", "references", "public-surface-sync.md")
+            for token in ("Goldfish Pass", "README", "--help"):
+                self.assertIn(token, pss_src, f"Missing '{token}' in {pss_path}")
+
+        # 4. Negative API Contract Matrix (rules/20 EN + RU) + Supply-Chain Pre-Check (rules/02 + security-auditor EN + RU)
+        for prefix in ((), ("ru",)):
+            r20_path, r20_src = self._read(*prefix, "rules", "20-domain-tests-and-contracts.md")
+            for token in ("400", "422", "401", "403", "404", "409", "408", "429", "504", "Idempotency-Key", "IDOR"):
+                self.assertIn(token, r20_src, f"Missing '{token}' in {r20_path}")
+
+            r02_path, r02_src = self._read(*prefix, "rules", "02-code-debug-and-critic.md")
+            for token in ("pip-audit", "npm audit", "cargo audit", "govulncheck"):
+                self.assertIn(token, r02_src, f"Missing '{token}' in {r02_path}")
+
+            for rel in (("agents", "security-auditor.md"), ("skills", "kit-roles", "references", "security-auditor.md")):
+                sa_path, sa_src = self._read(*prefix, *rel)
+                for token in (
+                    "typosquatting",
+                    "slopsquatting",
+                    "postinstall",
+                    "cmdclass",
+                    "build.rs",
+                    "pip-audit",
+                    "npm audit",
+                    "cargo audit",
+                    "govulncheck",
+                ):
+                    self.assertIn(token, sa_src, f"Missing '{token}' in {sa_path}")
+
+        # 5. Hypothesis Ledger & Comparison Matrix (rules/03 + incident-verifier EN + RU)
+        for prefix in ((), ("ru",)):
+            r03_path, r03_src = self._read(*prefix, "rules", "03-analytical-forensics.md")
+            expected_matrix = "Comparison Matrix" if not prefix else "матрица сравнения"
+            for token in ("Hypothesis Ledger", expected_matrix, "CONFIRMED", "FALSIFIED", "INCONCLUSIVE"):
+                self.assertIn(token, r03_src, f"Missing '{token}' in {r03_path}")
+
+            for rel in (("agents", "incident-verifier.md"), ("skills", "kit-roles", "references", "incident-verifier.md")):
+                iv_path, iv_src = self._read(*prefix, *rel)
+                for token in ("Hypothesis Ledger", "CONFIRMED", "FALSIFIED", "INCONCLUSIVE"):
+                    self.assertIn(token, iv_src, f"Missing '{token}' in {iv_path}")
+
+            kr_path, kr_src = self._read(*prefix, "skills", "kit-roles", "SKILL.md")
+            supply_tok = "typosquatting" if not prefix else "тайпсквоттинг"
+            for token in ("/kit-brainstorm", "Hypothesis Ledger", "BROWSER_HOST_FACTS", "Goldfish Pass", supply_tok):
+                self.assertIn(token, kr_src, f"Missing '{token}' in {kr_path}")
+
+    def test_v300_organic_brainstorm_and_changelog_gate_contracts(self):
+        """Verify organic /kit-brainstorm auto-triggers and Pre-Push Changelog Gate tokens across EN + RU."""
+        for prefix in ((), ("ru",)):
+            r00_path, r00_src = self._read(*prefix, "rules", "00-core-guardrails.md")
+            for token in ("Pre-Push Changelog Gate", "Organic Ideation Gate", "/kit-brainstorm", "MINOR", "MAJOR", "PATCH"):
+                self.assertIn(token, r00_src, f"Missing '{token}' in {r00_path}")
+
+            r01_path, r01_src = self._read(*prefix, "rules", "01-orchestration.md")
+            self.assertIn("/kit-brainstorm", r01_src, f"Missing '/kit-brainstorm' in {r01_path}")
+
+            sa_path, sa_src = self._read(*prefix, "skills", "kit-roles", "references", "spec-architect.md")
+            self.assertIn("/kit-brainstorm", sa_src, f"Missing '/kit-brainstorm' in {sa_path}")
+
+            bs_path, bs_src = self._read(*prefix, "skills", "kit-brainstorm", "SKILL.md")
+            auto_tokens = (
+                ("auto-trigger", "auto-activat", "organic")
+                if not prefix
+                else ("auto-trigger", "auto-activat", "авто-триггер", "автотриггер", "авто-активац", "автоактивац", "органич", "organic")
+            )
+            self.assertTrue(
+                any(tok in bs_src.lower() for tok in auto_tokens),
+                f"Missing Auto-Trigger / auto-activation phrasing in {bs_path}",
+            )
+
+    def test_v300_minor_major_changelog_gate(self):
+        """Verify deterministic Changelog gate: MINOR/MAJOR (patch == 0) must appear in README.md, README.ru.md, and ru/README.md."""
+        import re
+
+        def extract_changelog(doc_text: str) -> str:
+            m_hdr = re.search(r"^##\s+[^\n]*Changelog[^\n]*$", doc_text, re.M)
+            if not m_hdr:
+                return ""
+            rest = doc_text[m_hdr.end():]
+            m_next = re.search(r"^##\s+", rest, re.M)
+            return rest[:m_next.start()] if m_next else rest
+
+        _, en_plugin_raw = self._read("plugin.json")
+        _, ru_plugin_raw = self._read("ru", "plugin.json")
+        en_ver = json.loads(en_plugin_raw).get("version", "")
+        ru_ver = json.loads(ru_plugin_raw).get("version", "")
+        self.assertEqual(en_ver, ru_ver)
+
+        m_ver = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", str(en_ver))
+        self.assertIsNotNone(m_ver, f"Invalid semver '{en_ver}' in plugin.json")
+        _major, _minor, patch = (int(part) for part in m_ver.groups())
+
+        changelog_docs = (
+            ("README.md",),
+            ("README.ru.md",),
+            ("ru", "README.md"),
+        )
+        for doc_parts in changelog_docs:
+            doc_path, doc_src = self._read(*doc_parts)
+            section = extract_changelog(doc_src)
+            self.assertTrue(section.strip(), f"Missing '## ... Changelog' section in {doc_path}")
+            if patch == 0:
+                self.assertIn(
+                    f"v{en_ver}",
+                    section,
+                    f"MINOR/MAJOR release v{en_ver} (patch==0) missing from Changelog section in {doc_path}",
+                )
+
+    def test_v300_rule_caps_and_oss_sterility(self):
+        """Verify <24,000 B cap on all EN/RU rules (01 <= 18,500 B EN), secret-scan PASS, and zero OSS leaks."""
+        import re
+
+        for rdir in (os.path.join(REPO_DIR, "rules"), os.path.join(REPO_DIR, "ru", "rules")):
+            for fname in sorted(os.listdir(rdir)):
+                if fname.endswith(".md"):
+                    fpath = os.path.join(rdir, fname)
+                    size_b = os.path.getsize(fpath)
+                    self.assertLess(size_b, 24000, f"{fpath} exceeds 24,000 B ({size_b})")
+                    if rdir == os.path.join(REPO_DIR, "rules") and fname == "01-orchestration.md":
+                        self.assertLessEqual(size_b, 18500, f"EN 01-orchestration.md exceeds 18,500 B ({size_b})")
+
+        v300_files = [
+            os.path.join(REPO_DIR, "plugin.json"),
+            os.path.join(REPO_DIR, "ru", "plugin.json"),
+            os.path.join(REPO_DIR, "pyproject.toml"),
+            os.path.join(REPO_DIR, "install.sh"),
+            os.path.join(REPO_DIR, "README.md"),
+            os.path.join(REPO_DIR, "README.ru.md"),
+            os.path.join(REPO_DIR, "ru", "README.md"),
+        ]
+        for prefix in ((), ("ru",)):
+            v300_files.extend([
+                os.path.join(REPO_DIR, *prefix, "skills", "kit-brainstorm", "SKILL.md"),
+                os.path.join(REPO_DIR, *prefix, "rules", "00-core-guardrails.md"),
+                os.path.join(REPO_DIR, *prefix, "rules", "01-orchestration.md"),
+                os.path.join(REPO_DIR, *prefix, "rules", "02-code-debug-and-critic.md"),
+                os.path.join(REPO_DIR, *prefix, "rules", "03-analytical-forensics.md"),
+                os.path.join(REPO_DIR, *prefix, "rules", "20-domain-tests-and-contracts.md"),
+                os.path.join(REPO_DIR, *prefix, "rules", "28-domain-frontend-ui.md"),
+                os.path.join(REPO_DIR, *prefix, "agents", "incident-verifier.md"),
+                os.path.join(REPO_DIR, *prefix, "agents", "security-auditor.md"),
+                os.path.join(REPO_DIR, *prefix, "skills", "kit-roles", "SKILL.md"),
+                os.path.join(REPO_DIR, *prefix, "skills", "kit-roles", "references", "spec-architect.md"),
+                os.path.join(REPO_DIR, *prefix, "skills", "kit-roles", "references", "qa-user-tester.md"),
+                os.path.join(REPO_DIR, *prefix, "skills", "kit-roles", "references", "public-surface-sync.md"),
+                os.path.join(REPO_DIR, *prefix, "skills", "kit-roles", "references", "security-auditor.md"),
+                os.path.join(REPO_DIR, *prefix, "skills", "kit-roles", "references", "incident-verifier.md"),
+            ])
+
+        scan_proc = subprocess.run(
+            [sys.executable, GIT_GUARD_SCRIPT, "secret-scan", "--repo", REPO_DIR, "--files", *v300_files],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(scan_proc.returncode, 0, f"secret-scan failed: {scan_proc.stdout}\n{scan_proc.stderr}")
+
+        leak_patterns = (
+            re.compile(r"/(?:Users|home)/[A-Za-z0-9._-]+"),
+            re.compile(r"[A-Za-z]:\\Users\\[A-Za-z0-9._-]+"),
+            re.compile(r"(?:gcr\.io/[a-z0-9-]+|\d{12}\.dkr\.ecr)"),
+            re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"),
+        )
+        for doc_path in v300_files:
+            with open(doc_path, "r", encoding="utf-8") as f:
+                doc_text = f.read()
+            for pat in leak_patterns:
+                m = pat.search(doc_text)
+                self.assertIsNone(m, f"Potential OSS leakage '{m.group(0) if m else ''}' in {doc_path}")
 
 
 if __name__ == "__main__":
