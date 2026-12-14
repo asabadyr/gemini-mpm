@@ -57,6 +57,8 @@ Then open any repository in **Google Antigravity** (IDE, App, or `agy` CLI) and 
 2. **Automatic Rule Protection**: Copies every discovered instruction/rule file to `scratch/rule-migration-backup/` and **automatically switches `--lite`/`--full` to `--migrate`** so existing rules are never silently overwritten or duplicated.
 3. **One Confirmation Before Writing**: Displays the discovery/triage summary and asks **one confirmation (`ask_question`)** before writing `GEMINI.md` / `.agents/` — and with `--deep-kb` / `--init`, follows scaffolding with `Index Surveyor` -> parallel `Code Researchers` -> **Adaptive Owner Gate (`Phase 2.5`, silent skip at `>=90%` confidence)** -> `KB Editor` -> **Two-Round Verification (Round 1 Fact Critic vs code + Round 2 Blind Cold-Start Reader vs Assessor)** -> **Post-`APPROVE` `BRIEF.md` & `DEEP-DIVE.md`**.
 
+**Want to see it in action? Jump to [§7.1 Deep Project Onboarding & Verified Knowledge Base](#71-deep-project-onboarding--verified-knowledge-base-kit-bootstrap---deep-kb--kit-wiki-sync---init) for the visual pipeline, Adaptive Owner Gate example, Two-Round Verification catches, and `BRIEF.md` / `DEEP-DIVE.md` previews.**
+
 ---
 
 ## Table of Contents
@@ -69,6 +71,12 @@ Then open any repository in **Google Antigravity** (IDE, App, or `agy` CLI) and 
 6. [Four Installation & Multi-Project Topologies (`realpath` Guide)](#6-four-installation--multi-project-topologies-realpath-guide)
    - [Python Runtime, Package Managers & Virtual Environments (`v2.3.0`)](#python-runtime-package-managers--virtual-environments-v230)
 7. [Day-to-Day Workflows](#7-day-to-day-workflows)
+   - [7.1 Deep Project Onboarding & Verified Knowledge Base (`/kit-bootstrap --deep-kb` / `/kit-wiki-sync --init`)](#71-deep-project-onboarding--verified-knowledge-base-kit-bootstrap---deep-kb--kit-wiki-sync---init)
+   - [7.2 Standard Onboarding & Lossless Migration (`--lite`, `--full`, `--migrate`)](#72-standard-onboarding--lossless-migration---lite---full---migrate)
+   - [7.3 Pausing, Resuming & Compounding Knowledge (`/kit-handoff` & `/learn`)](#73-pausing-resuming--compounding-knowledge-kit-handoff--learn)
+   - [7.4 Clean Architecture, Safe God-File Refactoring & Polyglot Best Practices (`/kit-architecture`)](#74-clean-architecture-safe-god-file-refactoring--polyglot-best-practices-kit-architecture)
+   - [7.5 Synergy with Built-In Antigravity Slash Commands](#75-synergy-with-built-in-antigravity-slash-commands)
+   - [7.6 Upgrading & Migrating Existing Installs (`v1.x` / `v2.0–v2.13` -> `v2.14.0`)](#76-upgrading--migrating-existing-installs-pre-v20-v1x--v20v213---v2140)
 8. [Repository Structure Map (`/` EN & `/ru` RU)](#8-repository-structure-map--en--ru-ru)
 9. [Customization & Extending the Kit](#9-customization--extending-the-kit)
 10. [Credits, Attribution & MIT License](#10-credits-attribution--mit-license)
@@ -366,7 +374,7 @@ Solves cold-start onboarding for large existing codebases with zero prior AI doc
   * **Hard Gate**: Runs strictly **AFTER BOTH Round 1 & Round 2 emit `APPROVE`** via `KB Editor` (`Zero-Fix-On-Audit`), producing two clean deliverables stamped `> Generated from verified KB: YYYY-MM-DD`, indexed in `00-INDEX.md`, and capped at **`<24,000 B`** each:
     - **`.agents/knowledge/BRIEF.md`** *(Executive & Architecture Brief)*: domain essence, subsystem map (live vs legacy), core stack/patterns, top Red Lines, and canonical run/test/deploy commands.
     - **`.agents/knowledge/DEEP-DIVE.md`** *(Layered System Guide)*: service types/entrypoints, data & state layer, external integrations, E2E cross-service flows, and operational caveats.
-  * Final user handoff **leads with clickable links to `BRIEF.md`, `DEEP-DIVE.md`, and `00-INDEX.md`** rather than dumping raw KB files.
+  * Final user handoff **leads with clickable links to `BRIEF.md`, `DEEP-DIVE.md`, and `00-INDEX.md`** rather than dumping raw KB files. *(See [§7.1](#71-deep-project-onboarding--verified-knowledge-base-kit-bootstrap---deep-kb--kit-wiki-sync---init) for the full visual pipeline and concrete walkthrough examples.)*
 
 ---
 
@@ -571,34 +579,123 @@ A fundamental design invariant in `v2.3.0` is **decoupled interpreter isolation*
 
 ## 7. Day-to-Day Workflows
 
-### 7.1 Onboarding a New or Existing Repository (`/kit-bootstrap --lite`, `--full`, `--deep-kb`)
+### 7.1 Deep Project Onboarding & Verified Knowledge Base (`/kit-bootstrap --deep-kb` / `/kit-wiki-sync --init`)
+
+When you drop into a large existing codebase that has **zero prior AI documentation or memory**, single-pass summaries routinely miss dead-vs-live modules, invent configs, or leave implicit cross-service contracts undocumented. Run **`/kit-bootstrap --deep-kb`** on a fresh repo (or **`/kit-wiki-sync --init`** if `GEMINI.md` already exists) to execute the full pipeline in [`skills/kit-bootstrap/references/deep-kb-onboarding.md`](skills/kit-bootstrap/references/deep-kb-onboarding.md):
+
+```mermaid
+flowchart TD
+    S1["Step 1: Read-Only Discovery & 1 Scaffold Confirm"] --> P1["Phase 1: Index Surveyor (kb_map.json, 3-8 slices)"]
+    P1 --> P2["Phase 2: Parallel Researchers (UNRESOLVED_AMBIGUITIES)"]
+    P2 --> P25["Phase 2.5: Adaptive Owner Gate"]
+    P25 -->|">=90% confidence: silent skip"| P3["Phase 3: KB Editor (.agents/knowledge/*)"]
+    P25 -->|"<90% confidence: 1 batched prompt"| P3
+    P3 --> R1["Phase 4 Round 1: Fact Critic vs Live Code"]
+    R1 -->|"BLOCK"| P3
+    R1 -->|"APPROVE"| R2["Phase 4 Round 2: Blind Cold-Start Reader + Assessor"]
+    R2 -->|"BLOCK (UNDERSTANDING_GAP)"| P3
+    R2 -->|"APPROVE"| P5["Phase 5: Post-APPROVE BRIEF.md & DEEP-DIVE.md"]
+```
+
+#### Example 1 — Step 1 Discovery & Adaptive Owner Confirmation Gate (`Phase 2.5`)
+
+Before touching any repository file, Step 1 performs **read-only discovery** (`0` writes) and asks **one confirmation** to scaffold the base adapter. Once `Index Surveyor` partitions the codebase (`kb_map.json`) and parallel `Code Researchers` finish scanning without interrupting you mid-scan, `Phase 2.5` aggregates every `UNRESOLVED_AMBIGUITIES` entry:
+- **High Confidence (`>= 90%`)**: **Silent skip (`0` user questions)** — proceeds directly to `KB Editor`.
+- **Ambiguous (`< 90%`)**: Surfaces **one compact batched checkpoint** (`2–5` items) for business/ops context that static code cannot prove, stamping confirmed facts `[Verified by Owner YYYY-MM-DD]`:
+
+```text
+[Step 1 — Read-Only Discovery (0 repo writes)]
+Detected: Git root | Node/TS + Python monorepo (api/, workers/, billing_v1/, billing_v2/)
+Legacy AI rules: none | external_surfaces: api: api/openapi.yaml | user_docs: docs/
+-> 1 confirmation (ask_question): "Scaffold --full adapter and launch Deep KB Onboarding?" -> Yes
+
+[Phase 2.5 — Adaptive Owner Gate (3 ambiguities aggregated from Wave 1 slices)]
+1. [DEAD_VS_LIVE] billing_v1/ vs billing_v2/: docker-compose.yml only boots billing_v2/,
+   but billing_v1/ still has unit tests. Is billing_v1/ retired legacy kept for audit?
+2. [EXTERNAL_CONTRACT] Partner payment webhook (POST /webhooks/billing): HMAC + idempotency
+   key verified in code, but partner retry window/SLA is out-of-repo. What is the retry TTL?
+3. [OWNERSHIP_BOUNDARY] packages/shared-events/: consumed by both api/ and workers/.
+   Must schema changes stay backward-compatible across 2 releases?
+
+Owner reply: "1) billing_v1 is dead read-only legacy; 2) Partner retries 72h; 3) Yes, 2-release compat."
+-> Stored in owner_confirmations.md & tagged [Verified by Owner 2026-12-14] in .agents/knowledge/
+```
+
+#### Example 2 — Mandatory Two-Round Verification (`Phase 4`) Catching Real Defects
+
+All synthesis and fixes obey `Zero-Fix-On-Audit` (`KB Editor` edits; context-isolated `code-critic` verifies):
+
+```text
+[Round 1 — Fact Critic (pro High) vs Live Code]
+- Inspects .agents/knowledge/services/workers.md against workers/scheduler.py
+- CATCHES MISMATCH: Doc claims "health probe on :8080; polls queue every 30s",
+  but live workers/scheduler.py:L42-58 binds PORT=9090 and sets POLL_INTERVAL_SEC=15.
+- Verdict: BLOCK (FACT_MISMATCH) -> KB Editor patches workers.md -> Re-audit: APPROVE.
+
+[Round 2 — Blindfolded Cold-Start Reader (flash Med) + Comprehension Assessor (pro High)]
+- Blindfold Rule: Reader sees ONLY GEMINI.md, .agents/rules/10-*, and .agents/knowledge/**
+  (strictly forbidden from reading source code, tests, Dockerfiles, git log, or scratch/).
+- Reader answers 5 cross-cutting prompts -> flags COMPREHENSION_GAPS on Prompt #2:
+  "architecture/data-and-invariants.md names idempotency_keys, but doesn't specify if a
+   DB failover mid-webhook causes double-charging or uses an atomic guard."
+- Assessor checks workers/webhook_handler.py -> confirms missing "INSERT ... ON CONFLICT DO NOTHING
+  + 24h TTL" explanation -> Verdict: BLOCK (UNDERSTANDING_GAP).
+- Contaminated Reader killed -> KB Editor clarifies flow -> Round 1 Delta Audit ->
+  Brand-new uncached Cold-Start Reader passes all 5 prompts -> Verdict: APPROVE.
+```
+
+#### Example 3 — What You Receive at the End (`BRIEF.md` & `DEEP-DIVE.md`)
+
+Only **after BOTH Round 1 and Round 2 emit `APPROVE`** does `KB Editor` synthesize two human-first guides (`<24,000 B` each, `0` secrets, indexed in `00-INDEX.md`). The final handoff leads with links to `BRIEF.md`, `DEEP-DIVE.md`, and `00-INDEX.md` rather than dumping a dozen raw KB files:
+
+```markdown
+# .agents/knowledge/BRIEF.md (Preview)
+> **Generated from verified KB:** 2026-12-14
+
+- **Purpose**: B2B SaaS subscription billing & webhook ingestion pipeline.
+- **Subsystems**:
+  | Module | Status | Role |
+  |---|---|---|
+  | `api/` | Live | Public REST API (`api/openapi.yaml`), HMAC webhook ingress |
+  | `workers/` | Live | Async Python queue workers (`:9090`), ledger posting |
+  | `billing_v2/` | Live | Active invoicing engine (`docker-compose.yml`) |
+  | `billing_v1/` | Legacy `[Verified by Owner 2026-12-14]` | Retired read-only archive |
+- **Top Red Lines**: Never bypass `idempotency_keys` `ON CONFLICT` guard; keep `shared-events`
+  backward-compatible for 2 releases `[Verified by Owner 2026-12-14]`.
+- **Canonical Commands**: `pnpm lint && pnpm test` (`api/`), `pytest -n 4` (`workers/`).
+```
+
+```markdown
+# .agents/knowledge/DEEP-DIVE.md (Preview)
+> **Generated from verified KB:** 2026-12-14
+
+- **Entrypoints & Services**: `api/src/server.ts` (`:3000`), `workers/scheduler.py` (`:9090`, `15s` poll).
+- **Data & State Layer**: PostgreSQL (`invoices` UUIDv7 PK, numeric `Decimal` cents; `idempotency_keys` 24h TTL) + Redis stream `billing:events`.
+- **External Integrations**: Partner payment webhook (`72h` retry window `[Verified by Owner 2026-12-14]`), HMAC-SHA256 signature verification.
+- **E2E Flow**: `POST /webhooks/billing` -> HMAC check -> Redis enqueue -> `workers/` `INSERT ... ON CONFLICT DO NOTHING` -> `billing_v2/` ledger entry.
+- **Operational Caveats**: `30s` graceful drain before `SIGTERM` on workers; `billing_v1/` stays offline.
+```
+
+### 7.2 Standard Onboarding & Lossless Migration (`--lite`, `--full`, `--migrate`)
 
 - **How to Start in an Existing Project**:
-  1. *Existing large project with NO AI docs/memory*: run **`/kit-bootstrap --deep-kb`** (or `/kit-bootstrap --full --deep-kb`).
+  1. *Existing large project with NO AI docs/memory*: run **`/kit-bootstrap --deep-kb`** (see [§7.1](#71-deep-project-onboarding--verified-knowledge-base-kit-bootstrap---deep-kb--kit-wiki-sync---init) above).
   2. *Existing project that ALREADY has rules (`CLAUDE.md`, `.cursorrules`, `GEMINI.md`, etc.)*: run **`/kit-bootstrap --migrate`** (or `--migrate --deep-kb` to also build a verified KB).
   3. *Small existing library / CLI (`<5` modules)*: run **`/kit-bootstrap --lite`**.
   4. *Already bootstrapped project needing a deep KB backfill*: run **`/kit-wiki-sync --init`**.
-- **What Happens on Step 1 (Before Any Repo Files Are Touched)**:
-  1. **Read-only discovery**: inspects `.git` topology vs multi-repo `*/*/.git`, stack manifests (`package.json`, `pyproject.toml`, `go.mod`, `Cargo.toml`), `external_surfaces:`, `git log`, and legacy instruction files (`0` writes to your repo yet).
-  2. **Auto-protects existing rules**: copies any found instruction/rule files into `scratch/rule-migration-backup/` and **auto-switches `--lite`/`--full` to `--migrate`** so existing project rules are never silently overwritten.
-  3. **One confirmation (`ask_question`) before writing**: presents the discovery/triage summary and confirms once before writing `GEMINI.md` / `.agents/` — and with `--deep-kb`/`--init`, follows scaffolding with `Index Surveyor` -> parallel `Code Researchers` -> **Adaptive Owner Gate (`Phase 2.5`)** -> `KB Editor` -> **Two-Round Verification (Round 1 Fact Critic vs code + Round 2 Blind Cold-Start Reader vs Assessor)** -> **Post-`APPROVE` `BRIEF.md` & `DEEP-DIVE.md`**.
-- **Mode Breakdown**:
+- **Standard Bootstrap Modes**:
   - **`/kit-bootstrap --lite`** *(~90s — small libraries, CLIs, `<5` modules)*: creates a compact plain-Markdown `GEMINI.md` (`~1.8 KB`), seeded `.agents/knowledge/memories.md`, and `.gitignore` entry for `.agents/handoffs/` and `.agents/teamwork/`.
   - **`/kit-bootstrap --full`** *(~90s — production services, monorepos, multi-repo umbrellas, K8s/cloud)*: adds `.agents/rules/10-project-operations.md` (`model_decision` — keeping CI/CD, K8s rollout, namespace, and secret runbooks out of pure coding turns), optional `.agents/rules/11-project-confidentiality.md` (`always_on`), and `.agents/knowledge/{00-INDEX.md, active-tasks.md, postmortems.md}`.
-  - **`/kit-bootstrap --deep-kb`** *(alias `/kit-wiki-sync --init` — zero-prior-doc codebases)*: runs `--full`/`--migrate` scaffold first if missing, then executes [`skills/kit-bootstrap/references/deep-kb-onboarding.md`](skills/kit-bootstrap/references/deep-kb-onboarding.md) (`Index Surveyor` -> `Code Researchers` + `UNRESOLVED_AMBIGUITIES` -> `Phase 2.5` Adaptive Owner Gate -> `KB Editor` -> Round 1 Fact Critic + Round 2 Blind Cold-Start Reader & Assessor -> Post-`APPROVE` `BRIEF.md` & `DEEP-DIVE.md`).
-
-### 7.2 Migrating Existing Repositories Losslessly (`/kit-bootstrap --migrate`)
-
-Consolidates legacy or cross-agent setups into a clean Tier-2 Project Adapter in five verified steps:
-1. **Exhaustive Discovery**: Scans `GEMINI.md`, `AGENTS.md` (root & nested), `.agents/rules/*.md`, legacy `.agents/workflows/*.md`, `CLAUDE.md`, `.claude/**`, `.cursorrules`, `.cursor/rules/**`, `.windsurfrules`, `CODEX.md`, `.remember/**`, and agent sections in `CONTRIBUTING.md`.
-2. **Lossless Backup Gate**: Copies every discovered file preserving relative paths into `<appDataDir>/brain/<conversation-id>/scratch/rule-migration-backup/` before touching a single workspace byte.
-3. **4-Bucket Triage Matrix**:
-   - *Bucket 1 (Universal Core Duplicates)* -> **Dropped** (already covered by `00..04` & `20..28`, immediately reclaiming prompt tokens).
-   - *Bucket 2 (Behavioral Conflicts)* -> **Surfaced via `ask_question`** (e.g., unsafe auto-commits or skipped tests).
-   - *Bucket 3 (Always-On Identity & Red Lines)* -> **Condensed** into plain-Markdown `GEMINI.md` (or shared `AGENTS.md` for multi-tool Claude + Cursor + Antigravity teams).
-   - *Bucket 4 (Ops, Subdir Rules, Lore & Workflows)* -> **Structured** into `10-project-operations.md` (`model_decision`), `11-project-confidentiality.md` (`always_on`), optional `12-<subproject>.md` (`trigger: glob`, `globs: "**/<subdir>/**"`), `.agents/knowledge/*`, and converts legacy `.agents/workflows/*.md` into `.agents/skills/<name>/SKILL.md`.
-4. **Single `ask_question` Confirmation**: Confirms triage plan, collaboration mode (Mode A / B / C / multi-tool `AGENTS.md`), and confidentiality rule inclusion.
-5. **Mandatory `code-critic` Lossless Verification Audit**: Spawns `code-critic` (`Model="pro"`, `Effort: High`) to diff the generated adapter against `scratch/rule-migration-backup/`, blocking completion unless **0 project invariants, canonical commands, regexes, namespace maps, or links were lost**.
+- **Lossless Cross-Agent Migration (`/kit-bootstrap --migrate`)** consolidates legacy setups into a clean Tier-2 Project Adapter in five verified steps *(also auto-triggered if `--lite`/`--full` detects pre-existing rules)*:
+  1. **Exhaustive Discovery**: Scans `GEMINI.md`, `AGENTS.md` (root & nested), `.agents/rules/*.md`, legacy `.agents/workflows/*.md`, `CLAUDE.md`, `.claude/**`, `.cursorrules`, `.cursor/rules/**`, `.windsurfrules`, `CODEX.md`, `.remember/**`, and agent sections in `CONTRIBUTING.md`.
+  2. **Lossless Backup Gate**: Copies every discovered file preserving relative paths into `<appDataDir>/brain/<conversation-id>/scratch/rule-migration-backup/` before touching a single workspace byte.
+  3. **4-Bucket Triage Matrix**:
+     - *Bucket 1 (Universal Core Duplicates)* -> **Dropped** (already covered by `00..04` & `20..28`, immediately reclaiming prompt tokens).
+     - *Bucket 2 (Behavioral Conflicts)* -> **Surfaced via `ask_question`** (e.g., unsafe auto-commits or skipped tests).
+     - *Bucket 3 (Always-On Identity & Red Lines)* -> **Condensed** into plain-Markdown `GEMINI.md` (or shared `AGENTS.md` for multi-tool Claude + Cursor + Antigravity teams).
+     - *Bucket 4 (Ops, Subdir Rules, Lore & Workflows)* -> **Structured** into `10-project-operations.md` (`model_decision`), `11-project-confidentiality.md` (`always_on`), optional `12-<subproject>.md` (`trigger: glob`, `globs: "**/<subdir>/**"`), `.agents/knowledge/*`, and converts legacy `.agents/workflows/*.md` into `.agents/skills/<name>/SKILL.md`.
+  4. **Single `ask_question` Confirmation**: Confirms triage plan, collaboration mode (Mode A / B / C / multi-tool `AGENTS.md`), and confidentiality rule inclusion.
+  5. **Mandatory `code-critic` Lossless Verification Audit**: Spawns `code-critic` (`Model="pro"`, `Effort: High`) to diff the generated adapter against `scratch/rule-migration-backup/`, blocking completion unless **0 project invariants, canonical commands, regexes, namespace maps, or links were lost**.
 
 ### 7.3 Pausing, Resuming & Compounding Knowledge (`/kit-handoff` & `/learn`)
 
