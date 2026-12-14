@@ -1,6 +1,6 @@
 ---
 name: kit-bootstrap
-description: "Bootstrap, refresh, or migrate a repository's Antigravity Project Adapter (--lite for small libs/CLIs, --full for production/multi-service workspaces, --migrate for lossless cross-agent rule migration, --deep-kb for multi-agent Deep KB Onboarding with Two-Round Fact + Cold-Start verification) by scanning stack manifests, legacy rules, and git history."
+description: "Bootstrap, refresh, or migrate a repository's Antigravity Project Adapter (--lite for small libs/CLIs, --full for production/multi-service workspaces, --migrate for lossless cross-agent rule migration, --deep-kb for multi-agent Deep KB Onboarding with Adaptive Owner Confirmation Gate, Two-Round Fact + Cold-Start verification, and BRIEF.md + DEEP-DIVE.md deliverables) by scanning stack manifests, legacy rules, and git history."
 ---
 
 # `/kit-bootstrap` — Project Adapter Scaffolder & Migrator (`--lite` | `--full` | `--migrate` | `--deep-kb`)
@@ -11,7 +11,7 @@ Scaffold, smart-merge, or losslessly migrate into a thin **Tier-2 Project Adapte
 - **`--lite`**: Single library, CLI, script collection, or small utility (`<5` modules, no cluster/cloud rollout traps).
 - **`--full`**: Production service, multi-repo/monorepo, K8s/cloud infra, or confidential client/multi-tenant workload.
 - **`--migrate`**: Lossless discovery, triage, and consolidation of pre-existing rules and cross-agent instruction files.
-- **`--deep-kb`**: Multi-agent Deep KB Onboarding (alias `/kit-wiki-sync --init`) for large existing codebases with zero prior AI docs/memory. Runs `--full`/`--migrate` scaffold first if missing, then executes [`./references/deep-kb-onboarding.md`](./references/deep-kb-onboarding.md) (Surveyor -> parallel `Code Researchers` -> `KB Editor` -> **Round 1 Fact Critic** + **Round 2 Blind Cold-Start Reader & Comprehension Assessor**).
+- **`--deep-kb`**: Multi-agent Deep KB Onboarding (alias `/kit-wiki-sync --init`) for large existing codebases with zero prior AI docs/memory. Runs `--full`/`--migrate` scaffold first if missing, then executes [`./references/deep-kb-onboarding.md`](./references/deep-kb-onboarding.md) (Surveyor -> parallel `Code Researchers` logging `UNRESOLVED_AMBIGUITIES` -> **Phase 2.5 Adaptive Owner Gate** [silent skip at `>=90%` confidence; else 1 batched confirmation `<90%`, tagged `[Verified by Owner YYYY-MM-DD]`] -> `KB Editor` -> **Round 1 Fact Critic** + **Round 2 Blind Cold-Start Reader & Comprehension Assessor** -> **Post-APPROVE `.agents/knowledge/BRIEF.md` + `DEEP-DIVE.md`**).
 - **Auto-Switch Guard**: If any existing instruction or rule files (`GEMINI.md`, `CLAUDE.md`, `.cursorrules`, `.agents/rules/*.md`, etc.) are detected during discovery, `/kit-bootstrap` **automatically upgrades to `--migrate` mode** to prevent accidental overwrites or duplicate rule injection!
 
 ---

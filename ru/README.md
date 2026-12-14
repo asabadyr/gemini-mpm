@@ -1,6 +1,6 @@
 # `agy-mpm-core-ru` — Нативная русскоязычная редакция `agy-mpm-kit`
 
-Каталог `ru/` содержит полную нативную русскоязычную редакцию плагина **`AGY MPM Core Kit (RU)` (`v2.13.0`)** для **Google Antigravity** (IDE, Antigravity 2.0 App и `agy` CLI): все универсальные и предметные правила (`rules/`), слэш-скиллы и шаблоны (`skills/`), контекстно-изолированные read-only субагенты-проверяющие (`agents/code-critic.md`, `incident-verifier.md`, `security-auditor.md`), хуки жизненного цикла (`hooks.json` `PreToolUse` + `Stop`), симлинк на скрипты (`scripts/ -> ../scripts`) и фоллбэк-плейбуки (`extras/manual-rules-fallback/`).
+Каталог `ru/` содержит полную нативную русскоязычную редакцию плагина **`AGY MPM Core Kit (RU)` (`v2.14.0`)** для **Google Antigravity** (IDE, Antigravity 2.0 App и `agy` CLI): все универсальные и предметные правила (`rules/`), слэш-скиллы и шаблоны (`skills/`), контекстно-изолированные read-only субагенты-проверяющие (`agents/code-critic.md`, `incident-verifier.md`, `security-auditor.md`), хуки жизненного цикла (`hooks.json` `PreToolUse` + `Stop`), симлинк на скрипты (`scripts/ -> ../scripts`) и фоллбэк-плейбуки (`extras/manual-rules-fallback/`).
 
 - 📖 **[Полная документация на русском](../README.ru.md)**
 - 🌐 **[English Documentation](../README.md)**
@@ -39,7 +39,7 @@ ln -sfn ~/Projects/gemini-mpm/ru ~/.gemini/config/plugins/agy-mpm-core
 **Что происходит на самом первом шаге (до изменения любых файлов проекта):**
 1. **Read-only сканирование (`0` записей в репозиторий)**: проверяет топологию `.git` vs мультирепо-зонтики `*/*/.git`, манифесты стека, `external_surfaces:`, `git log` и существующие файлы инструкций без изменения ни одного байта в проекте.
 2. **Авто-защита существующих правил**: копирует все найденные правила в `scratch/rule-migration-backup/` и **автоматически переключает `--lite`/`--full` в `--migrate`**, чтобы существующие инструкции не затёрлись и не задвоились.
-3. **Одно подтверждение до записи (`ask_question`)**: показывает сводку сканирования/триажа и запрашивает **одно подтверждение** перед записью `GEMINI.md` / `.agents/` — а в режимах `--deep-kb` / `--init` сразу после каркаса запускает `Index Surveyor` -> параллельных `Code Researchers` -> `KB Editor` -> **Двухраундовую проверку (Раунд 1 `Fact Critic` против живого кода + Раунд 2 слепой `Cold-Start Reader` против `Comprehension Assessor`)**.
+3. **Одно подтверждение до записи (`ask_question`)**: показывает сводку сканирования/триажа и запрашивает **одно подтверждение** перед записью `GEMINI.md` / `.agents/` — а в режимах `--deep-kb` / `--init` после каркаса запускает `Index Surveyor` -> параллельных `Code Researchers` (`UNRESOLVED_AMBIGUITIES`) -> **адаптивный шлюз владельца (`Phase 2.5`, тихий пропуск при `>=90%`)** -> `KB Editor` -> **Двухраундовую проверку (Раунд 1 `Fact Critic` против живого кода + Раунд 2 слепой `Cold-Start Reader` против `Comprehension Assessor`)** -> **пост-`APPROVE` `BRIEF.md` и `DEEP-DIVE.md`**.
 
 ---
 
@@ -114,7 +114,7 @@ ln -sfn ~/Projects/gemini-mpm/ru ~/.gemini/config/plugins/agy-mpm-core
 
 ## Состав русскоязычного пакета (`ru/`)
 
-- **`plugin.json` + `assets/logo.svg`** — манифест (`agy-mpm-core-ru`, `v2.13.0`) и иконка плагина (вкл. промпт `/kit-roles`).
+- **`plugin.json` + `assets/logo.svg`** — манифест (`agy-mpm-core-ru`, `v2.14.0`) и иконка плагина (вкл. промпт `/kit-roles`).
 - **`hooks.json`** — нативные хуки жизненного цикла (`./scripts/mpm-py`):
   - `PreToolUse` (`scripts/destructive-cmd-guard.py --lang ru`): Deletion Shield и гард `shell_heredoc_write` на `run_command` (фиксы `v2.3.1` против ложных `parse_failure` на `#`, `\`, `<<EOF`, bash-массивах, безопасных glob `/tmp/prefix_*` и недеструктивных командах; блокировка шелл-записи через heredoc в `v2.6.0`; поддержка `${TMPDIR:-/tmp}` для `mktemp -d` и паритет кавычек heredoc в `v2.11.1`; сохранение инлайн-самоприсваиваний `VAR="$VAR"`, поддержка литеральных подкаталогов системного `/tmp` с блокировкой удаления корня temp и усиление правил проб/очистки в `v2.12.1`).
   - `Stop` (`scripts/swarm-stop-guard.py`, `v2.12.0`): детерминированная защита корневого координатора `/swarm` от пропущенных вызовов `swarm(add)`/`swarm_wait` (`0` токенов на чистых ходах; fail-open на Q&A, финальных итогах и воркерах).
@@ -131,7 +131,7 @@ ln -sfn ~/Projects/gemini-mpm/ru ~/.gemini/config/plugins/agy-mpm-core
   - *Инженерия, форензика и память (`01`..`04`)*: `Knowledge-First Boot`, `Read-Once` (`Grep-Before-Read`, `read_anchors`), `Cache-First`, 5-фазная отладка, пайплайн траблшутинга прод-инцидентов (`Collector` с `LIMIT` и редакцией секретов -> `Validator/Analyst` -> `Strong Reviewer`, `🔴`), 6-пунктный `Visible Self-Check`, `FIFO`-память `memories.md` и ADR.
 - **`rules/20..28`** — предметные `glob`-правила (тесты и контракты, безопасный ограниченный параллелизм батчей и тестов `<=60%` CPU/RAM: явный `pytest -n <N>`, запрет голого `pytest -n auto`, `--maxWorkers=60%`, квота `1/K` на субагента, Python со `spawn`/`ProcessPoolExecutor`, TypeScript/Node.js, Kubernetes/Docker/Terraform/Shell, SQL/MongoDB и миграции, Go, Rust, JVM/.NET, Frontend UI), расходующие `0` токенов вне целевых файлов.
 - **`skills/kit-architecture/`** — слэш-скилл `/kit-architecture` + `4` справочника в `references/` (включая `stack-deep-dives.md` с базовыми инженерными привычками, деревом DI/скрипт + `asyncio`/Pydantic v2 для Python, MSRV + `tokio` + 4-командной планкой Rust, рантайм-валидацией + защитой от watch-режима + CWV для TS/React/Next, потребительскими интерфейсами + `-race` для Go и безопасным рефакторингом).
-- **`skills/kit-bootstrap/`** — слэш-скилл `/kit-bootstrap` (`--lite`, `--full`, `--migrate`, `--deep-kb`) + 8 русскоязычных шаблонов проектного адаптера (`resources/`) + гайд [`references/deep-kb-onboarding.md`](skills/kit-bootstrap/references/deep-kb-onboarding.md) (`v2.13.0`: `Index Surveyor` -> параллельные `Code Researchers` `<=60%` CPU/RAM -> `KB Editor` -> Раунд 1 `Fact Critic` + Раунд 2 слепой `Cold-Start Reader` & `Comprehension Assessor`) с авто-детектом `external_surfaces:` (`{{EXTERNAL_SURFACES}}`), сохранением скоростной матрицы моделей, матрицы `S1`/`S2`, пре-тюнинга ролей `/kit-roles`, протокола `Read-Once`, чеклиста `v2.3.0` – `v2.13.0` и подсказок `knowledge_refs`/`role_preset`/`read_anchors`.
+- **`skills/kit-bootstrap/`** — слэш-скилл `/kit-bootstrap` (`--lite`, `--full`, `--migrate`, `--deep-kb`) + 8 русскоязычных шаблонов проектного адаптера (`resources/`) + гайд [`references/deep-kb-onboarding.md`](skills/kit-bootstrap/references/deep-kb-onboarding.md) (`v2.13.0 – v2.14.0`: `Index Surveyor` -> параллельные `Code Researchers` `<=60%` CPU/RAM с `UNRESOLVED_AMBIGUITIES` -> адаптивный шлюз владельца `Phase 2.5` [`>=90%` тихий пропуск / 1 пакетный чекпоинт `2–5` пунктов, `[Verified by Owner YYYY-MM-DD]`] -> `KB Editor` -> Раунд 1 `Fact Critic` + Раунд 2 слепой `Cold-Start Reader` & `Comprehension Assessor` -> пост-`APPROVE` `BRIEF.md` и `DEEP-DIVE.md`) с авто-детектом `external_surfaces:` (`{{EXTERNAL_SURFACES}}`), сохранением скоростной матрицы моделей, матрицы `S1`/`S2`, пре-тюнинга ролей `/kit-roles`, протокола `Read-Once`, чеклиста `v2.3.0` – `v2.14.0` и подсказок `knowledge_refs`/`role_preset`/`read_anchors`.
 - **`skills/kit-handoff/`** — слэш-скилл `/kit-handoff` (`pause`, `resume`, `postmortem`) + шаблон `LATEST.template.md`.
 - **`skills/kit-orchestration/`** — скилл `/kit-orchestration` (`SKILL.md` + `references/tracks-4-5-6.md`, `references/swarm-and-teamwork.md`), вынесенный из `01`:
   - *Треки 4–6*: Деплой/Инфра (со стопом `Deploy Runner` и `frontier High` верификацией), Миграции/Бэкфиллы на `frontier High`, Глубокая кросс-репо/транскрипт-форензика (`Index Surveyor` + `search_targets.json`).
@@ -147,7 +147,7 @@ ln -sfn ~/Projects/gemini-mpm/ru ~/.gemini/config/plugins/agy-mpm-core
 
 ---
 
-## Миграция и обновление с версий до `v2.0` (`v1.x`) и `v2.0–v2.12` до `v2.13.0`
+## Миграция и обновление с версий до `v2.0` (`v1.x`) и `v2.0–v2.13` до `v2.14.0`
 
 ### Маршрут для пользователей устаревших версий (до `v2.0` / `v1.x` и `v2.0–v2.5`)
 Если вы обновляетесь с версий до `v2.0` (где ещё не было слоя Python и `hooks.json`, либо плагин был скопирован вручную без симлинка), следуйте пошаговому алгоритму:

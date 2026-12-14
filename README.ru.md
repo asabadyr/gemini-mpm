@@ -6,7 +6,7 @@
 
 **[🇬🇧 English](README.md) | [🇷🇺 Русский](README.ru.md)**
 
-`v2.13.0` · **Лицензия MIT** · **Нативные PreToolUse + Stop хуки и 0 строк внешних CLI-обёрток** · **Стартовый бюджет `~6.8K` токенов Ур. 1 (`~34.0%` лимита `20K`)** · **Редакции EN + RU**
+`v2.14.0` · **Лицензия MIT** · **Нативные PreToolUse + Stop хуки и 0 строк внешних CLI-обёрток** · **Стартовый бюджет `~6.8K` токенов Ур. 1 (`~34.0%` лимита `20K`)** · **Редакции EN + RU**
 
 ---
 
@@ -14,7 +14,7 @@
 
 - **Хуки и гарды безопасности (`hooks.json` + `scripts/`)**: `PreToolUse` Deletion Shield и гард `shell_heredoc_write` (`destructive-cmd-guard.py` с безопасной внутрикомандной очисткой `mktemp -d` и усилением `${TMPDIR:-/tmp}` / литеральных подкаталогов `/tmp`), детерминированный `Stop`-хук координатора `/swarm` (`swarm-stop-guard.py`), переносимый авто-пиннинг Python (`mpm-py`), zero-dependency Git-безопасность (`mpm-git-guard.py`: `snapshot`, `audit`, `restore`, `secret-scan`) и единый сессионный вотчдог `mpm-live-watch.py` (`--checkpoint`, `--after-epoch`, коды `10..20` вкл. скользящий `12: ERROR_LOOP`, гибридный `19: NO_WRITE_TILT`, `20: WRITE_REWRITE_LOOP` + `JUSTIFICATION_CHECK`).
 - **Адаптивные правила и оркестрация (`rules/00..04`, `20..28`)**: сжатые по методу Caveman базовые правила с 3 режимами оркестрации (`T0` inline, точный пиннинг моделей+effort в `teamwork`/`/swarm`, резервный `invoke_subagent`), отвод детерминированных правок 1–3 файлов мимо `teamwork`, tool-first эхо `open_board` + `swarm_pane` + ротация `>150K` в `/swarm`, единая матрица чувствительных доменов `S1`/`S2` (`frontier High`), условная фаза `Post-APPROVE Public Surface Sync` (`Zero-Waste Skip Gate`), предохранитель `T0 Circuit-Breaker`, `Promote-on-Review`, `Zero-Fix-On-Audit`, проактивная уборка субагентов и вложенные ссылки `conversation://`, ограниченный параллелизм `<=60%` CPU/RAM, `Read-Once`, `Knowledge-First Boot` и `9` языковых `glob`-пакетов (`20..28`) с `0` токенов в простое.
-- **Скиллы по требованию (`skills/`)**: `/kit-bootstrap` (`--lite`, `--full`, `--migrate`, `--deep-kb` с авто-детектом `external_surfaces:` и 2-раундовой верификацией БЗ), `/kit-architecture` (рефакторинг God-файлов и глубокие гайды по 12 стекам), `/kit-orchestration` (Треки 4–6: Деплой, Миграции/Бэкфиллы, Глубокая форензика + `/swarm` vs `teamwork`), `/kit-roles` (`10` переносимых контрактов `role_preset:` + рецепты `define_subagent`), `/kit-handoff` (очищенный `LATEST.md`) и `/kit-wiki-sync` (фоновая 3-агентная синхронизация вики с `Wiki Analyst` на `pro` + алиас `--init` для глубокого онбординга БЗ).
+- **Скиллы по требованию (`skills/`)**: `/kit-bootstrap` (`--lite`, `--full`, `--migrate`, `--deep-kb` с авто-детектом `external_surfaces:`, адаптивным шлюзом владельца `Phase 2.5`, 2-раундовой верификацией БЗ и пост-`APPROVE` `BRIEF.md` / `DEEP-DIVE.md`), `/kit-architecture` (рефакторинг God-файлов и глубокие гайды по 12 стекам), `/kit-orchestration` (Треки 4–6: Деплой, Миграции/Бэкфиллы, Глубокая форензика + `/swarm` vs `teamwork`), `/kit-roles` (`10` переносимых контрактов `role_preset:` + рецепты `define_subagent`), `/kit-handoff` (очищенный `LATEST.md`) и `/kit-wiki-sync` (фоновая 3-агентная синхронизация вики с `Wiki Analyst` на `pro` + алиас `--init` для глубокого онбординга БЗ).
 - **Контекстно-изолированные read-only критики (`agents/`)**: три субагента с маской инструментов (`code-critic.md`, `incident-verifier.md`, `security-auditor.md`), ограниченные инструментами чтения/проверки с нулевыми правами записи в репозиторий, фильтром уверенности `>=80%` и непредвзятым аудитом диффов и фактов.
 
 Поставляется с **нативными редакциями `EN` (корень) и `RU` (`./ru/`)**, переключаемыми одним симлинком (`./install.sh --lang en|ru`) без задвоения правил, с управлением в 1 клик через `/plugin`.
@@ -35,7 +35,7 @@ cd ~/Projects/gemini-mpm
 ```text
 /kit-bootstrap --migrate    # Миграция без потерь из GEMINI.md / CLAUDE.md / .cursorrules
 /kit-bootstrap --full       # Проектный адаптер для продакшен-сервисов, монорепо и K8s/облака
-/kit-bootstrap --deep-kb    # Глубокий онбординг БЗ (или /kit-wiki-sync --init) с 2-раундовой проверкой
+/kit-bootstrap --deep-kb    # Глубокий онбординг БЗ (или /kit-wiki-sync --init): шлюз владельца, 2 раунда и BRIEF/DEEP-DIVE
 /kit-bootstrap --lite       # Лёгкий адаптер для библиотек, CLI и небольших утилит
 /kit-architecture audit     # Поиск God-файлов (>400/600 LOC), копипаста и нарушений SOLID/OOP
 /kit-wiki-sync              # Фоновая синхронизация иерархической вики и доков (3 агента)
@@ -55,7 +55,7 @@ cd ~/Projects/gemini-mpm
 **Что происходит на самом первом шаге (до изменения любых файлов в проекте):**
 1. **Read-only сканирование (`0` записей в репозиторий)**: проверяет топологию `.git` vs мультирепо-зонтики `*/*/.git`, манифесты стека, `external_surfaces:`, `git log` и существующие файлы инструкций без изменения ни одного байта в репо.
 2. **Автоматическая защита существующих правил**: копирует все найденные правила в `scratch/rule-migration-backup/` и **автоматически переключает `--lite`/`--full` в `--migrate`**, чтобы старые правила никогда не затирались и не дублировались.
-3. **Одно подтверждение до записи (`ask_question`)**: показывает сводку сканирования/триажа и запрашивает **одно подтверждение** перед записью `GEMINI.md` / `.agents/` — а в режимах `--deep-kb` / `--init` сразу после каркаса запускает `Index Surveyor` -> параллельных `Code Researchers` -> `KB Editor` -> **Двухраундовую проверку (Раунд 1 Fact Critic против живого кода + Раунд 2 слепой Cold-Start Reader против Assessor)**.
+3. **Одно подтверждение до записи (`ask_question`)**: показывает сводку сканирования/триажа и запрашивает **одно подтверждение** перед записью `GEMINI.md` / `.agents/` — а в режимах `--deep-kb` / `--init` после каркаса запускает `Index Surveyor` -> параллельных `Code Researchers` -> **адаптивный шлюз владельца (`Phase 2.5`, тихий пропуск при уверенности `>=90%`)** -> `KB Editor` -> **Двухраундовую проверку (Раунд 1 Fact Critic против живого кода + Раунд 2 слепой Cold-Start Reader против Assessor)** -> **пост-`APPROVE` `BRIEF.md` и `DEEP-DIVE.md`**.
 
 ---
 
@@ -101,9 +101,9 @@ cd ~/Projects/gemini-mpm
 2. Из-за апстрим-бага маршрутизации поле `model:` во фронтматтере субагентов игнорировалось, требуя Python-хука `PreToolUse` (`model_tier_hook.py`).
 3. Субагенты были одноразовыми вызовами без сохранения состояния (перезагрузка `~95K` токенов на каждую правку по линтеру/тестам), а для мониторинга требовался отдельный Socket.IO + Svelte веб-сервер.
 
-**Google Antigravity решает оркестрацию, стейтфул-субагентов и слэш-UI нативно.** Вместо монолитной внешней Python CLI-обёртки и веб-сервера `agy-mpm-kit v2.13.0` опирается на нативные примитивы плагина плюс лёгкие zero-dependency хуки жизненного цикла (**`PreToolUse` Deletion Shield и гард `shell_heredoc_write`** `hooks.json` -> `scripts/mpm-py` -> `scripts/destructive-cmd-guard.py` и **`Stop` координаторский гард `/swarm`** -> `scripts/swarm-stop-guard.py`) и git-хелпер (`scripts/mpm-git-guard.py`):
+**Google Antigravity решает оркестрацию, стейтфул-субагентов и слэш-UI нативно.** Вместо монолитной внешней Python CLI-обёртки и веб-сервера `agy-mpm-kit v2.14.0` опирается на нативные примитивы плагина плюс лёгкие zero-dependency хуки жизненного цикла (**`PreToolUse` Deletion Shield и гард `shell_heredoc_write`** `hooks.json` -> `scripts/mpm-py` -> `scripts/destructive-cmd-guard.py` и **`Stop` координаторский гард `/swarm`** -> `scripts/swarm-stop-guard.py`) и git-хелпер (`scripts/mpm-git-guard.py`):
 
-| Механизм | `claude-mpm` (`v6.5+`) | `agy-mpm-kit` в Google Antigravity (`v2.13.0`) |
+| Механизм | `claude-mpm` (`v6.5+`) | `agy-mpm-kit` в Google Antigravity (`v2.14.0`) |
 |---|---|---|
 | **Загрузка правил до хода и прогрессивное раскрытие** | Python CLI-обёртка сборки промпта + скрипт `build-agent.py` | Нативная загрузка `GEMINI.md` / `.agents/rules/*.md` / `rules/` плагина с триггерами `always_on`, `model_decision`, `glob`, `manual` и `@[label](path)` |
 | **Маршрутизация моделей и песочниц субагентов** | Python-хук `PreToolUse` (`model_tier_hook.py`) | Нативный `invoke_subagent(Model="flash_lite"\|"flash"\|"pro"\|"inherit", Workspace="inherit"\|"branch"\|"share")` |
@@ -350,16 +350,24 @@ cd ~/Projects/gemini-mpm
 - **Усиление правил (`01-orchestration.md` + `kit-orchestration`)**: закрепляет порядок **Tool-First `open_board`** (`swarm(add)`/`swarm(model)`/`post_message` + `swarm_wait` в молчаливом шаге тулов ДО текста запуска + `open_board`), описывает нативный `swarm_monitor` как дополнительный эшелон защиты активных волн (с учётом окна засыпания `~15m`) и задаёт `🟡` порог ротации и эскалации `/swarm` (`>150K` токенов контекста, `~250–300` шагов или после компактации -> `/kit-handoff pause` + новый чат или `/compact` + координатор `<frontier-model> (High)`).
 - **Проактивная по-волновая уборка субагентов и вложенная видимость в `teamwork` (`v2.12.2`)**: устраняет обрезку `<CONTEXT_SUMMARY>` и UI-списка Subagents в Antigravity около `~20` записей и непрозрачность тишины `Sentinel` в `waiting_for_dependents` за счёт немедленной уборки отработавших не-rework субагентов через `manage_subagents(kill)` сразу после каждой волны/шлюза (и до `PROMOTE_MAKER`, плюс зачистки старых `idle`/`unspecified` при достижении `>= 10–15` записей), оставляя в живых ТОЛЬКО активных `running` воркеров или паузу под `WARM_FIX` и **никогда** не убивая активный `Sentinel` в `teamwork` с работающими внуками. Требует от `Sentinel`/`teamwork_orchestrator` выводить прямые ссылки `[Role](conversation://<child-id>)` на активных листовых воркеров/`code-critic`, предписывает при статус-запросах во время тишины `Sentinel` в `waiting_for_dependents` инспектировать транскрипты потомков (`[Leaf Role](conversation://<id>)` + таймстамп последнего шага) и рекомендует нативный `/swarm` (`open_board`), когда важна живая UI-видимость параллельных воркеров.
 
-### 30. Глубокий первичный онбординг БЗ и обязательная двухраундовая проверка (`/kit-bootstrap --deep-kb` и `/kit-wiki-sync --init`) (`v2.13.0`)
-Решает проблему холодного онбординга крупных существующих кодовых баз с нулевой предыдущей документацией или памятью ИИ с помощью структурированного мультиагентного пайплайна и **обязательного двухраундового шлюза проверки фактов и слепого понимания**:
-- **Фазы 0–3 — Обзор, ограниченный анализ срезов и иерархический синтез**:
+### 30. Глубокий первичный онбординг БЗ и обязательная двухраундовая проверка (`/kit-bootstrap --deep-kb` и `/kit-wiki-sync --init`) (`v2.13.0 – v2.14.0`)
+Решает проблему холодного онбординга крупных существующих кодовых баз с нулевой предыдущей документацией или памятью ИИ с помощью структурированного мультиагентного пайплайна, **адаптивного шлюза подтверждения с владельцем домена**, **обязательного двухраундового шлюза проверки фактов и слепого понимания** и **пост-`APPROVE` человекочитаемых документов**:
+- **Фазы 0–2 — Обзор и ограниченный анализ срезов**:
   1. *Фаза 0 (Каркас и Git-топология)*: разворачивает `--full`/`--migrate` при отсутствии и фиксирует `.git`-топологию (`mpm-git-guard snapshot` или `Workspace="share"` vs `"inherit"` в зонтичных мультирепо).
   2. *Фаза 1 (`Index Surveyor`, `flash High`)*: выполняет строго ограниченное обнаружение через `rg`/манифесты (без многомегабайтных чтений) и формирует очищенный от секретов `kb_map.json` с `3–8` непересекающимися срезами подсистем.
-  3. *Фаза 2 (Параллельные `Code Researchers`, `<=60%` CPU/RAM)*: анализирует срезы (`S1`-критичные срезы залочены на `pro High`) по `Read-Once`, записывая `slice_<k>.md` со ссылками `file:line` в живом коде с последующей по-волновой уборкой воркеров.
-  4. *Фаза 3 (`KB Editor`)*: синтезирует `.agents/knowledge/{architecture/,services/,00-INDEX.md,memories.md}` (`<24 KB` на файл, 5-секционная FIFO-память `memories.md <=4 KB`, матрица хронологического авторитета) и очищает `GEMINI.md` (`0` YAML-фронтматтера, `0` дублирования правил ядра).
-- **Фаза 4 — Обязательная двухраундовая проверка (`Zero-Fix-On-Audit`, `🔴`)**:
-  * **Раунд 1 (`Fact Critic`, `code-critic` `pro High` против живого кода)**: непредвзятая проверка цитированных путей, символов, портов, команд, 100% покрытия срезов, лимитов `<24 KB`/`<=4 KB` и `secret-scan`. Любой `BLOCK` возвращается строго в `KB Editor` (`pro High`) до `APPROVE`.
-  * **Раунд 2 (`Cold-Start Reader` + `Comprehension Assessor`)**: запускает **строго завязанного вслепую `Cold-Start Reader` (`flash Medium`)**, которому запрещено читать исходный код, тесты, инфру, `git log` и `<scratch>/` — он читает ТОЛЬКО `GEMINI.md`/правила/БЗ, отвечая на 5 сквозных вопросов (жизненный цикл, топ-3 ловушки, сборка/тест/деплой, размещение фич и синхронизация, `COMPREHENSION_GAPS`). `Comprehension Assessor` (`code-critic` `pro High`) оценивает соблюдение «слепоты» и точность ментальной модели против живого кода; при `BLOCK` (`UNDERSTANDING_GAP`) заражённый Reader немедленно убивается, уточнения идут в `KB Editor` (`pro High`) -> Раунд 1 дельта-аудит -> **новый чистый Reader** до тех пор, пока **оба раунда не выдадут `APPROVE`**.
+  3. *Фаза 2 (Параллельные `Code Researchers`, `<=60%` CPU/RAM)*: анализирует срезы (`S1`-критичные срезы залочены на `pro High`) по `Read-Once` без прерываний пользователя во время скана, логируя неразрешимые вопросы в `## UNRESOLVED_AMBIGUITIES` (`DEAD_VS_LIVE`, `UNDOCUMENTED_WHY`, `EXTERNAL_CONTRACT`, `OWNERSHIP_BOUNDARY`) внутри `slice_<k>.md` с последующей по-волновой уборкой воркеров.
+- **Фаза 2.5 — Адаптивный шлюз подтверждения с владельцем домена (`v2.14.0`)**:
+  * Дедуплицирует `## UNRESOLVED_AMBIGUITIES` по всем срезам Волны 1 до записи `KB Editor`: **тихо пропускает (`0` вопросов)** при общей уверенности `>= 90%` либо выводит **1 пакетный чекпоинт подтверждения (`2–5` пунктов)** при пробелах `< 90%`.
+  * Подтверждённые ответы помечаются в `.agents/knowledge/` тегом **`[Verified by Owner YYYY-MM-DD]`** (учитываются в Раунде 1, если не противоречат живому коду; в Раунде 2 допустимо `<=1` уточняющее обращение при отсутствии внешнего контекста).
+- **Фазы 3–4 — Иерархический синтез и обязательная двухраундовая проверка (`Zero-Fix-On-Audit`, `🔴`)**:
+  1. *Фаза 3 (`KB Editor`)*: синтезирует `.agents/knowledge/{architecture/,services/,00-INDEX.md,memories.md}` (`<24 KB` на файл, 5-секционная FIFO-память `memories.md <=4 KB`, матрица хронологического авторитета) и очищает `GEMINI.md` (`0` YAML-фронтматтера, `0` дублирования правил ядра).
+  2. *Раунд 1 (`Fact Critic`, `code-critic` `pro High` против живого кода)*: непредвзятая проверка цитированных путей, символов, портов, команд, арбитраж `[Verified by Owner]`, 100% покрытие срезов, лимиты `<24 KB`/`<=4 KB` и `secret-scan`. Любой `BLOCK` возвращается строго в `KB Editor` (`pro High`) до `APPROVE`.
+  3. *Раунд 2 (`Cold-Start Reader` + `Comprehension Assessor`)*: запускает **строго завязанного вслепую `Cold-Start Reader` (`flash Medium`)**, читающего ТОЛЬКО `GEMINI.md`/правила/БЗ (без доступа к коду, тестам, инфре, `git log` и `<scratch>/`), для ответа на 5 сквозных вопросов. `Comprehension Assessor` (`code-critic` `pro High`) оценивает соблюдение «слепоты» и точность ментальной модели против живого кода; при `BLOCK` (`UNDERSTANDING_GAP`) заражённый Reader немедленно убивается, уточнения (`+ <=1` опциональное уточнение у владельца) идут в `KB Editor` (`pro High`) -> Раунд 1 дельта-аудит -> **новый чистый Reader**, пока **оба раунда не выдадут `APPROVE`**.
+- **Фаза 5 — Два пост-`APPROVE` человекочитаемых документа (`v2.14.0`)**:
+  * **Жёсткий шлюз**: запускается строго **ПОСЛЕ получения `APPROVE` от ОБОИХ раундов (1 и 2)** через `KB Editor` (`Zero-Fix-On-Audit`), создавая два итоговых документа со штампом `> Generated from verified KB: YYYY-MM-DD`, регистрацией в `00-INDEX.md` и лимитом **`<24,000 B`** каждый:
+    - **`.agents/knowledge/BRIEF.md`** *(Executive & Architecture Brief)*: суть домена, карта подсистем (live vs legacy), основной стек и паттерны, главные Red Lines и канонические команды запуска/тестов/деплоя.
+    - **`.agents/knowledge/DEEP-DIVE.md`** *(Послойный системный гайд)*: типы сервисов и точки входа, слой данных/состояния, внешние интеграции, сквозные E2E-потоки и эксплуатационные нюансы.
+  * Финальный отчёт пользователю **начинается со ссылок на `BRIEF.md`, `DEEP-DIVE.md` и `00-INDEX.md`**, а не со свалки сырых файлов БЗ.
 
 ---
 
@@ -412,7 +420,7 @@ flowchart TD
 | **Ядро (Ур. 1)** | `rules/01-orchestration.md` | `always_on` | `22,262 B` (`22.3 KB`) | Загружен на старте *(сжато с `23.8 KB`!)* |
 | **Ядро (Ур. 1)** | `rules/02-code-debug-and-critic.md` | `model_decision` | `19,299 B` (`19.3 KB`) | Описание на старте, тело по задаче *(сжато с `23.0 KB`!)* |
 | **Ядро (Ур. 1)** | `rules/03-analytical-forensics.md` | `model_decision` | `14,265 B` (`14.3 KB`) | Описание на старте, тело по задаче *(сжато с `20.1 KB`!)* |
-| **Ядро (Ур. 1)** | `rules/04-memory-knowledge-adr.md` | `model_decision` | `11,494 B` (`11.5 KB`) | Описание на старте, тело по задаче |
+| **Ядро (Ур. 1)** | `rules/04-memory-knowledge-adr.md` | `model_decision` | `12,725 B` (`12.7 KB`) | Описание на старте, тело по задаче |
 | **Домены (Ур. 1)** | `rules/20-domain-tests-and-contracts.md` | `glob` *(тестовые файлы)* | `9,145 B` (`9.1 KB`) | **`0`** в простое |
 | **Домены (Ур. 1)** | `rules/21-domain-python.md` | `glob` (`*.py`, `pyproject.toml`) | `5,986 B` (`6.0 KB`) | **`0`** в простое |
 | **Домены (Ур. 1)** | `rules/22-domain-typescript-node.md` | `glob` (`*.ts`, `*.tsx`, `*.js`) | `4,723 B` (`4.7 KB`) | **`0`** в простое |
@@ -425,13 +433,13 @@ flowchart TD
 | **Скиллы (Ур. 1)** | `skills/kit-orchestration/SKILL.md` (+ 2 справочника) | `/kit-orchestration` / по требованию | `13,338 B` (`13.3 KB`) | Только метаданные на старте |
 | **Скиллы (Ур. 1)** | `skills/kit-roles/SKILL.md` (+ 10 пресетов ролей) | `/kit-roles` / по требованию | `13,876 B` (`13.9 KB`) | Только метаданные на старте |
 | **Скиллы (Ур. 1)** | `skills/kit-architecture/SKILL.md` (+ 4 справочника) | Слэш `/kit-architecture` | `10,679 B` (`10.7 KB`) | Только метаданные на старте |
-| **Скиллы (Ур. 1)** | `skills/kit-bootstrap/SKILL.md` (+ 8 шаблонов и 1 гайд) | Слэш `/kit-bootstrap` | `44,250 B` (`44.3 KB`) | Только метаданные на старте |
+| **Скиллы (Ур. 1)** | `skills/kit-bootstrap/SKILL.md` (+ 8 шаблонов и 1 гайд) | Слэш `/kit-bootstrap` | `45,430 B` (`45.4 KB`) | Только метаданные на старте |
 | **Скиллы (Ур. 1)** | `skills/kit-handoff/SKILL.md` (+ 1 шаблон) | Слэш `/kit-handoff` | `7,098 B` (`7.1 KB`) | Только метаданные на старте |
-| **Скиллы (Ур. 1)** | `skills/kit-wiki-sync/SKILL.md` | Слэш `/kit-wiki-sync` | `9,803 B` (`9.8 KB`) | Только метаданные на старте |
+| **Скиллы (Ур. 1)** | `skills/kit-wiki-sync/SKILL.md` | Слэш `/kit-wiki-sync` | `10,258 B` (`10.3 KB`) | Только метаданные на старте |
 | **Агент (Ур. 1)** | `agents/code-critic.md` | Субагент `code-critic` | `19,004 B` (`19.0 KB`) | Описание в реестре субагентов |
 | **Агент (Ур. 1)** | `agents/incident-verifier.md` | Субагент `incident-verifier` | `5,198 B` (`5.2 KB`) | Описание в реестре субагентов |
 | **Агент (Ур. 1)** | `agents/security-auditor.md` | Субагент `security-auditor` | `5,176 B` (`5.2 KB`) | Описание в реестре субагентов |
-| **Фоллбэк (Ур. 1)** | `extras/manual-rules-fallback/90..92` | `manual` (`@90...`, `@91...`, `@92...`) | `24,943 B` *(3 файла)* | **`0`** в простое |
+| **Фоллбэк (Ур. 1)** | `extras/manual-rules-fallback/90..92` | `manual` (`@90...`, `@91...`, `@92...`) | `25,234 B` *(3 файла: `14,292 + 4,167 + 6,775`)* | **`0`** в простое |
 | **Адаптер (Ур. 2)** | `<repo>/GEMINI.md` *(или `AGENTS.md`)* | Plain MD (`always_on`) | `~1.8–3.8 KB` | Загружен на старте |
 | **Адаптер (Ур. 2)** | `.agents/rules/10-project-operations.md` | `model_decision` *(`--full`)* | `~2.0–5.0 KB` | Описание на старте, тело по задаче |
 | **Адаптер (Ур. 2)** | `.agents/rules/11-project-confidentiality.md` | `always_on` *(опционально)* | `~1.1–1.5 KB` | Загружен на старте *(опц.)* |
@@ -573,11 +581,11 @@ Antigravity запускает хуки жизненного цикла `PreTool
 - **Что происходит на самом первом шаге (до изменения любых файлов проекта)**:
   1. **Read-only сканирование**: проверяет топологию `.git` vs мультирепо-зонтики `*/*/.git`, манифесты стека (`package.json`, `pyproject.toml`, `go.mod`, `Cargo.toml`), `external_surfaces:`, `git log` и существующие файлы инструкций (`0` записей в репо).
   2. **Авто-защита существующих правил**: копирует все найденные файлы инструкций/правил в `scratch/rule-migration-backup/` и **автоматически переключает `--lite`/`--full` на `--migrate`**, исключая случайную перезапись.
-  3. **Одно подтверждение до записи (`ask_question`)**: показывает сводку сканирования/триажа и спрашивает один раз перед записью `GEMINI.md` / `.agents/` — а при `--deep-kb`/`--init` сразу после каркаса запускает `Index Surveyor` -> параллельных `Code Researchers` -> `KB Editor` -> **Двухраундовую проверку (Раунд 1 Fact Critic против живого кода + Раунд 2 слепой Cold-Start Reader против Assessor)**.
+  3. **Одно подтверждение до записи (`ask_question`)**: показывает сводку сканирования/триажа и спрашивает один раз перед записью `GEMINI.md` / `.agents/` — а при `--deep-kb`/`--init` после каркаса запускает `Index Surveyor` -> параллельных `Code Researchers` -> **адаптивный шлюз владельца (`Phase 2.5`)** -> `KB Editor` -> **Двухраундовую проверку (Раунд 1 Fact Critic против живого кода + Раунд 2 слепой Cold-Start Reader против Assessor)** -> **пост-`APPROVE` `BRIEF.md` и `DEEP-DIVE.md`**.
 - **Режимы инициализации**:
   - **`/kit-bootstrap --lite`** *(~90 сек — библиотеки, CLI-утилиты, `<5` модулей)*: создаёт лаконичный `GEMINI.md` без YAML-фронтматтера (`~1.8 KB`), предзаполненный `.agents/knowledge/memories.md` и добавляет `.agents/handoffs/` и `.agents/teamwork/` в `.gitignore`.
   - **`/kit-bootstrap --full`** *(~90 сек — продакшен-сервисы, монорепо, зонтичные мультирепо, K8s/облако)*: дополнительно создаёт `.agents/rules/10-project-operations.md` (`model_decision` — убирает CI/CD, деплой в K8s, карты неймспейсов и скрипты секретов из обычных кодовых ходов), опциональный `.agents/rules/11-project-confidentiality.md` (`always_on`) и каркас базы знаний `.agents/knowledge/{00-INDEX.md, active-tasks.md, postmortems.md}`.
-  - **`/kit-bootstrap --deep-kb`** *(алиас `/kit-wiki-sync --init` — кодовые базы без предыдущих доков ИИ)*: сначала разворачивает `--full`/`--migrate` при отсутствии, затем выполняет [`ru/skills/kit-bootstrap/references/deep-kb-onboarding.md`](ru/skills/kit-bootstrap/references/deep-kb-onboarding.md) (`Index Surveyor` -> `Code Researchers` -> `KB Editor` -> Раунд 1 Fact Critic + Раунд 2 слепой Cold-Start Reader & Assessor).
+  - **`/kit-bootstrap --deep-kb`** *(алиас `/kit-wiki-sync --init` — кодовые базы без предыдущих доков ИИ)*: сначала разворачивает `--full`/`--migrate` при отсутствии, затем выполняет [`ru/skills/kit-bootstrap/references/deep-kb-onboarding.md`](ru/skills/kit-bootstrap/references/deep-kb-onboarding.md) (`Index Surveyor` -> `Code Researchers` + `UNRESOLVED_AMBIGUITIES` -> `Phase 2.5` адаптивный шлюз владельца -> `KB Editor` -> Раунд 1 Fact Critic + Раунд 2 слепой Cold-Start Reader & Assessor -> пост-`APPROVE` `BRIEF.md` и `DEEP-DIVE.md`).
 
 ### 7.2 Бесшовная миграция существующих репозиториев (`/kit-bootstrap --migrate`)
 
@@ -615,10 +623,10 @@ Antigravity запускает хуки жизненного цикла `PreTool
 | Сжатие контекста длинной сессии (отлично работает в паре с `/kit-handoff pause`) | `/compact` |
 | Закрепление важного исправления в виде переиспользуемого скилла или правила | `/learn` |
 
-### 7.6 Обновление и миграция существующих установок (версии до v2.0 v1.x / v2.0–v2.12 -> v2.13.0)
+### 7.6 Обновление и миграция существующих установок (версии до v2.0 v1.x / v2.0–v2.13 -> v2.14.0)
 
 #### Пошаговый маршрут миграции для пользователей версий до `v2.0` (`v1.x`)
-В версиях до `v2.0` (`v1.x`) отсутствовал слой Python, плагин мог быть скопирован в каталог конфигурации вручную без симлинка, а хуки жизненного цикла `hooks.json` ещё не поддерживались. Следуйте проверенному 4-шаговому маршруту для безопасного перехода на `v2.13.0`:
+В версиях до `v2.0` (`v1.x`) отсутствовал слой Python, плагин мог быть скопирован в каталог конфигурации вручную без симлинка, а хуки жизненного цикла `hooks.json` ещё не поддерживались. Следуйте проверенному 4-шаговому маршруту для безопасного перехода на `v2.14.0`:
 
 1. **Получите актуальный релиз**:
    ```bash
@@ -653,7 +661,7 @@ Antigravity запускает хуки жизненного цикла `PreTool
 |---|---|---|
 | **Глобальный плагин (`00..04`, `20..28`, `hooks.json`, `scripts/`, `agents/`, `/kit-*`)** | **Да** *(если подключён симлинком через `./install.sh`)* | Выполните `git pull --ff-only` в клоне `gemini-mpm` (или `./install.sh --force`, если копировали папку без симлинка; проверить: `./install.sh --status`, подтвердив `Hook Guard: ACTIVE` и запиненный Python). Для Режима D обновите скопированные плейбуки `90..92`. |
 | **Хуки жизненного цикла `PreToolUse` и `Stop` (`hooks.json` -> `scripts/mpm-py`)** | **Сразу же** | **Активны сразу** через `./scripts/mpm-py` без изменения файлов репозитория и без конфликтов с проектными виртуальными окружениями (`Python >= 3.8` stdlib):<br>• `PreToolUse` (`destructive-cmd-guard.py`): автоматически перехватывает `run_command` во всех сессиях и дочерних субагентах; включает фиксы `v2.3.1` против ложных `parse_failure` (`#`, `\`, `<<EOF`, bash-массивы, безопасные glob `/tmp/prefix_*`), патчи `v2.11.1` для `${TMPDIR:-/tmp}` и паритета кавычек heredoc, а также `v2.12.1` (сохранение инлайн `VAR="$VAR"` + отслеживание литеральных подкаталогов `/tmp`).<br>• `Stop` (`swarm-stop-guard.py`, `v2.12.0`): страхует выходы `NO_TOOL_CALL` координатора `/swarm` от пропущенных вызовов `swarm(add)`/`swarm_wait` (`0` токенов на чистых ходах; fail-open на Q&A/итогах/воркерах). |
-| **Уже настроенные проекты (`GEMINI.md`, `.gitignore`)** | **Нет** *(локальные файлы репозитория остаются на версии установки)* | Откройте проект и запустите **`/kit-bootstrap --migrate`** — сохранит бэкап в `scratch/`, добавит `.agents/teamwork/` в `.gitignore` и без потерь обновит `GEMINI.md`:<br>• **Ядро и безопасность (`v2.3–v2.6`)**: `PreToolUse` Deletion Shield и гард `shell_heredoc_write`, переносимый `mpm-py`, `mpm-git-guard` (`snapshot`/`audit`/`restore`), `Read-Once`, локальные коммиты `teamwork` без push, Contract-First `DISPATCH`, замороженные `acceptance_checks`, шлюз `T1` opt-in, `Zero-Fix-On-Audit`, фоновый `/kit-wiki-sync` (`04` §5), подсказки `Send Now` (`Alt+M`) / `/btw` / `Cmd+D` для Queue Mode, `Background Task Drain`, `T0 Circuit-Breaker`, `Deploy/Verify Runner` и запрет редиректов `code-critic` в репо.<br>• **Пайплайны, роли и вотчдог (`v2.7–v2.10`)**: облегчённый пайплайн прод-инцидентов (`Collector -> Validator/Analyst -> Strong Reviewer`), единая матрица `S1`/`S2` (`<frontier-model> (High)`), `/kit-orchestration` (Треки 4–6), отвод 1–3 файлов мимо `teamwork`, `/swarm` `open_board` echo + `swarm_pane`, `Wiki Analyst pro`, `/kit-roles` (`role_preset:` + `incident-verifier` и `security-auditor`), глубокие стековые пакеты `/kit-architecture`, единый сессионный `mpm-live-watch` (`--checkpoint`, `--after-epoch`, коды `10..20` вкл. скользящий `12` и `20: WRITE_REWRITE_LOOP`) + `JUSTIFICATION_CHECK` и ограниченный параллелизм `<=60%` CPU/RAM с квотой `1/K`.<br>• **Публичные поверхности, `/swarm`, уборка и Deep KB (`v2.11–v2.13.0`)**: авто-детект `external_surfaces:` и условная фаза `Post-APPROVE Public Surface Sync` (`Zero-Waste Skip Gate` -> `public-surface-sync.md`), `/swarm` `Stop`-хук + `tool-first` порядок `open_board` + эшелонированный `swarm_monitor` + ротация `>150K`, проактивная уборка субагентов после каждой волны / при `>=10–15` записях (кроме активного `Sentinel` в `teamwork`), вложенные листовые ссылки `conversation://`, а также **`v2.13.0` глубокий онбординг БЗ (`/kit-bootstrap --deep-kb` / `/kit-wiki-sync --init`)** через `Index Surveyor -> Code Researchers -> KB Editor` с обязательной двухраундовой проверкой `Fact Critic` + слепого `Cold-Start Reader`. |
+| **Уже настроенные проекты (`GEMINI.md`, `.gitignore`)** | **Нет** *(локальные файлы репозитория остаются на версии установки)* | Откройте проект и запустите **`/kit-bootstrap --migrate`** — сохранит бэкап в `scratch/`, добавит `.agents/teamwork/` в `.gitignore` и без потерь обновит `GEMINI.md`:<br>• **Ядро и безопасность (`v2.3–v2.6`)**: `PreToolUse` Deletion Shield и гард `shell_heredoc_write`, переносимый `mpm-py`, `mpm-git-guard` (`snapshot`/`audit`/`restore`), `Read-Once`, локальные коммиты `teamwork` без push, Contract-First `DISPATCH`, замороженные `acceptance_checks`, шлюз `T1` opt-in, `Zero-Fix-On-Audit`, фоновый `/kit-wiki-sync` (`04` §5), подсказки `Send Now` (`Alt+M`) / `/btw` / `Cmd+D` для Queue Mode, `Background Task Drain`, `T0 Circuit-Breaker`, `Deploy/Verify Runner` и запрет редиректов `code-critic` в репо.<br>• **Пайплайны, роли и вотчдог (`v2.7–v2.10`)**: облегчённый пайплайн прод-инцидентов (`Collector -> Validator/Analyst -> Strong Reviewer`), единая матрица `S1`/`S2` (`<frontier-model> (High)`), `/kit-orchestration` (Треки 4–6), отвод 1–3 файлов мимо `teamwork`, `/swarm` `open_board` echo + `swarm_pane`, `Wiki Analyst pro`, `/kit-roles` (`role_preset:` + `incident-verifier` и `security-auditor`), глубокие стековые пакеты `/kit-architecture`, единый сессионный `mpm-live-watch` (`--checkpoint`, `--after-epoch`, коды `10..20` вкл. скользящий `12` и `20: WRITE_REWRITE_LOOP`) + `JUSTIFICATION_CHECK` и ограниченный параллелизм `<=60%` CPU/RAM с квотой `1/K`.<br>• **Публичные поверхности, `/swarm`, уборка и Deep KB (`v2.11–v2.14.0`)**: авто-детект `external_surfaces:` и условная фаза `Post-APPROVE Public Surface Sync` (`Zero-Waste Skip Gate` -> `public-surface-sync.md`), `/swarm` `Stop`-хук + `tool-first` порядок `open_board` + эшелонированный `swarm_monitor` + ротация `>150K`, проактивная уборка субагентов после каждой волны / при `>=10–15` записях (кроме активного `Sentinel` в `teamwork`), вложенные листовые ссылки `conversation://`, а также **`v2.13.0 – v2.14.0` глубокий онбординг БЗ (`/kit-bootstrap --deep-kb` / `/kit-wiki-sync --init`)** (`Index Surveyor` -> `Code Researchers` + `UNRESOLVED_AMBIGUITIES` -> адаптивный шлюз владельца `Phase 2.5` [тихий пропуск `>=90%` / 1 пакетный чекпоинт `2–5` пунктов] -> `KB Editor` -> обязательная двухраундовая проверка `Fact Critic` + слепого `Cold-Start Reader` & `Assessor` -> пост-`APPROVE` `BRIEF.md` и `DEEP-DIVE.md`). |
 | **Старые длинные чаты и ветки worktree** | Правила перечитываются на следующем ходе | В длинном старом чате выполните `/compact` (или откройте новый чат); в долгоживущие ветки `git worktree` подлейте `main` по готовности обновить `GEMINI.md`. |
 
 ---
@@ -663,7 +671,7 @@ Antigravity запускает хуки жизненного цикла `PreTool
 ```text
 gemini-mpm/
 ├── pyproject.toml                                  # Метаданные пакета Python (Python >=3.8, опциональные dev-зависимости)
-├── plugin.json                                     # Манифест EN-плагина (agy-mpm-core v2.13.0)
+├── plugin.json                                     # Манифест EN-плагина (agy-mpm-core v2.14.0)
 ├── hooks.json                                      # Хуки PreToolUse Deletion Shield и Stop /swarm (через ./scripts/mpm-py)
 ├── install.sh                                      # Установщик и переключатель (--lang, --python, --venv, --no-pin, --status, --doctor, --migrate, --check-projects, --uninstall, --force)
 ├── LICENSE                                         # Лицензия MIT + атрибуция концепций claude-mpm
@@ -707,7 +715,7 @@ gemini-mpm/
 │   │   └── references/                             # SOLID/паттерны, рефакторинг <=200 LOC, 12 стеков и stack-deep-dives.md
 │   ├── kit-bootstrap/
 │   │   ├── SKILL.md                                # /kit-bootstrap [--lite | --full | --migrate | --deep-kb]
-│   │   ├── references/deep-kb-onboarding.md        # Двухраундовый гайд глубокого онбординга БЗ (Fact Critic + Cold-Start)
+│   │   ├── references/deep-kb-onboarding.md        # Гайд глубокого онбординга БЗ (Шлюз владельца, Fact Critic + Cold-Start, BRIEF/DEEP-DIVE)
 │   │   └── resources/                              # Шаблоны GEMINI.{lite,full}.md, 10/11 правил и базы знаний knowledge/*
 │   ├── kit-handoff/
 │   │   ├── SKILL.md                                # /kit-handoff [pause | resume | postmortem]
@@ -731,7 +739,7 @@ gemini-mpm/
 │       └── 92-playbook-architecture.md
 └── ru/                                             # Полная автономная русская редакция плагина (--lang ru)
     ├── README.md                                   # Краткий старт и гид по Python-рантайму русской редакции
-    ├── plugin.json                                 # Манифест RU-плагина (agy-mpm-core-ru v2.13.0)
+    ├── plugin.json                                 # Манифест RU-плагина (agy-mpm-core-ru v2.14.0)
     ├── hooks.json                                  # Хуки PreToolUse Deletion Shield (--lang ru) и Stop /swarm (swarm-stop-guard.py)
     ├── scripts -> ../scripts                       # Симлинк на общие скрипты (чистый Python stdlib и mpm-py)
     ├── assets/logo.svg

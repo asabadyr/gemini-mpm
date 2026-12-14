@@ -4324,31 +4324,31 @@ class TestSwarmStopGuard(unittest.TestCase):
 
 
 class TestDeepKbOnboardingContract(unittest.TestCase):
-    """Verify v2.13.0 metadata, installer compatibility, and Deep KB Onboarding EN contracts."""
+    """Verify v2.14.0 metadata, installer compatibility, and Deep KB Onboarding EN + RU contracts."""
 
-    def test_v2130_version_metadata_and_installer_compatibility(self):
-        """(1) plugin.json, pyproject.toml, and install.sh align on 2.13.0 without breaking legacy repos."""
+    def test_v2140_version_metadata_and_installer_compatibility(self):
+        """(1) plugin.json, pyproject.toml, and install.sh align on 2.14.0 without breaking legacy repos."""
         with open(os.path.join(REPO_DIR, "plugin.json"), "r", encoding="utf-8") as f:
             plugin_data = json.load(f)
-        self.assertEqual(plugin_data.get("version"), "2.13.0")
+        self.assertEqual(plugin_data.get("version"), "2.14.0")
         desc = plugin_data.get("description", "")
-        self.assertIn("--deep-kb", desc)
-        self.assertIn("/kit-wiki-sync --init", desc)
-        self.assertIn("Cold-Start", desc)
+        for token in ("--deep-kb", "/kit-wiki-sync --init", "Cold-Start", "Adaptive Domain-Owner", "BRIEF.md", "DEEP-DIVE.md"):
+            self.assertIn(token, desc)
 
         with open(os.path.join(REPO_DIR, "pyproject.toml"), "r", encoding="utf-8") as f:
             pyproject_src = f.read()
-        self.assertIn('version = "2.13.0"', pyproject_src)
+        self.assertIn('version = "2.14.0"', pyproject_src)
 
         with open(INSTALL_SCRIPT, "r", encoding="utf-8") as f:
             install_src = f.read()
-        self.assertIn("v2.13.0", install_src)
-        self.assertNotIn("2.12.2", install_src)
+        self.assertIn("v2.14.0", install_src)
+        self.assertNotIn("2.13.0", install_src)
 
         with tempfile.TemporaryDirectory() as tmp_dir:
             repo_v212 = os.path.join(tmp_dir, "legacy_v212")
-            repo_v213 = os.path.join(tmp_dir, "fresh_v213")
-            for rdir, ver in ((repo_v212, "v2.12.2"), (repo_v213, "v2.13.0")):
+            repo_v213 = os.path.join(tmp_dir, "legacy_v213")
+            repo_v214 = os.path.join(tmp_dir, "fresh_v214")
+            for rdir, ver in ((repo_v212, "v2.12.2"), (repo_v213, "v2.13.0"), (repo_v214, "v2.14.0")):
                 os.makedirs(rdir, exist_ok=True)
                 with open(os.path.join(rdir, ".gitignore"), "w", encoding="utf-8") as f:
                     f.write(".agents/teamwork/\n.agents/handoffs/\n")
@@ -4356,47 +4356,74 @@ class TestDeepKbOnboardingContract(unittest.TestCase):
                     f.write(f"# Sample Project Adapter (`agy-mpm-core {ver}`)\n")
 
             p = subprocess.run(
-                [INSTALL_SCRIPT, "--check-projects", repo_v212, repo_v213],
+                [INSTALL_SCRIPT, "--check-projects", repo_v212, repo_v213, repo_v214],
                 capture_output=True,
                 text=True,
             )
             self.assertEqual(p.returncode, 0, p.stderr)
-            self.assertIn("Checking Projects for Antigravity v2.13.0 Compatibility", p.stdout)
+            self.assertIn("Checking Projects for Antigravity v2.14.0 Compatibility", p.stdout)
             self.assertIn(f"[OK]    {repo_v212}", p.stdout)
             self.assertIn(f"[OK]    {repo_v213}", p.stdout)
+            self.assertIn(f"[OK]    {repo_v214}", p.stdout)
             self.assertIn("All inspected projects are up to date.", p.stdout)
             self.assertNotIn("[STALE]", p.stdout)
+        with open(os.path.join(REPO_DIR, "ru", "plugin.json"), "r", encoding="utf-8") as f:
+            ru_plugin = json.load(f)
+        self.assertEqual(plugin_data["version"], ru_plugin["version"])
+        self.assertEqual(ru_plugin["version"], "2.14.0")
 
-    def test_v2130_deep_kb_en_contract(self):
+    def test_v2140_deep_kb_en_contract(self):
         """(2) Verify EN skill routing, rule 04 size/section, fallback playbook, and deep-kb-onboarding.md."""
-        # NOTE (Wave 2 RU parity): add test_v2130_deep_kb_ru_parity here once ru/ parity files are generated.
+        import re
+
         bootstrap_path = os.path.join(REPO_DIR, "skills", "kit-bootstrap", "SKILL.md")
         with open(bootstrap_path, "r", encoding="utf-8") as f:
             bootstrap_src = f.read()
-        self.assertIn("--deep-kb", bootstrap_src)
-        self.assertIn("deep-kb-onboarding.md", bootstrap_src)
+        for token in ("--deep-kb", "deep-kb-onboarding.md", "UNRESOLVED_AMBIGUITIES", "Phase 2.5", "[Verified by Owner YYYY-MM-DD]", "BRIEF.md", "DEEP-DIVE.md"):
+            self.assertIn(token, bootstrap_src)
 
         wiki_sync_path = os.path.join(REPO_DIR, "skills", "kit-wiki-sync", "SKILL.md")
         with open(wiki_sync_path, "r", encoding="utf-8") as f:
             wiki_sync_src = f.read()
-        self.assertIn("--init", wiki_sync_src)
-        self.assertIn("deep-kb-onboarding.md", wiki_sync_src)
+        for token in ("--init", "deep-kb-onboarding.md", "UNRESOLVED_AMBIGUITIES", "Phase 2.5", "[Verified by Owner YYYY-MM-DD]", "BRIEF.md", "DEEP-DIVE.md"):
+            self.assertIn(token, wiki_sync_src)
 
         rule04_path = os.path.join(REPO_DIR, "rules", "04-memory-knowledge-adr.md")
         with open(rule04_path, "r", encoding="utf-8") as f:
             rule04_src = f.read()
         self.assertIn("trigger: model_decision", rule04_src)
-        self.assertLess(len(rule04_src.encode("utf-8")), 6500)
-        for token in ("## 6.", "--deep-kb", "--init", "Round 1", "Round 2", "Cold-Start Reader", "Comprehension Assessor"):
+        self.assertLess(len(rule04_src.encode("utf-8")), 7500)
+        for token in (
+            "## 6.",
+            "--deep-kb",
+            "--init",
+            "Phase 2.5",
+            "UNRESOLVED_AMBIGUITIES",
+            "DEAD_VS_LIVE",
+            "UNDOCUMENTED_WHY",
+            "EXTERNAL_CONTRACT",
+            "OWNERSHIP_BOUNDARY",
+            "[Verified by Owner YYYY-MM-DD]",
+            "Round 1",
+            "Round 2",
+            "Cold-Start Reader",
+            "Comprehension Assessor",
+            "Phase 5",
+            "BRIEF.md",
+            "DEEP-DIVE.md",
+            "Generated from verified KB:",
+        ):
             self.assertIn(token, rule04_src)
 
         fallback_path = os.path.join(REPO_DIR, "extras", "manual-rules-fallback", "90-playbook-bootstrap.md")
         with open(fallback_path, "r", encoding="utf-8") as f:
             fallback_src = f.read()
-        self.assertIn("--deep-kb", fallback_src)
+        for token in ("--deep-kb", "UNRESOLVED_AMBIGUITIES", "Phase 2.5", "[Verified by Owner YYYY-MM-DD]", "BRIEF.md", "DEEP-DIVE.md"):
+            self.assertIn(token, fallback_src)
 
         playbook_path = os.path.join(REPO_DIR, "skills", "kit-bootstrap", "references", "deep-kb-onboarding.md")
         self.assertTrue(os.path.isfile(playbook_path), f"Missing playbook: {playbook_path}")
+        self.assertLess(os.path.getsize(playbook_path), 24000)
         with open(playbook_path, "r", encoding="utf-8") as f:
             pb = f.read()
         for required in (
@@ -4405,6 +4432,17 @@ class TestDeepKbOnboardingContract(unittest.TestCase):
             "--migrate",
             "kb_map.json",
             "slice_",
+            "UNRESOLVED_AMBIGUITIES",
+            "DEAD_VS_LIVE",
+            "UNDOCUMENTED_WHY",
+            "EXTERNAL_CONTRACT",
+            "OWNERSHIP_BOUNDARY",
+            "Phase 2.5",
+            "Adaptive Domain-Owner Confirmation Gate",
+            ">= 90%",
+            "< 90%",
+            "owner_confirmations.md",
+            "[Verified by Owner YYYY-MM-DD]",
             "Round 1",
             "Fact Critic",
             "VERDICT: APPROVE",
@@ -4417,6 +4455,11 @@ class TestDeepKbOnboardingContract(unittest.TestCase):
             "VERDICT: BLOCK (ROUND 2)",
             "UNDERSTANDING_GAP",
             "Zero-Fix-On-Audit",
+            "Phase 5",
+            "BRIEF.md",
+            "DEEP-DIVE.md",
+            "Generated from verified KB:",
+            "Phase 6",
             "<=4,096 B",
             "<=4 KB",
             "<24,000 B",
@@ -4434,39 +4477,67 @@ class TestDeepKbOnboardingContract(unittest.TestCase):
                 if fname == "01-orchestration.md":
                     self.assertLessEqual(size_b, 18500, f"01-orchestration.md startup budget exceeded ({size_b})")
 
-    def test_v2130_deep_kb_ru_parity(self):
-        """(3) Verify RU parity for v2.13.0 Deep KB Onboarding, rule byte caps (<24KB), and OSS sterility."""
+        en_docs = [playbook_path, rule04_path, bootstrap_path, wiki_sync_path, fallback_path]
+        scan_proc = subprocess.run(
+            [sys.executable, GIT_GUARD_SCRIPT, "secret-scan", "--repo", REPO_DIR, "--files", *en_docs],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(scan_proc.returncode, 0, f"secret-scan failed: {scan_proc.stdout}\n{scan_proc.stderr}")
+        leak_patterns = (
+            re.compile(r"/(?:Users|home)/[A-Za-z0-9._-]+"),
+            re.compile(r"[A-Za-z]:\\Users\\[A-Za-z0-9._-]+"),
+            re.compile(r"(?:gcr\.io/[a-z0-9-]+|\d{12}\.dkr\.ecr)"),
+            re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"),
+        )
+        for doc_path in en_docs:
+            with open(doc_path, "r", encoding="utf-8") as f:
+                doc_text = f.read()
+            for pat in leak_patterns:
+                m = pat.search(doc_text)
+                self.assertIsNone(m, f"Potential OSS leakage '{m.group(0) if m else ''}' in {doc_path}")
+
+    def test_v2140_deep_kb_ru_parity(self):
+        """(3) Verify RU v2.14.0 skill routing, rule 04 size/section, fallback playbook, and deep-kb-onboarding.md parity."""
         import re
 
         ru_dir = os.path.join(REPO_DIR, "ru")
-        with open(os.path.join(ru_dir, "plugin.json"), "r", encoding="utf-8") as f:
+        ru_plugin_path = os.path.join(ru_dir, "plugin.json")
+        with open(ru_plugin_path, "r", encoding="utf-8") as f:
             ru_plugin = json.load(f)
-        self.assertEqual(ru_plugin.get("version"), "2.13.0")
+        self.assertEqual(ru_plugin.get("version"), "2.14.0")
         ru_desc = ru_plugin.get("description", "")
-        for token in ("--deep-kb", "/kit-wiki-sync --init", "Cold-Start"):
+        for token in ("--deep-kb", "/kit-wiki-sync --init", "Cold-Start", "Phase 2.5", "<90%", "BRIEF.md", "DEEP-DIVE.md"):
             self.assertIn(token, ru_desc)
 
         ru_bootstrap_path = os.path.join(ru_dir, "skills", "kit-bootstrap", "SKILL.md")
         with open(ru_bootstrap_path, "r", encoding="utf-8") as f:
             ru_bootstrap_src = f.read()
-        self.assertIn("--deep-kb", ru_bootstrap_src)
-        self.assertIn("deep-kb-onboarding.md", ru_bootstrap_src)
+        for token in ("--deep-kb", "deep-kb-onboarding.md", "UNRESOLVED_AMBIGUITIES", "Phase 2.5", "[Verified by Owner YYYY-MM-DD]", "BRIEF.md", "DEEP-DIVE.md", "v2.14.0"):
+            self.assertIn(token, ru_bootstrap_src)
 
         ru_wiki_sync_path = os.path.join(ru_dir, "skills", "kit-wiki-sync", "SKILL.md")
         with open(ru_wiki_sync_path, "r", encoding="utf-8") as f:
             ru_wiki_sync_src = f.read()
-        self.assertIn("--init", ru_wiki_sync_src)
-        self.assertIn("deep-kb-onboarding.md", ru_wiki_sync_src)
+        for token in ("--init", "deep-kb-onboarding.md", "UNRESOLVED_AMBIGUITIES", "Phase 2.5", "[Verified by Owner YYYY-MM-DD]", "BRIEF.md", "DEEP-DIVE.md"):
+            self.assertIn(token, ru_wiki_sync_src)
 
         ru_rule04_path = os.path.join(ru_dir, "rules", "04-memory-knowledge-adr.md")
         with open(ru_rule04_path, "r", encoding="utf-8") as f:
             ru_rule04_src = f.read()
         self.assertIn("trigger: model_decision", ru_rule04_src)
-        self.assertLess(len(ru_rule04_src.encode("utf-8")), 14000)
+        self.assertLess(len(ru_rule04_src.encode("utf-8")), 16000)
         for token in (
             "## 6.",
             "--deep-kb",
             "--init",
+            "Phase 2.5",
+            "UNRESOLVED_AMBIGUITIES",
+            "DEAD_VS_LIVE",
+            "UNDOCUMENTED_WHY",
+            "EXTERNAL_CONTRACT",
+            "OWNERSHIP_BOUNDARY",
+            "[Verified by Owner YYYY-MM-DD]",
             "Раунд 1",
             "Раунд 2",
             "Fact Critic",
@@ -4475,30 +4546,48 @@ class TestDeepKbOnboardingContract(unittest.TestCase):
             "Zero-Fix-On-Audit",
             "COMPREHENSION_GAPS",
             "UNDERSTANDING_GAP",
+            "Phase 5",
+            "BRIEF.md",
+            "DEEP-DIVE.md",
+            "Generated from verified KB:",
         ):
             self.assertIn(token, ru_rule04_src)
 
         ru_fallback_path = os.path.join(ru_dir, "extras", "manual-rules-fallback", "90-playbook-bootstrap.md")
         with open(ru_fallback_path, "r", encoding="utf-8") as f:
             ru_fallback_src = f.read()
-        for token in ("--deep-kb", "Fact Critic", "Cold-Start Reader", "Comprehension Assessor"):
+        for token in ("--deep-kb", "UNRESOLVED_AMBIGUITIES", "Phase 2.5", "[Verified by Owner YYYY-MM-DD]", "Fact Critic", "Cold-Start Reader", "Comprehension Assessor", "BRIEF.md", "DEEP-DIVE.md"):
             self.assertIn(token, ru_fallback_src)
 
         ru_playbook_path = os.path.join(ru_dir, "skills", "kit-bootstrap", "references", "deep-kb-onboarding.md")
         self.assertTrue(os.path.isfile(ru_playbook_path), f"Missing RU playbook: {ru_playbook_path}")
+        self.assertLess(os.path.getsize(ru_playbook_path), 36000)
         with open(ru_playbook_path, "r", encoding="utf-8") as f:
             ru_pb = f.read()
         for required in (
             "Фаза 0",
             "Фаза 1",
             "Фаза 2",
+            "Phase 2.5",
             "Фаза 3",
             "Фаза 4",
             "Фаза 5",
+            "Phase 5",
+            "Фаза 6",
+            "Phase 6",
             "--full",
             "--migrate",
             "kb_map.json",
             "slice_",
+            "UNRESOLVED_AMBIGUITIES",
+            "DEAD_VS_LIVE",
+            "UNDOCUMENTED_WHY",
+            "EXTERNAL_CONTRACT",
+            "OWNERSHIP_BOUNDARY",
+            ">= 90%",
+            "< 90%",
+            "owner_confirmations.md",
+            "[Verified by Owner YYYY-MM-DD]",
             "Раунд 1",
             "Fact Critic",
             "VERDICT: APPROVE",
@@ -4511,6 +4600,9 @@ class TestDeepKbOnboardingContract(unittest.TestCase):
             "VERDICT: BLOCK (ROUND 2)",
             "UNDERSTANDING_GAP",
             "Zero-Fix-On-Audit",
+            "BRIEF.md",
+            "DEEP-DIVE.md",
+            "Generated from verified KB:",
             "<=4,096 B",
             "<=4 KB",
             "<24,000 B",
@@ -4527,8 +4619,10 @@ class TestDeepKbOnboardingContract(unittest.TestCase):
                     size_b = os.path.getsize(fpath)
                     self.assertLess(size_b, 24000, f"{fpath} exceeds 24,000 B ({size_b})")
 
-        # Zero OSS leakage & secret-scan check across all EN + RU deep-kb docs
+        # Zero OSS leakage & secret-scan check across all EN + RU deep-kb docs & plugin metadata
         deep_kb_docs = [
+            os.path.join(REPO_DIR, "plugin.json"),
+            ru_plugin_path,
             os.path.join(REPO_DIR, "skills", "kit-bootstrap", "references", "deep-kb-onboarding.md"),
             ru_playbook_path,
             os.path.join(REPO_DIR, "rules", "04-memory-knowledge-adr.md"),

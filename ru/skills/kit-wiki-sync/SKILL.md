@@ -1,6 +1,6 @@
 ---
 name: kit-wiki-sync
-description: "Фоновая 3-агентная синхронизация иерархической базы знаний (.agents/knowledge/, GEMINI.md, 00-INDEX.md, memories.md) после приёмки задачи (APPROVE/PASS) через run_workflow без блокировки Main Agent, либо полный первичный онбординг верифицированной БЗ с нуля через --init."
+description: "Фоновая 3-агентная синхронизация иерархической базы знаний (.agents/knowledge/, GEMINI.md, 00-INDEX.md, memories.md) после приёмки задачи (APPROVE/PASS) через run_workflow без блокировки Main Agent, либо полный первичный онбординг верифицированной БЗ с нуля через --init (адаптивный шлюз владельца Phase 2.5, двухраундовая проверка и артефакты BRIEF.md + DEEP-DIVE.md)."
 ---
 
 # `/kit-wiki-sync` — Пост-задачное обновление БЗ и глубокая инициализация (`--init`)
@@ -12,7 +12,7 @@ description: "Фоновая 3-агентная синхронизация ие�
 ## Триггеры и режимы активации
 - **Автоматически**: Запускается как неблокирующий фоновый воркфлоу (`WaitMsBeforeAsync=0`) по завершении каждой принятой и прошедшей ревью задачи, если в проекте существует `.agents/knowledge/` (по правилу `04` §5).
 - **Вручную**: Вызывается командой `/kit-wiki-sync` для сверки и актуализации документации по недавним диффам кода или истории коммитов.
-- **Первичный онбординг (`--init`)**: Алиас для `/kit-bootstrap --deep-kb`. Для существующих проектов с нулевой предыдущей памятью/документацией ИИ действуйте напрямую по [`../kit-bootstrap/references/deep-kb-onboarding.md`](../kit-bootstrap/references/deep-kb-onboarding.md): сначала выполните `/kit-bootstrap --full` (или `--migrate`), если `.agents/knowledge/` или `GEMINI.md` ещё не созданы, затем проведите `Index Surveyor` -> параллельных `Code Researchers` -> `KB Editor` -> **Раунд 1 Fact Critic** + **Раунд 2 слепой Cold-Start Reader & Comprehension Assessor**.
+- **Первичный онбординг (`--init`)**: Алиас для `/kit-bootstrap --deep-kb`. Для существующих проектов с нулевой предыдущей памятью/документацией ИИ действуйте напрямую по [`../kit-bootstrap/references/deep-kb-onboarding.md`](../kit-bootstrap/references/deep-kb-onboarding.md): сначала выполните `/kit-bootstrap --full` (или `--migrate`), если `.agents/knowledge/` или `GEMINI.md` ещё не созданы, затем проведите `Index Surveyor` -> параллельных `Code Researchers` (`UNRESOLVED_AMBIGUITIES`) -> **Phase 2.5 Адаптивный шлюз владельца** (тихий пропуск `>=90%`; иначе 1 сгруппированное подтверждение `<90%`, тег `[Verified by Owner YYYY-MM-DD]`) -> `KB Editor` -> **Раунд 1 Fact Critic** + **Раунд 2 слепой Cold-Start Reader & Comprehension Assessor** -> **пост-`APPROVE` `BRIEF.md` + `DEEP-DIVE.md`**.
 
 ---
 

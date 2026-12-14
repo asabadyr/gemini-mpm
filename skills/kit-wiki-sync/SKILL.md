@@ -10,7 +10,7 @@ Synchronize repository architecture documentation, master index (`00-INDEX.md`),
 ## Execution Trigger & Activation
 - **Automated**: Dispatched as a non-blocking background workflow (`WaitMsBeforeAsync=0`) at the end of every accepted and reviewed task whenever `.agents/knowledge/` exists (per rule `04` §5).
 - **Manual**: Run anytime via `/kit-wiki-sync` to reconcile documentation against recent code diffs or commit history.
-- **Initial Onboarding (`--init`)**: Alias for `/kit-bootstrap --deep-kb`. For existing projects with zero prior AI memory/documentation, follow [`../kit-bootstrap/references/deep-kb-onboarding.md`](../kit-bootstrap/references/deep-kb-onboarding.md) directly: run `/kit-bootstrap --full` (or `--migrate`) first if `.agents/knowledge/` or `GEMINI.md` does not exist, then execute Surveyor -> parallel `Code Researchers` -> `KB Editor` -> **Round 1 Fact Critic** + **Round 2 Blind Cold-Start Reader & Comprehension Assessor**.
+- **Initial Onboarding (`--init`)**: Alias for `/kit-bootstrap --deep-kb`. For existing projects with zero prior AI memory/documentation, follow [`../kit-bootstrap/references/deep-kb-onboarding.md`](../kit-bootstrap/references/deep-kb-onboarding.md) directly: run `/kit-bootstrap --full` (or `--migrate`) first if `.agents/knowledge/` or `GEMINI.md` does not exist, then execute Surveyor -> parallel `Code Researchers` (`UNRESOLVED_AMBIGUITIES`) -> **Phase 2.5 Adaptive Owner Gate** (silent skip `>=90%`; else 1 batched confirmation `<90%`, tagged `[Verified by Owner YYYY-MM-DD]`) -> `KB Editor` -> **Round 1 Fact Critic** + **Round 2 Blind Cold-Start Reader & Comprehension Assessor** -> **Post-APPROVE `BRIEF.md` + `DEEP-DIVE.md`**.
 
 ---
 
