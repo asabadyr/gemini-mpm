@@ -9,6 +9,16 @@
 
 ## Быстрая установка и переключение языка
 
+**Установка в 1 команду из GitHub через CLI (без `git clone`, ставит `EN`-редакцию):**
+
+```bash
+agy plugin install https://github.com/asabadyr/gemini-mpm
+```
+
+> `agy plugin install` чисто устанавливает английскую (`EN`) редакцию без ручного `git clone` (идеально для `agy` CLI и быстрого старта). Для **русской (`RU`) редакции**, переключения `EN`/`RU` или явного пиннинга бинарника Python (`~/.gemini/config/agy-mpm-core.env`) при запусках из GUI Dock без `$PATH` по-прежнему рекомендуется `./install.sh --lang en|ru`.
+
+**Штатный установщик из клона (для `RU`-редакции и переключения `EN`/`RU`):**
+
 Используйте штатный установщик из корня репозитория (переключает единый слот `~/.gemini/config/plugins/agy-mpm-core` на каталог `ru/`):
 
 ```bash
@@ -116,19 +126,21 @@ ln -sfn ~/Projects/gemini-mpm/ru ~/.gemini/config/plugins/agy-mpm-core
 
 ### 5. Диагностика и проверка статуса
 ```bash
-./install.sh --doctor        # Глубокая проверка Python, пиннинга, прав и хуков
-./install.sh --status        # Быстрая сводка активной редакции, версии и пути плагина
+./install.sh --doctor               # Глубокая проверка Python, пиннинга, прав и хуков
+./install.sh --status               # Быстрая сводка активной редакции, версии и пути плагина
+agy plugin validate . --strict      # Валидация EN-манифеста, скиллов, агентов и hooks.json (0 ошибок/предупреждений)
+agy plugin validate ru --strict     # Валидация RU-манифеста, скиллов, агентов и hooks.json (0 ошибок/предупреждений)
 ```
 
 ---
 
 ## Состав русскоязычного пакета (`ru/`)
 
-- **`plugin.json` + `assets/logo.svg`** — манифест (`agy-mpm-core-ru`, `v2.14.0`) и иконка плагина (вкл. промпт `/kit-roles`).
+- **`plugin.json` + `assets/logo.svg`** — манифест (`agy-mpm-core-ru`, `v2.14.0`, `$schema` Marketplace v1, `license: MIT`, `keywords`, описание `<=450` символов, `3` промпта; проходит `agy plugin validate ru --strict`) и иконка плагина.
 - **`hooks.json`** — нативные хуки жизненного цикла (`./scripts/mpm-py`):
   - `PreToolUse` (`scripts/destructive-cmd-guard.py --lang ru`): Deletion Shield и гард `shell_heredoc_write` на `run_command` (фиксы `v2.3.1` против ложных `parse_failure` на `#`, `\`, `<<EOF`, bash-массивах, безопасных glob `/tmp/prefix_*` и недеструктивных командах; блокировка шелл-записи через heredoc в `v2.6.0`; поддержка `${TMPDIR:-/tmp}` для `mktemp -d` и паритет кавычек heredoc в `v2.11.1`; сохранение инлайн-самоприсваиваний `VAR="$VAR"`, поддержка литеральных подкаталогов системного `/tmp` с блокировкой удаления корня temp и усиление правил проб/очистки в `v2.12.1`).
   - `Stop` (`scripts/swarm-stop-guard.py`, `v2.12.0`): детерминированная защита корневого координатора `/swarm` от пропущенных вызовов `swarm(add)`/`swarm_wait` (`0` токенов на чистых ходах; fail-open на Q&A, финальных итогах и воркерах).
-- **`scripts/` -> `../scripts`** — симлинк на `12` модулей стандартной библиотеки Python 3 (`<550` LOC на файл, покрыты **`143` юнит-тестами** в `tests/test_guards.py`):
+- **`scripts/` -> `../scripts`** — симлинк на `12` модулей стандартной библиотеки Python 3 (`<550` LOC на файл, покрыты **`144` юнит-тестами** в `tests/test_guards.py`):
   - Обёртка и общие хелперы: `mpm-py` (автодетект + пин Python `>=3.8`), `guard_common.py` (общие регулярки, git porcelain и проверки секретов), `watch_helpers.py` (`_decode_arg`, классификатор `exit 12` и персистентные чекпоинты).
   - Парсинг шелла и защита `mktemp -d`: `shell_tokens.py` (quote-aware лексер и парсер редиректов), `tmpdir_guard.py` (листовой модуль резолвинга `TMPDIR`, валидации `mktemp -d` и подкаталогов системного `/tmp` с `v2.12.1`), `mktemp_guard.py` (трекер состояния `mktemp -d`, изоляция веток/пайпов `TMPDIR` и инлайн-самоприсваиваний `VAR="$VAR"` с `v2.12.1`), `shell_guard.py` (единый парсер шелла и безопасная внутрикомандная очистка `mktemp -d`).
   - Хуки и CLI-гарды: `destructive-cmd-guard.py`, `swarm-stop-guard.py` (`v2.12.0`: очистка кода/ссылок/URL перед проверкой `?`, учёт состояния воркеров и приоритета `last_launch_pos > last_done_pos`), `mpm-git-guard.py` (`snapshot`, `audit`, `restore`, `secret-scan`).
@@ -181,7 +193,7 @@ ln -sfn ~/Projects/gemini-mpm/ru ~/.gemini/config/plugins/agy-mpm-core
    ```bash
    ./install.sh --doctor
    ```
-   Запускает 5-этапную диагностику (статус установки и пин `agy-mpm-core.env`, доступные менеджеры окружений Python, источник резолва Python, smoke-тест `destructive-cmd-guard.py` и сьют из `143` юнит-тестов `tests/test_guards.py`) — убедитесь, что все проверки завершились со статусом `PASS`.
+   Запускает 5-этапную диагностику (статус установки и пин `agy-mpm-core.env`, доступные менеджеры окружений Python, источник резолва Python, smoke-тест `destructive-cmd-guard.py` и сьют из `144` юнит-тестов `tests/test_guards.py`) — убедитесь, что все проверки завершились со статусом `PASS`.
 4. **Проверьте и обновите проекты**:
    ```bash
    ./install.sh --check-projects ~/Projects/*

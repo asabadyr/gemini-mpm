@@ -21,6 +21,16 @@
 
 ### Быстрый старт за 30 секунд
 
+**Установка в 1 команду из GitHub через CLI (без `git clone`):**
+
+```bash
+agy plugin install https://github.com/asabadyr/gemini-mpm
+```
+
+> `agy plugin install` чисто устанавливает **английскую (`EN`) редакцию** без ручного `git clone` (идеально для `agy` CLI и быстрого старта).
+
+**Полный установщик (переключение `EN`/`RU` и пиннинг Python для GUI Dock):**
+
 ```bash
 git clone https://github.com/asabadyr/gemini-mpm.git ~/Projects/gemini-mpm
 cd ~/Projects/gemini-mpm
@@ -29,6 +39,8 @@ cd ~/Projects/gemini-mpm
 ./install.sh --lang en      # По умолчанию: английское ядро (на ~35-40% меньше токенов)
 # ./install.sh --lang ru    # Альтернатива: полностью русское ядро и русские шаблоны адаптера
 ```
+
+> `./install.sh --lang en|ru` по-прежнему рекомендуется, если вам нужно переключение между `EN`/`RU` редакциями или явный пиннинг бинарника Python (`~/.gemini/config/agy-mpm-core.env`) для запусков из GUI Dock без `$PATH`.
 
 Затем откройте любой репозиторий в **Google Antigravity** (IDE, App или `agy` CLI) и выполните:
 
@@ -523,7 +535,7 @@ flowchart TD
   * **Жёсткие коды (`10, 11, 14, 15, 16, 17, 18`)**: аудит последних 5 строк транскрипта -> немедленный `manage_subagents(kill)` и `mpm-git-guard.py restore`.
   * **Мягкие коды (`12, 13, 19, 20`)**: оркестратор отправляет 1-ходовой `send_message` **`JUSTIFICATION_CHECK`** (требует ответ `<=5` строк с остатком до цели/шлюзов, обоснованием доп. файлов/перезаписей `write_file` или пробелом в `scope_allowlist` и жёстким ETA `<=8` ходов / `<=6` мин — **0 новых чтений/правок/команд**). Оценив ответ и 5 шагов: **`EXTEND`** (строго 1 раз на воркера: обновить `scope_allowlist` + перезапустить `--checkpoint <state.json> --after-epoch <now> --no-write-turns +10 --no-write-sec +480`) ИЛИ **`HALT`** (вода, повтор провала, уже найденный ответ или 2-й алерт -> `kill` + чистый `PROMOTE_MAKER` / перенарезка).
 - **Единый сессионный вотчдог и гейт `manage_task(list)` в Mode 3**:
-  * Вместе с первым `invoke_subagent` запускается **один** сессионный наблюдатель `--parent-transcript <self.jsonl> --follow-children --checkpoint <scratch>/watch-state.json` (ловит и будущих повышенных Maker), а перед сном после каждого спавна/промоута в Mode 3 оркестратор обязан проверить его наличие через `manage_task(list)` *(подтверждено **`143` проходящими юнит-тестами** в `tests/test_guards.py`)*.
+  * Вместе с первым `invoke_subagent` запускается **один** сессионный наблюдатель `--parent-transcript <self.jsonl> --follow-children --checkpoint <scratch>/watch-state.json` (ловит и будущих повышенных Maker), а перед сном после каждого спавна/промоута в Mode 3 оркестратор обязан проверить его наличие через `manage_task(list)` *(подтверждено **`144` проходящими юнит-тестами** в `tests/test_guards.py`)*.
 
 ### 28. Условная синхронная фаза `Post-APPROVE Public Surface Sync` и `Zero-Waste Skip Gate` (`v2.11.0`, `🟡`)
 Устраняет расхождение между принятым кодом и публичными API-спеками, CLI-справкой, онбордингом и локалями (в том числе оставленными нетронутыми парными поверхностями), не тратя ни одного лишнего токена на чисто внутренних задачах:
@@ -759,7 +771,8 @@ Antigravity запускает хуки жизненного цикла `PreTool
 
 #### Диагностика здоровья: `--doctor` и `--status`
 - **`./install.sh --status`**: Выводит топологию установки, активную редакцию (`EN` или `RU`), запиненный Python и статус регистрации хуков `hooks.json`.
-- **`./install.sh --doctor`**: Запускает полную 5-этапную диагностику: проверяет статус установки и валидность пина `agy-mpm-core.env`, доступные менеджеры окружений Python (`uv`, `virtualenv`, `poetry`, `conda`, `pyenv`, stdlib `venv`), источник резолва Python, живой smoke-тест хука `destructive-cmd-guard.py` и сьют из `143` юнит-тестов в `tests/test_guards.py` *(для проверки готовности проектных адаптеров используйте `--check-projects <dir...>`)*.
+- **`./install.sh --doctor`**: Запускает полную 5-этапную диагностику: проверяет статус установки и валидность пина `agy-mpm-core.env`, доступные менеджеры окружений Python (`uv`, `virtualenv`, `poetry`, `conda`, `pyenv`, stdlib `venv`), источник резолва Python, живой smoke-тест хука `destructive-cmd-guard.py` и сьют из `144` юнит-тестов в `tests/test_guards.py` *(для проверки готовности проектных адаптеров используйте `--check-projects <dir...>`)*.
+- **`agy plugin validate . --strict` и `agy plugin validate ru --strict`**: Проверяют оба манифеста `plugin.json` на соответствие схеме Marketplace (`$schema`, `license`, `keywords`, описание `<=450` символов, `3` `suggestedPrompts`, `assets/logo.svg`), скиллы, агенты и `hooks.json` с `0` ошибок и `0` предупреждений (`[ok]`).
 
 ---
 
@@ -768,7 +781,7 @@ Antigravity запускает хуки жизненного цикла `PreTool
 ```text
 gemini-mpm/
 ├── pyproject.toml                                  # Метаданные пакета Python (Python >=3.8, опциональные dev-зависимости)
-├── plugin.json                                     # Манифест EN-плагина (agy-mpm-core v2.14.0)
+├── plugin.json                                     # Манифест EN-плагина (agy-mpm-core v2.14.0; проходит agy plugin validate . --strict)
 ├── hooks.json                                      # Хуки PreToolUse Deletion Shield и Stop /swarm (через ./scripts/mpm-py)
 ├── install.sh                                      # Установщик и переключатель (--lang, --python, --venv, --no-pin, --status, --doctor, --migrate, --check-projects, --uninstall, --force)
 ├── LICENSE                                         # Лицензия MIT + атрибуция концепций claude-mpm
@@ -790,7 +803,7 @@ gemini-mpm/
 │   ├── mpm-live-watch.py                           # Нулевой по токенам сессионный вотчдог ОС (коды 10..20, --checkpoint/--after-epoch, --deliverable)
 │   └── wiki_sync_workflow.py                       # Фоновый 3-агентный воркфлоу kit-wiki-sync (Wiki Analyst pro)
 ├── tests/                                          # Комплексный набор тестов (unittest)
-│   └── test_guards.py                              # 143 сквозных юнит-тестов для хуков, stop-гарда, mktemp-гарда, git-guard, live-watch и wiki-sync
+│   └── test_guards.py                              # 144 сквозных юнит-тестов для хуков, stop-гарда, mktemp-гарда, git-guard, live-watch, wiki-sync и схемы манифеста
 ├── rules/                                          # ПЛОСКИЙ каталог 1 уровня (Antigravity сканирует ровно 1 уровень!)
 │   ├── 00-core-guardrails.md                       # always_on: уровни критичности, item-by-item, верификация, Git/WIP, deletion shield, 3-strike
 │   ├── 01-orchestration.md                         # always_on: T0..T3 Maker<Checker, role_preset, отвод 1-3 ф., Echo open_board, mpm-live-watch (10..20), JUSTIFICATION_CHECK, 600s, Pre-Wave
@@ -836,7 +849,7 @@ gemini-mpm/
 │       └── 92-playbook-architecture.md
 └── ru/                                             # Полная автономная русская редакция плагина (--lang ru)
     ├── README.md                                   # Краткий старт и гид по Python-рантайму русской редакции
-    ├── plugin.json                                 # Манифест RU-плагина (agy-mpm-core-ru v2.14.0)
+    ├── plugin.json                                 # Манифест RU-плагина (agy-mpm-core-ru v2.14.0; проходит agy plugin validate ru --strict)
     ├── hooks.json                                  # Хуки PreToolUse Deletion Shield (--lang ru) и Stop /swarm (swarm-stop-guard.py)
     ├── scripts -> ../scripts                       # Симлинк на общие скрипты (чистый Python stdlib и mpm-py)
     ├── assets/logo.svg

@@ -4654,6 +4654,103 @@ class TestDeepKbOnboardingContract(unittest.TestCase):
                 m = pat.search(doc_text)
                 self.assertIsNone(m, f"Potential OSS leakage '{m.group(0) if m else ''}' in {doc_path}")
 
+    def test_marketplace_manifest_compliance(self):
+        """(4) Verify EN + RU plugin.json manifests and SKILL.md frontmatter meet Marketplace schema."""
+        import re
+
+        schema_url = "https://antigravity.google/schemas/v1/plugin.json"
+        allowed_keys = {
+            "$schema",
+            "name",
+            "displayName",
+            "description",
+            "version",
+            "disabled",
+            "logo",
+            "suggestedPrompts",
+            "skills",
+            "author",
+            "homepage",
+            "repository",
+            "license",
+            "keywords",
+            "extensions",
+        }
+        forbidden_prefixes = ("antigravity", "gemini", "claude", "cursor")
+        name_re = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
+
+        for manifest_root in (REPO_DIR, os.path.join(REPO_DIR, "ru")):
+            manifest_path = os.path.join(manifest_root, "plugin.json")
+            with open(manifest_path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+
+            self.assertEqual(data.get("$schema"), schema_url, manifest_path)
+            self.assertTrue(set(data.keys()).issubset(allowed_keys), f"Unexpected keys in {manifest_path}: {set(data.keys()) - allowed_keys}")
+
+            name = data.get("name", "")
+            display_name = data.get("displayName", "")
+            self.assertIsInstance(name, str, manifest_path)
+            self.assertIsInstance(display_name, str, manifest_path)
+            self.assertTrue(display_name.strip(), manifest_path)
+            self.assertRegex(name, name_re, manifest_path)
+            for prefix in forbidden_prefixes:
+                self.assertFalse(name.lower().startswith(prefix), f"{manifest_path}: name starts with forbidden '{prefix}'")
+                self.assertFalse(display_name.lower().startswith(prefix), f"{manifest_path}: displayName starts with forbidden '{prefix}'")
+
+            self.assertEqual(data.get("license"), "MIT", manifest_path)
+            keywords = data.get("keywords")
+            self.assertIsInstance(keywords, list, manifest_path)
+            self.assertGreater(len(keywords), 0, manifest_path)
+            for kw in keywords:
+                self.assertIsInstance(kw, str, manifest_path)
+                self.assertTrue(kw and kw == kw.lower(), f"{manifest_path}: non-lowercase keyword '{kw}'")
+
+            desc = data.get("description", "")
+            self.assertIsInstance(desc, str, manifest_path)
+            self.assertGreater(len(desc), 0, manifest_path)
+            self.assertLessEqual(len(desc), 450, f"{manifest_path}: description len={len(desc)} > 450")
+
+            prompts = data.get("suggestedPrompts")
+            self.assertIsInstance(prompts, list, manifest_path)
+            self.assertGreaterEqual(len(prompts), 1, manifest_path)
+            self.assertLessEqual(len(prompts), 3, f"{manifest_path}: suggestedPrompts len={len(prompts)} > 3")
+            for prompt in prompts:
+                self.assertIsInstance(prompt, str, manifest_path)
+                self.assertTrue(prompt.strip(), manifest_path)
+
+            logo = data.get("logo", "")
+            self.assertIsInstance(logo, str, manifest_path)
+            self.assertTrue(logo and not os.path.isabs(logo), manifest_path)
+            self.assertEqual(logo, "assets/logo.svg", manifest_path)
+            self.assertTrue(os.path.isfile(os.path.join(manifest_root, logo)), f"Missing logo for {manifest_path}: {logo}")
+
+            skills_dir = os.path.join(manifest_root, "skills")
+            skill_entries = sorted(
+                d for d in os.listdir(skills_dir)
+                if os.path.isdir(os.path.join(skills_dir, d))
+            )
+            self.assertGreater(len(skill_entries), 0, skills_dir)
+            for skill_dir in skill_entries:
+                skill_md = os.path.join(skills_dir, skill_dir, "SKILL.md")
+                self.assertTrue(os.path.isfile(skill_md), f"Missing SKILL.md: {skill_md}")
+                with open(skill_md, "r", encoding="utf-8") as f:
+                    content = f.read()
+                fm_match = re.match(r"\A---\r?\n(.*?)\r?\n---(?:\r?\n|\Z)", content, re.S)
+                self.assertIsNotNone(fm_match, f"Missing YAML frontmatter in {skill_md}")
+                fm = fm_match.group(1)
+                fields = {}
+                for raw_line in fm.splitlines():
+                    kv = re.match(r"^([A-Za-z0-9_-]+):\s*(.*)$", raw_line.rstrip())
+                    if kv:
+                        val = kv.group(2).strip()
+                        if len(val) >= 2 and val[0] == val[-1] and val[0] in ('"', "'"):
+                            val = val[1:-1]
+                        fields[kv.group(1)] = val
+                self.assertEqual(fields.get("name"), skill_dir, f"{skill_md}: name '{fields.get('name')}' != dir '{skill_dir}'")
+                skill_desc = fields.get("description", "")
+                self.assertGreaterEqual(len(skill_desc), 1, f"{skill_md}: empty description")
+                self.assertLessEqual(len(skill_desc), 1024, f"{skill_md}: description len={len(skill_desc)} > 1024")
+
 
 if __name__ == "__main__":
     unittest.main()
