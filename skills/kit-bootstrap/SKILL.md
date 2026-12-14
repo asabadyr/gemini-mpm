@@ -1,9 +1,9 @@
 ---
 name: kit-bootstrap
-description: "Bootstrap, refresh, or migrate a repository's Antigravity Project Adapter (--lite for small libs/CLIs, --full for production/multi-service workspaces, --migrate for lossless cross-agent rule migration) by scanning stack manifests, legacy rules, and git history."
+description: "Bootstrap, refresh, or migrate a repository's Antigravity Project Adapter (--lite for small libs/CLIs, --full for production/multi-service workspaces, --migrate for lossless cross-agent rule migration, --deep-kb for multi-agent Deep KB Onboarding with Two-Round Fact + Cold-Start verification) by scanning stack manifests, legacy rules, and git history."
 ---
 
-# `/kit-bootstrap` — Project Adapter Scaffolder & Migrator (`--lite` | `--full` | `--migrate`)
+# `/kit-bootstrap` — Project Adapter Scaffolder & Migrator (`--lite` | `--full` | `--migrate` | `--deep-kb`)
 
 Scaffold, smart-merge, or losslessly migrate into a thin **Tier-2 Project Adapter** (`GEMINI.md` or `AGENTS.md`, `.agents/rules/10-*`, `.agents/knowledge/*`) in ~90 seconds while leaving **Tier-1 Universal Core** rules inside the global `agy-mpm-core` plugin.
 
@@ -11,6 +11,7 @@ Scaffold, smart-merge, or losslessly migrate into a thin **Tier-2 Project Adapte
 - **`--lite`**: Single library, CLI, script collection, or small utility (`<5` modules, no cluster/cloud rollout traps).
 - **`--full`**: Production service, multi-repo/monorepo, K8s/cloud infra, or confidential client/multi-tenant workload.
 - **`--migrate`**: Lossless discovery, triage, and consolidation of pre-existing rules and cross-agent instruction files.
+- **`--deep-kb`**: Multi-agent Deep KB Onboarding (alias `/kit-wiki-sync --init`) for large existing codebases with zero prior AI docs/memory. Runs `--full`/`--migrate` scaffold first if missing, then executes [`./references/deep-kb-onboarding.md`](./references/deep-kb-onboarding.md) (Surveyor -> parallel `Code Researchers` -> `KB Editor` -> **Round 1 Fact Critic** + **Round 2 Blind Cold-Start Reader & Comprehension Assessor**).
 - **Auto-Switch Guard**: If any existing instruction or rule files (`GEMINI.md`, `CLAUDE.md`, `.cursorrules`, `.agents/rules/*.md`, etc.) are detected during discovery, `/kit-bootstrap` **automatically upgrades to `--migrate` mode** to prevent accidental overwrites or duplicate rule injection!
 
 ---

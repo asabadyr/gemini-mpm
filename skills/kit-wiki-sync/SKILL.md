@@ -1,15 +1,16 @@
 ---
 name: kit-wiki-sync
-description: "Sync repository documentation and hierarchical knowledge base (.agents/knowledge/, GEMINI.md, 00-INDEX.md, memories.md) after accepted code changes via a 3-agent background workflow (Analyst -> Editor <-> Reviewer)."
+description: "Sync repository documentation and hierarchical knowledge base (.agents/knowledge/, GEMINI.md, 00-INDEX.md, memories.md) after accepted code changes via a 3-agent background workflow (Analyst -> Editor <-> Reviewer), or bootstrap a full verified KB from scratch via --init."
 ---
 
-# `/kit-wiki-sync` — Post-Task Hierarchical Wiki Sync (3-Agent Background Workflow)
+# `/kit-wiki-sync` — Post-Task Hierarchical Wiki Sync & Deep KB Init (`--init`)
 
 Synchronize repository architecture documentation, master index (`00-INDEX.md`), bounded memory (`memories.md`), and project adapter (`GEMINI.md` / `AGENTS.md`) after code reviews and completed tasks reach `APPROVE` / `PASS`.
 
 ## Execution Trigger & Activation
 - **Automated**: Dispatched as a non-blocking background workflow (`WaitMsBeforeAsync=0`) at the end of every accepted and reviewed task whenever `.agents/knowledge/` exists (per rule `04` §5).
 - **Manual**: Run anytime via `/kit-wiki-sync` to reconcile documentation against recent code diffs or commit history.
+- **Initial Onboarding (`--init`)**: Alias for `/kit-bootstrap --deep-kb`. For existing projects with zero prior AI memory/documentation, follow [`../kit-bootstrap/references/deep-kb-onboarding.md`](../kit-bootstrap/references/deep-kb-onboarding.md) directly: run `/kit-bootstrap --full` (or `--migrate`) first if `.agents/knowledge/` or `GEMINI.md` does not exist, then execute Surveyor -> parallel `Code Researchers` -> `KB Editor` -> **Round 1 Fact Critic** + **Round 2 Blind Cold-Start Reader & Comprehension Assessor**.
 
 ---
 

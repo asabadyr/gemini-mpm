@@ -1,6 +1,6 @@
 # `agy-mpm-core-ru` — Нативная русскоязычная редакция `agy-mpm-kit`
 
-Каталог `ru/` содержит полную нативную русскоязычную редакцию плагина **`AGY MPM Core Kit (RU)` (`v2.12.2`)** для **Google Antigravity** (IDE, Antigravity 2.0 App и `agy` CLI): все универсальные и предметные правила (`rules/`), слэш-скиллы и шаблоны (`skills/`), контекстно-изолированные read-only субагенты-проверяющие (`agents/code-critic.md`, `incident-verifier.md`, `security-auditor.md`), хуки жизненного цикла (`hooks.json` `PreToolUse` + `Stop`), симлинк на скрипты (`scripts/ -> ../scripts`) и фоллбэк-плейбуки (`extras/manual-rules-fallback/`).
+Каталог `ru/` содержит полную нативную русскоязычную редакцию плагина **`AGY MPM Core Kit (RU)` (`v2.13.0`)** для **Google Antigravity** (IDE, Antigravity 2.0 App и `agy` CLI): все универсальные и предметные правила (`rules/`), слэш-скиллы и шаблоны (`skills/`), контекстно-изолированные read-only субагенты-проверяющие (`agents/code-critic.md`, `incident-verifier.md`, `security-auditor.md`), хуки жизненного цикла (`hooks.json` `PreToolUse` + `Stop`), симлинк на скрипты (`scripts/ -> ../scripts`) и фоллбэк-плейбуки (`extras/manual-rules-fallback/`).
 
 - 📖 **[Полная документация на русском](../README.ru.md)**
 - 🌐 **[English Documentation](../README.md)**
@@ -24,6 +24,22 @@ ln -sfn ~/Projects/gemini-mpm/ru ~/.gemini/config/plugins/agy-mpm-core
 > [!CAUTION]
 > **Держите подключённой только ОДНУ языковую редакцию одновременно!**
 > Antigravity дедуплицирует правила строго по физическому пути файла (`realpath`), а активные плагины суммируются. Использование единого слота `~/.gemini/config/plugins/agy-mpm-core` через `./install.sh --lang ru` гарантирует отсутствие задвоения правил между `en` и `ru`. Управление в 1 клик доступно через `/plugin` (`[agy-mpm-core](customization://agy-mpm-core)` — ссылка всегда строится по имени директории установки `agy-mpm-core`).
+
+---
+
+## Как начать в существующем проекте (Шаг 1)
+
+| Состояние существующего проекта | Рекомендуемая команда |
+|---|---|
+| **Крупный проект БЕЗ доков и памяти ИИ** | `/kit-bootstrap --deep-kb` *(или `/kit-bootstrap --full --deep-kb`)* |
+| **Проект, где УЖЕ есть правила** (`CLAUDE.md`, `.cursorrules`, `GEMINI.md` и др.) | `/kit-bootstrap --migrate` *(или `--migrate --deep-kb` для сборки проверенной БЗ)* |
+| **Небольшая библиотека / CLI-утилита** (`<5` модулей) | `/kit-bootstrap --lite` |
+| **Адаптер уже настроен, но нужна глубокая БЗ с нуля** | `/kit-wiki-sync --init` |
+
+**Что происходит на самом первом шаге (до изменения любых файлов проекта):**
+1. **Read-only сканирование (`0` записей в репозиторий)**: проверяет топологию `.git` vs мультирепо-зонтики `*/*/.git`, манифесты стека, `external_surfaces:`, `git log` и существующие файлы инструкций без изменения ни одного байта в проекте.
+2. **Авто-защита существующих правил**: копирует все найденные правила в `scratch/rule-migration-backup/` и **автоматически переключает `--lite`/`--full` в `--migrate`**, чтобы существующие инструкции не затёрлись и не задвоились.
+3. **Одно подтверждение до записи (`ask_question`)**: показывает сводку сканирования/триажа и запрашивает **одно подтверждение** перед записью `GEMINI.md` / `.agents/` — а в режимах `--deep-kb` / `--init` сразу после каркаса запускает `Index Surveyor` -> параллельных `Code Researchers` -> `KB Editor` -> **Двухраундовую проверку (Раунд 1 `Fact Critic` против живого кода + Раунд 2 слепой `Cold-Start Reader` против `Comprehension Assessor`)**.
 
 ---
 
@@ -98,11 +114,11 @@ ln -sfn ~/Projects/gemini-mpm/ru ~/.gemini/config/plugins/agy-mpm-core
 
 ## Состав русскоязычного пакета (`ru/`)
 
-- **`plugin.json` + `assets/logo.svg`** — манифест (`agy-mpm-core-ru`, `v2.12.2`) и иконка плагина (вкл. промпт `/kit-roles`).
+- **`plugin.json` + `assets/logo.svg`** — манифест (`agy-mpm-core-ru`, `v2.13.0`) и иконка плагина (вкл. промпт `/kit-roles`).
 - **`hooks.json`** — нативные хуки жизненного цикла (`./scripts/mpm-py`):
   - `PreToolUse` (`scripts/destructive-cmd-guard.py --lang ru`): Deletion Shield и гард `shell_heredoc_write` на `run_command` (фиксы `v2.3.1` против ложных `parse_failure` на `#`, `\`, `<<EOF`, bash-массивах, безопасных glob `/tmp/prefix_*` и недеструктивных командах; блокировка шелл-записи через heredoc в `v2.6.0`; поддержка `${TMPDIR:-/tmp}` для `mktemp -d` и паритет кавычек heredoc в `v2.11.1`; сохранение инлайн-самоприсваиваний `VAR="$VAR"`, поддержка литеральных подкаталогов системного `/tmp` с блокировкой удаления корня temp и усиление правил проб/очистки в `v2.12.1`).
   - `Stop` (`scripts/swarm-stop-guard.py`, `v2.12.0`): детерминированная защита корневого координатора `/swarm` от пропущенных вызовов `swarm(add)`/`swarm_wait` (`0` токенов на чистых ходах; fail-open на Q&A, финальных итогах и воркерах).
-- **`scripts/` -> `../scripts`** — симлинк на `12` модулей стандартной библиотеки Python 3 (`<550` LOC на файл, покрыты **`140` юнит-тестами** в `tests/test_guards.py`):
+- **`scripts/` -> `../scripts`** — симлинк на `12` модулей стандартной библиотеки Python 3 (`<550` LOC на файл, покрыты **`143` юнит-тестами** в `tests/test_guards.py`):
   - Обёртка и общие хелперы: `mpm-py` (автодетект + пин Python `>=3.8`), `guard_common.py` (общие регулярки, git porcelain и проверки секретов), `watch_helpers.py` (`_decode_arg`, классификатор `exit 12` и персистентные чекпоинты).
   - Парсинг шелла и защита `mktemp -d`: `shell_tokens.py` (quote-aware лексер и парсер редиректов), `tmpdir_guard.py` (листовой модуль резолвинга `TMPDIR`, валидации `mktemp -d` и подкаталогов системного `/tmp` с `v2.12.1`), `mktemp_guard.py` (трекер состояния `mktemp -d`, изоляция веток/пайпов `TMPDIR` и инлайн-самоприсваиваний `VAR="$VAR"` с `v2.12.1`), `shell_guard.py` (единый парсер шелла и безопасная внутрикомандная очистка `mktemp -d`).
   - Хуки и CLI-гарды: `destructive-cmd-guard.py`, `swarm-stop-guard.py` (`v2.12.0`: очистка кода/ссылок/URL перед проверкой `?`, учёт состояния воркеров и приоритета `last_launch_pos > last_done_pos`), `mpm-git-guard.py` (`snapshot`, `audit`, `restore`, `secret-scan`).
@@ -115,14 +131,14 @@ ln -sfn ~/Projects/gemini-mpm/ru ~/.gemini/config/plugins/agy-mpm-core
   - *Инженерия, форензика и память (`01`..`04`)*: `Knowledge-First Boot`, `Read-Once` (`Grep-Before-Read`, `read_anchors`), `Cache-First`, 5-фазная отладка, пайплайн траблшутинга прод-инцидентов (`Collector` с `LIMIT` и редакцией секретов -> `Validator/Analyst` -> `Strong Reviewer`, `🔴`), 6-пунктный `Visible Self-Check`, `FIFO`-память `memories.md` и ADR.
 - **`rules/20..28`** — предметные `glob`-правила (тесты и контракты, безопасный ограниченный параллелизм батчей и тестов `<=60%` CPU/RAM: явный `pytest -n <N>`, запрет голого `pytest -n auto`, `--maxWorkers=60%`, квота `1/K` на субагента, Python со `spawn`/`ProcessPoolExecutor`, TypeScript/Node.js, Kubernetes/Docker/Terraform/Shell, SQL/MongoDB и миграции, Go, Rust, JVM/.NET, Frontend UI), расходующие `0` токенов вне целевых файлов.
 - **`skills/kit-architecture/`** — слэш-скилл `/kit-architecture` + `4` справочника в `references/` (включая `stack-deep-dives.md` с базовыми инженерными привычками, деревом DI/скрипт + `asyncio`/Pydantic v2 для Python, MSRV + `tokio` + 4-командной планкой Rust, рантайм-валидацией + защитой от watch-режима + CWV для TS/React/Next, потребительскими интерфейсами + `-race` для Go и безопасным рефакторингом).
-- **`skills/kit-bootstrap/`** — слэш-скилл `/kit-bootstrap` (`--lite`, `--full`, `--migrate`) + 8 русскоязычных шаблонов проектного адаптера (`resources/`) с авто-детектом `external_surfaces:` (`{{EXTERNAL_SURFACES}}`), сохранением скоростной матрицы моделей, матрицы `S1`/`S2`, пре-тюнинга ролей `/kit-roles`, протокола `Read-Once`, чеклиста `v2.3.0` – `v2.12.2` и подсказок `knowledge_refs`/`role_preset`/`read_anchors`.
+- **`skills/kit-bootstrap/`** — слэш-скилл `/kit-bootstrap` (`--lite`, `--full`, `--migrate`, `--deep-kb`) + 8 русскоязычных шаблонов проектного адаптера (`resources/`) + гайд [`references/deep-kb-onboarding.md`](skills/kit-bootstrap/references/deep-kb-onboarding.md) (`v2.13.0`: `Index Surveyor` -> параллельные `Code Researchers` `<=60%` CPU/RAM -> `KB Editor` -> Раунд 1 `Fact Critic` + Раунд 2 слепой `Cold-Start Reader` & `Comprehension Assessor`) с авто-детектом `external_surfaces:` (`{{EXTERNAL_SURFACES}}`), сохранением скоростной матрицы моделей, матрицы `S1`/`S2`, пре-тюнинга ролей `/kit-roles`, протокола `Read-Once`, чеклиста `v2.3.0` – `v2.13.0` и подсказок `knowledge_refs`/`role_preset`/`read_anchors`.
 - **`skills/kit-handoff/`** — слэш-скилл `/kit-handoff` (`pause`, `resume`, `postmortem`) + шаблон `LATEST.template.md`.
 - **`skills/kit-orchestration/`** — скилл `/kit-orchestration` (`SKILL.md` + `references/tracks-4-5-6.md`, `references/swarm-and-teamwork.md`), вынесенный из `01`:
   - *Треки 4–6*: Деплой/Инфра (со стопом `Deploy Runner` и `frontier High` верификацией), Миграции/Бэкфиллы на `frontier High`, Глубокая кросс-репо/транскрипт-форензика (`Index Surveyor` + `search_targets.json`).
   - *`built-in teamwork` и `/swarm`*: `[skip-interview]`, отвод 1–3 файлов, вложенные листовые ссылки и статус-инспекция `waiting_for_dependents`, `tool-first` `open_board`, `Echo open_board`, `swarm_pane`, `Stop`-гард `swarm-stop-guard.py`, `swarm_monitor` defense-in-depth, ротация `>150K` и предпочтение `/swarm` при важности живой UI-видимости.
   - *Роли и мониторинг*: интеграция `/kit-roles`, проактивная по-волновая уборка субагентов, единый сессионный `mpm-live-watch v2.10.0` (`--checkpoint`, `--deliverable`) и протокол `JUSTIFICATION_CHECK`.
 - **`skills/kit-roles/`** — слэш-скилл `/kit-roles` (`SKILL.md` + `10` пресетов ролей в `references/`): двухуровневая библиотека переносимых стартовых контрактов `role_preset:` для всех 3 движков (`spec-architect`, `code-researcher`, `incident-collector`, `incident-verifier`, `infra-deployer`, `deploy-verifier`, `dba-parity-critic`, `security-auditor`, `qa-user-tester`, `public-surface-sync`) и рецепты маскировки инструментов `define_subagent(..., EnableSubagentTools=false)`.
-- **`skills/kit-wiki-sync/`** — слэш-скилл `/kit-wiki-sync` фонового 3-агентного обновления иерархической базы знаний (`.agents/knowledge/`) после приёмки задачи (`APPROVE`/`PASS`) через `run_workflow` (`wiki_sync_workflow.py`, `WaitMsBeforeAsync=0`) с изолированным контуром `Wiki Analyst (pro с v2.8.0) -> Wiki Editor (flash -> pro) <-> Wiki Reviewer (pro)` без блокировки Main Agent.
+- **`skills/kit-wiki-sync/`** — слэш-скилл `/kit-wiki-sync` фонового 3-агентного обновления иерархической базы знаний (`.agents/knowledge/`) после приёмки задачи (`APPROVE`/`PASS`) через `run_workflow` (`wiki_sync_workflow.py`, `WaitMsBeforeAsync=0`) с изолированным контуром `Wiki Analyst (pro с v2.8.0) -> Wiki Editor (flash -> pro) <-> Wiki Reviewer (pro)` без блокировки Main Agent, а также алиас `--init` для глубокого онбординга БЗ с нуля (двухраундовая проверка фактов и слепого понимания `Cold-Start`).
 - **`agents/{code-critic,incident-verifier,security-auditor}.md`** — три контекстно-изолированных read-only проверяющих без `edit_file`/`write_file` (набор `[read_file, run_command, manage_task, send_message]`, запрет создания/редиректа файлов в репо через шелл, фильтр уверенности `>=80%`, строгий возврат через `send_message`):
   - `code-critic`: универсальный ревьюер кода (6 шлюзов, Deletion Shield & Scope-Escape Guard через `mpm-py`, `Rework Routing`, `Zero-Fix-On-Audit`, мини-аудит `Post-APPROVE Public Surface Sync`).
   - `incident-verifier`: верификатор инцидентов и форензики (Этап 3 / Трек 6, сверка с сырым `evidence.md` и 6-пунктная проверка).
@@ -131,7 +147,7 @@ ln -sfn ~/Projects/gemini-mpm/ru ~/.gemini/config/plugins/agy-mpm-core
 
 ---
 
-## Миграция и обновление с версий до `v2.0` (`v1.x`) и `v2.0–v2.11` до `v2.12.2`
+## Миграция и обновление с версий до `v2.0` (`v1.x`) и `v2.0–v2.12` до `v2.13.0`
 
 ### Маршрут для пользователей устаревших версий (до `v2.0` / `v1.x` и `v2.0–v2.5`)
 Если вы обновляетесь с версий до `v2.0` (где ещё не было слоя Python и `hooks.json`, либо плагин был скопирован вручную без симлинка), следуйте пошаговому алгоритму:
@@ -155,7 +171,7 @@ ln -sfn ~/Projects/gemini-mpm/ru ~/.gemini/config/plugins/agy-mpm-core
    ```bash
    ./install.sh --doctor
    ```
-   Запускает 5-этапную диагностику (статус установки и пин `agy-mpm-core.env`, доступные менеджеры окружений Python, источник резолва Python, smoke-тест `destructive-cmd-guard.py` и сьют из `140` юнит-тестов `tests/test_guards.py`) — убедитесь, что все проверки завершились со статусом `PASS`.
+   Запускает 5-этапную диагностику (статус установки и пин `agy-mpm-core.env`, доступные менеджеры окружений Python, источник резолва Python, smoke-тест `destructive-cmd-guard.py` и сьют из `143` юнит-тестов `tests/test_guards.py`) — убедитесь, что все проверки завершились со статусом `PASS`.
 4. **Проверьте и обновите проекты**:
    ```bash
    ./install.sh --check-projects ~/Projects/*

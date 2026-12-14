@@ -11,6 +11,7 @@ description: "Pure-rules fallback for IDE/App (@90-playbook-bootstrap.md): scan 
 - **`--lite`**: Single library, CLI, or small utility (`<5` modules, no prod cluster ops).
 - **`--full`**: Production service, multi-repo/monorepo, K8s/cloud deploy, or compliance/confidentiality constraints.
 - **`--migrate`**: Lossless migration and consolidation of existing rules (`GEMINI.md`, `CLAUDE.md`, `.cursorrules`, etc.).
+- **`--deep-kb`**: Multi-agent Deep KB Onboarding (alias `/kit-wiki-sync --init`) for large existing repos lacking prior docs/memory: scaffolds `--full`/`--migrate` first if missing, then runs `Index Surveyor` (`kb_map.json`) -> parallel citation-backed `Code Researchers` -> `KB Editor` synthesis (`<24,000 B` docs, `<=4,096 B` `memories.md`) -> **Mandatory Two-Round Gate** (Round 1 `Fact Critic` against live code + Round 2 blindfolded `Cold-Start Reader` & `Comprehension Assessor`).
 - **Auto-Switch**: If existing instruction or rule files are detected, automatically switch to `--migrate` to protect against rule clobbering or duplicate rule injection.
 
 ---
