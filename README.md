@@ -19,6 +19,16 @@
 
 Ships with **native `EN` (root) and `RU` (`./ru/`) editions** managed via a single symlink (`./install.sh --lang en|ru`) to prevent double-loading, plus 1-click toggling in `/plugin`.
 
+### See It in Action
+
+![PreToolUse Deletion Shield & Doctor Live Output](assets/demo-pretooluse-guard.gif)
+
+*Deterministic stdlib `PreToolUse` guard blocking `git clean`, `git push --force`, and `shell_heredoc_write` before execution, paired with `--doctor` and `148/148` live verification tests.*
+
+![AGY MPM Kit v3.0.0 Pipeline](assets/demo-orchestration-cycle.png)
+
+*Full-lifecycle multi-agent pipeline: organic `/kit-brainstorm` + `--deep-kb` → bounded `Wave 1` (`<=60%` CPU/RAM) → context-isolated `code-critic` → `Post-APPROVE` Public Surface Sync & `Pre-Push Changelog Gate`.*
+
 ### 30-Second Quickstart
 
 **1-Command GitHub CLI Install (No `git clone`):**
@@ -801,8 +811,7 @@ gemini-mpm/
 ├── LICENSE                                         # MIT License + claude-mpm conceptual attribution
 ├── README.md                                       # English flagship documentation
 ├── README.ru.md                                    # Russian flagship documentation (100% parity)
-├── assets/
-│   └── logo.svg                                    # 256x256 square plugin icon (~12.5% safe margin)
+├── assets/{logo.svg,social-preview.png,demo-pretooluse-guard.gif,demo-orchestration-cycle.png}  # 256x256 icon, social card & visual demos
 ├── scripts/                                        # Pure Python 3 stdlib guards & continuous OS watchdogs
 │   ├── mpm-py                                      # Environment-resilient Python wrapper (auto-pins Python >=3.8)
 │   ├── guard_common.py                             # Shared git porcelain/baseline utilities, secret patterns & command check facade

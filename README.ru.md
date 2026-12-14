@@ -19,6 +19,16 @@
 
 Поставляется с **нативными редакциями `EN` (корень) и `RU` (`./ru/`)**, переключаемыми одним симлинком (`./install.sh --lang en|ru`) без задвоения правил, с управлением в 1 клик через `/plugin`.
 
+### Как это работает вживую
+
+![PreToolUse Deletion Shield & Doctor Live Output](assets/demo-pretooluse-guard.gif)
+
+*Детерминированный stdlib-гард `PreToolUse` блокирует `git clean`, `git push --force` и `shell_heredoc_write` до выполнения, а `--doctor` и набор тестов подтверждают `148/148` живых проверок.*
+
+![AGY MPM Kit v3.0.0 Pipeline](assets/demo-orchestration-cycle.png)
+
+*Полный мультиагентный цикл: органический `/kit-brainstorm` + `--deep-kb` → ограниченная `Wave 1` (`<=60%` CPU/RAM) → изолированный `code-critic` → `Post-APPROVE` Public Surface Sync и `Pre-Push Changelog Gate`.*
+
 ### Быстрый старт за 30 секунд
 
 **Установка в 1 команду из GitHub через CLI (без `git clone`):**
@@ -801,8 +811,7 @@ gemini-mpm/
 ├── LICENSE                                         # Лицензия MIT + атрибуция концепций claude-mpm
 ├── README.md                                       # Флагманская документация на английском языке
 ├── README.ru.md                                    # Флагманская документация на русском языке (100% паритет)
-├── assets/
-│   └── logo.svg                                    # Квадратная иконка плагина 256x256 (безопасное поле ~12.5%)
+├── assets/{logo.svg,social-preview.png,demo-pretooluse-guard.gif,demo-orchestration-cycle.png}  # Иконка 256x256, обложка и живые демо
 ├── scripts/                                        # Чистые модули стандартной библиотеки Python 3 (<550 LOC) и мониторы ОС
 │   ├── mpm-py                                      # Отказоустойчивая обёртка Python (авто-пиннинг Python >=3.8)
 │   ├── guard_common.py                             # Общие регулярные выражения, разбор porcelain Git и проверки секретов
