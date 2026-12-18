@@ -1,6 +1,6 @@
 ---
 name: kit-roles
-description: "Portable Role Pre-Tuning Library (10 presets) and Boot Contracts across /swarm, teamwork, and invoke_subagent, plus define_subagent tool-mask recipes (/kit-roles [role])."
+description: "Portable Role Pre-Tuning Library (13 presets) and Boot Contracts across /swarm, teamwork, and invoke_subagent, plus define_subagent tool-mask recipes (/kit-roles [role])."
 ---
 
 # `kit-roles` — Portable Role Pre-Tuning & Tool-Mask Library
@@ -16,11 +16,11 @@ Antigravity's engines expose distinct customization hooks:
 | Layer | Mechanism | Engines Supported | Purpose |
 |---|---|---|---|
 | **Layer 1: Portable Role Presets** | `role_preset:` pointer to `references/<role>.md` | **ALL 3** (`/swarm`, `teamwork`, `invoke_subagent`) | Supplies `Role Archetype & Tier`, `Read Anchors`, `Boundaries`, `Heuristics Checklist`, `Quality Bar`, `Output Schema` |
-| **Layer 2: Tool-Masked Agents** | `agents/{code-critic,incident-verifier,security-auditor}.md` & `define_subagent` | **`invoke_subagent` only** | Enforces hard runtime tool boundaries (zero `edit_file`/`write_file`, zero child spawning) |
+| **Layer 2: Tool-Masked Agents** | `agents/{code-critic,incident-verifier,security-auditor,business-critic}.md` & `define_subagent` | **`invoke_subagent` only** | Enforces hard runtime tool boundaries (zero `edit_file`/`write_file`, zero child spawning) |
 
 ---
 
-## 2. Portable Role Preset Catalog (`10` presets in `references/`)
+## 2. Portable Role Preset Catalog (`13` presets in `references/`)
 
 | Role Preset | Track / Use-Case | Default Tier (`01` §2.3 & `02` §4 `S1`) | Tool-Masked Pair (`invoke_subagent`) | Core Focus |
 |---|---|---|---|---|
@@ -34,6 +34,9 @@ Antigravity's engines expose distinct customization hooks:
 | [`security-auditor.md`](./references/security-auditor.md) | `S1` auth/crypto/tenant/supply-chain audit | **`<frontier-model> (High)`** *(Security Hard Veto)* | Built-in `TypeName="security-auditor"` | OWASP Top 10, STRIDE, IDOR/tenant isolation, `secret-scan`, supply-chain audit (typosquatting, hooks, lockfile parity, CVEs), `>=80%` confidence |
 | [`qa-user-tester.md`](./references/qa-user-tester.md) | Regression QA & persona behavioral UX testing | `<fast-workhorse-model> (High)` *(`High` frontier on `S1`)* | Standard test Maker (`manage_task` drain enforced) | `CI=true` / `--run` watch-mode guard, process cleanup, AAA, 3-viewport persona UX + Visual Critique Gate (`4` UI states, contrast/focus, `BROWSER_HOST_FACTS`) |
 | [`public-surface-sync.md`](./references/public-surface-sync.md) | Post-`APPROVE` public API/help/`i18n` sync (`01` §4) | `<fast-workhorse-model> (High)` *(`High` frontier on `S1` APIs)* | Standard scoped Maker (`manage_task` drain enforced) | Level A/B skip gate, deduplicate Wave 1, parity across `external_surfaces:`, 0 core edits, `Goldfish Pass` fresh-eyes doc audit, mini `code-critic` |
+| [`market-researcher.md`](./references/market-researcher.md) | `/kit-research` Discovery Tracks T1–T4 | `<frontier-model> (Medium)` | `define_subagent(EnableWriteTools=true, EnableSubagentTools=false)` or `research` | Decision-anchored research, primary sources, `[VERIFIED]/[ESTIMATED]/[ASSUMED]` tags, `business_calc.py tam-sam-som`, pricing/VoC clustering, Hypothesis Ledger |
+| [`finance-modeler.md`](./references/finance-modeler.md) | `/kit-strategy` Track B financial & pricing models | **`<frontier-model> (High)`** *(`S1` Financial/Risk Math)* | Standard scoped Maker (`manage_task` drain enforced) | Deterministic `business_calc.py`, GM-adjusted payback, compounded churn/NDR, Bear/Base/Bull 3-scenario P&L, CSV export, `Visible Self-Check` |
+| [`business-critic.md`](./references/business-critic.md) | Adversarial strategy/market/finance audit (`30` §5) | **`<frontier-model> (High)`** *(`S1` Hard Veto)* | Built-in `TypeName="business-critic"` | Context-isolated 5-gate audit: provenance, `business_calc.py` parity, market realism, contradictions/ledger, PII/SLA/legal guard (`>=80%` confidence) |
 
 > **Ideation & Convergence Pairing (`/kit-brainstorm`)**: During `/kit-brainstorm`, Phase 2 (*Goldfish* Fresh-Eyes Challenge) dispatches unanchored read-only reviewers (`research`, `code-critic`, or `security-auditor`) with zero prior chat context, and Phase 4 converges into `spec-architect` Contract-First HSDF/`DISPATCH` briefs for `/plan`, `/swarm`, or `teamwork`.
 
@@ -52,7 +55,7 @@ scratch_dir: "<appDataDir>/scratch/<slug>/"
 - **Built-in `teamwork` (`DISPATCH.md` & `Prompt`)**: Prepend `role_preset:` and `knowledge_refs:` directly under the workspace Role -> Model + Effort Matrix. Require the cold worker to read `role_preset` and `knowledge_refs` in Step 0 before running searches.
 - **Native `/swarm` (`swarm{action:"add", brief:...}`)**: Embed `role_preset:` + `knowledge_refs:` + `scope_allowlist` + `acceptance_checks` at the top of `brief` and pin `model:` per the Role Matrix + `S1`/`S2` escalation rules (`01` §2.3, `02` §4).
 - **Mode 3 (`invoke_subagent`)**:
-  - For read-only verification (`code-critic`, `incident-verifier`, `security-auditor`), invoke the built-in tool-masked `TypeName` directly (`Model="pro"`, `Effort: High`) — these already strip `edit_file`/`write_file` at the runtime layer.
+  - For read-only verification (`code-critic`, `incident-verifier`, `security-auditor`, `business-critic`), invoke the built-in tool-masked `TypeName` directly (`Model="pro"`, `Effort: High`) — these already strip `edit_file`/`write_file` at the runtime layer.
   - For all other roles, pass `role_preset:` in the HSDF YAML block, or instantiate a hard-masked type once per session via `define_subagent`.
 
 ---

@@ -1,6 +1,6 @@
 ---
 name: kit-roles
-description: "Библиотека переносимого пре-тюнинга ролей (10 пресетов) и стартовых контрактов (Boot Contracts) для /swarm, teamwork и invoke_subagent, а также рецепты маскировки инструментов define_subagent (/kit-roles [role])."
+description: "Библиотека переносимого пре-тюнинга ролей (13 пресетов) и стартовых контрактов (Boot Contracts) для /swarm, teamwork и invoke_subagent, а также рецепты маскировки инструментов define_subagent (/kit-roles [role])."
 ---
 
 # `kit-roles` — Библиотека пре-тюнинга ролей и маскировки инструментов
@@ -16,11 +16,11 @@ description: "Библиотека переносимого пре-тюнинг�
 | Уровень | Механизм | Поддерживаемые движки | Назначение |
 |---|---|---|---|
 | **Уровень 1: Переносимые пресеты ролей** | Указатель `role_preset:` на `references/<role>.md` | **ВСЕ 3** (`/swarm`, `teamwork`, `invoke_subagent`) | Задаёт `Архетип и уровень роли`, `Якоря первого шага`, `Границы допустимого`, `Чек-лист эвристик`, `Планка качества`, `Формат вывода` |
-| **Уровень 2: Агенты с маской инструментов** | `agents/{code-critic,incident-verifier,security-auditor}.md` и `define_subagent` | **Только `invoke_subagent`** | Обеспечивает жёсткие границы тулов в рантайме (`0` `edit_file`/`write_file`, запрет порождения дочерних агентов) |
+| **Уровень 2: Агенты с маской инструментов** | `agents/{code-critic,incident-verifier,security-auditor,business-critic}.md` и `define_subagent` | **Только `invoke_subagent`** | Обеспечивает жёсткие границы тулов в рантайме (`0` `edit_file`/`write_file`, запрет порождения дочерних агентов) |
 
 ---
 
-## 2. Каталог 10 переносимых пресетов ролей (`references/`)
+## 2. Каталог 13 переносимых пресетов ролей (`references/`)
 
 | Пресет роли | Трек / Сценарий | Уровень по умолчанию (`01` §2.3 и `02` §4 `S1`) | Парный агент с маской (`invoke_subagent`) | Основной фокус |
 |---|---|---|---|---|
@@ -34,6 +34,9 @@ description: "Библиотека переносимого пре-тюнинг�
 | [`security-auditor.md`](./references/security-auditor.md) | Аудит `S1` auth/крипто/тенанты/цепочка поставок | **`<frontier-model> (High)`** *(Security Hard Veto)* | Встроенный `TypeName="security-auditor"` | OWASP Top 10, STRIDE, IDOR/изоляция тенантов, `secret-scan`, аудит цепочки поставок (тайпсквоттинг, хуки, паритет lock-файлов, CVE), порог `>=80%` |
 | [`qa-user-tester.md`](./references/qa-user-tester.md) | Регрессионный QA и персонный UX-тест | `<fast-workhorse-model> (High)` *(`frontier High` на `S1`)* | Стандартный Maker тестов (обязателен `manage_task` drain) | Защита от watch-режима (`CI=true` / `--run`), очистка процессов, AAA, UX-персоны на 3 вьюпортах + Visual Critique Gate (`4` UI-состояния, контраст/фокус, `BROWSER_HOST_FACTS`) |
 | [`public-surface-sync.md`](./references/public-surface-sync.md) | Фаза `Post-APPROVE Public Surface Sync` (до коммита и `/kit-wiki-sync`) | `<fast-workhorse-model> (High)` *(`frontier High` при `S1` контрактах/auth; `Zero-Waste Skip Gate` = 0 агентов)* | Стандартный Maker в `external_surfaces:` (+ мини-аудит `TypeName="code-critic"`) | Шлюз пропуска Level A/B (`Zero-Waste Skip Gate`), дедупликация Wave 1, паритет `external_surfaces:`, 0 правок ядра, аудит свежим взглядом `Goldfish Pass`, мини `code-critic` |
+| [`market-researcher.md`](./references/market-researcher.md) | Треки сбора данных T1–T4 в `/kit-research` | `<frontier-model> (Medium)` | `define_subagent(EnableWriteTools=true, EnableSubagentTools=false)` или `research` | Исследование под решение, первоисточники, теги `[VERIFIED]/[ESTIMATED]/[ASSUMED]`, `business_calc.py tam-sam-som`, кластеризация цен/VoC, `Hypothesis Ledger` |
+| [`finance-modeler.md`](./references/finance-modeler.md) | `/kit-strategy` Трек B: финмодели и ценообразование | **`<frontier-model> (High)`** *(`S1` Financial/Risk Math)* | Стандартный Maker в скоупе (обязателен `manage_task` drain) | Детерминированный `business_calc.py`, GM-adjusted payback, сложный отток/NDR, 3-сценарный P&L Bear/Base/Bull, экспорт CSV, `Visible Self-Check` |
+| [`business-critic.md`](./references/business-critic.md) | Адверсарный аудит стратегии/рынка/финансов (`30` §5) | **`<frontier-model> (High)`** *(`S1` Hard Veto)* | Встроенный `TypeName="business-critic"` | Контекстно-изолированный 5-шлюзовый аудит: провенанс, паритет `business_calc.py`, реализм рынка, противоречия/реестр, защита ПДн/SLA/права (порог `>=80%`) |
 
 > **Связка идеации и конвергенции (`/kit-brainstorm`)**: во время `/kit-brainstorm` Фаза 2 (*Goldfish* — свежий взгляд) отправляет незаякоренных read-only ревьюеров (`research`, `code-critic` или `security-auditor`) с нулевым контекстом предыдущего чата, а Фаза 4 сходится в контрактные брифы HSDF/`DISPATCH` через `spec-architect` для `/plan`, `/swarm` или `teamwork`.
 
@@ -52,7 +55,7 @@ scratch_dir: "<appDataDir>/scratch/<slug>/"
 - **Built-in `teamwork` (`DISPATCH.md` и `Prompt`)**: добавляй `role_preset:` и `knowledge_refs:` сразу под проектной матрицей `Роль -> Модель + Effort`. Требуй от холодного воркера прочитать `role_preset` и `knowledge_refs` на Шаге 0 до запуска поиска.
 - **Нативный `/swarm` (`swarm{action:"add", brief:...}`)**: встраивай `role_preset:` + `knowledge_refs:` + `scope_allowlist` + `acceptance_checks` в начало `brief` и пинни `model:` по матрице ролей и правилам эскалации `S1`/`S2` (`01` §2.3, `02` §4).
 - **Режим 3 (`invoke_subagent`)**:
-  - Для read-only верификации (`code-critic`, `incident-verifier`, `security-auditor`) вызывай напрямую встроенный `TypeName` с маской инструментов (`Model="pro"`, `Effort: High`) — у них уже вырезаны `edit_file`/`write_file` на уровне рантайма.
+  - Для read-only верификации (`code-critic`, `incident-verifier`, `security-auditor`, `business-critic`) вызывай напрямую встроенный `TypeName` с маской инструментов (`Model="pro"`, `Effort: High`) — у них уже вырезаны `edit_file`/`write_file` на уровне рантайма.
   - Для остальных ролей передавай `role_preset:` в YAML-блоке HSDF либо один раз за сессию создай тип с жёсткой маской через `define_subagent`.
 
 ---

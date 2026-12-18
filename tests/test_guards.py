@@ -24,6 +24,7 @@ MPM_PY_SCRIPT = os.path.join(REPO_DIR, "scripts", "mpm-py")
 RU_MPM_PY_SCRIPT = os.path.join(REPO_DIR, "ru", "scripts", "mpm-py")
 INSTALL_SCRIPT = os.path.join(REPO_DIR, "install.sh")
 WIKI_SYNC_SCRIPT = os.path.join(REPO_DIR, "scripts", "wiki_sync_workflow.py")
+BUSINESS_CALC_SCRIPT = os.path.join(REPO_DIR, "scripts", "business_calc.py")
 
 
 def _assert_script_ast_budget(tc: unittest.TestCase, script_path: str, allowed_local: set) -> None:
@@ -4324,37 +4325,37 @@ class TestSwarmStopGuard(unittest.TestCase):
 
 
 class TestDeepKbOnboardingContract(unittest.TestCase):
-    """Verify v3.0.0 metadata, installer compatibility, and Deep KB Onboarding EN + RU contracts."""
+    """Verify v3.1.0 metadata, installer compatibility, and Deep KB Onboarding EN + RU contracts."""
 
     def test_v300_version_metadata_and_installer_compatibility(self):
-        """(1) plugin.json, ru/plugin.json, pyproject.toml, and install.sh align on 3.0.0 without breaking legacy repos."""
+        """(1) plugin.json, ru/plugin.json, pyproject.toml, and install.sh align on 3.1.0 without breaking legacy repos."""
         with open(os.path.join(REPO_DIR, "plugin.json"), "r", encoding="utf-8") as f:
             plugin_data = json.load(f)
-        self.assertEqual(plugin_data.get("version"), "3.0.0")
+        self.assertEqual(plugin_data.get("version"), "3.1.0")
         desc = plugin_data.get("description", "")
         self.assertLessEqual(len(desc), 450)
-        for token in ("--deep-kb", "/kit-wiki-sync --init", "Cold-Start", "Adaptive Domain-Owner", "Phase 2.5", "<90%", "BRIEF.md", "DEEP-DIVE.md", "/kit-brainstorm"):
+        for token in ("--deep-kb", "/kit-wiki-sync --init", "Cold-Start", "Adaptive Domain-Owner", "Phase 2.5", "<90%", "BRIEF.md", "DEEP-DIVE.md", "/kit-brainstorm", "/kit-research", "/kit-strategy", "business-critic"):
             self.assertIn(token, desc)
 
         with open(os.path.join(REPO_DIR, "pyproject.toml"), "r", encoding="utf-8") as f:
             pyproject_src = f.read()
-        self.assertIn('version = "3.0.0"', pyproject_src)
+        self.assertIn('version = "3.1.0"', pyproject_src)
 
         with open(INSTALL_SCRIPT, "r", encoding="utf-8") as f:
             install_src = f.read()
-        self.assertIn("v3.0.0", install_src)
+        self.assertIn("v3.1.0", install_src)
         self.assertNotIn("2.15.0", install_src)
 
         with tempfile.TemporaryDirectory() as tmp_dir:
             repo_v212 = os.path.join(tmp_dir, "legacy_v212")
             repo_v214 = os.path.join(tmp_dir, "legacy_v214")
-            repo_v215 = os.path.join(tmp_dir, "legacy_v215")
-            repo_v300 = os.path.join(tmp_dir, "fresh_v300")
+            repo_v300 = os.path.join(tmp_dir, "legacy_v300")
+            repo_v310 = os.path.join(tmp_dir, "fresh_v310")
             for rdir, ver in (
                 (repo_v212, "v2.12.2"),
                 (repo_v214, "v2.14.0"),
-                (repo_v215, "v2.15.0"),
                 (repo_v300, "v3.0.0"),
+                (repo_v310, "v3.1.0"),
             ):
                 os.makedirs(rdir, exist_ok=True)
                 with open(os.path.join(rdir, ".gitignore"), "w", encoding="utf-8") as f:
@@ -4363,25 +4364,26 @@ class TestDeepKbOnboardingContract(unittest.TestCase):
                     f.write(f"# Sample Project Adapter (`agy-mpm-core {ver}`)\n")
 
             p = subprocess.run(
-                [INSTALL_SCRIPT, "--check-projects", repo_v212, repo_v214, repo_v215, repo_v300],
+                [INSTALL_SCRIPT, "--check-projects", repo_v212, repo_v214, repo_v300, repo_v310],
                 capture_output=True,
                 text=True,
             )
             self.assertEqual(p.returncode, 0, p.stderr)
-            self.assertIn("Checking Projects for Antigravity v3.0.0 Compatibility", p.stdout)
+            self.assertIn("Checking Projects for Antigravity v3.1.0 Compatibility", p.stdout)
             self.assertIn(f"[OK]    {repo_v212}", p.stdout)
             self.assertIn(f"[OK]    {repo_v214}", p.stdout)
-            self.assertIn(f"[OK]    {repo_v215}", p.stdout)
             self.assertIn(f"[OK]    {repo_v300}", p.stdout)
+            self.assertIn(f"[OK]    {repo_v310}", p.stdout)
             self.assertIn("All inspected projects are up to date.", p.stdout)
             self.assertNotIn("[STALE]", p.stdout)
         with open(os.path.join(REPO_DIR, "ru", "plugin.json"), "r", encoding="utf-8") as f:
             ru_plugin = json.load(f)
         self.assertEqual(plugin_data["version"], ru_plugin["version"])
-        self.assertEqual(ru_plugin["version"], "3.0.0")
+        self.assertEqual(ru_plugin["version"], "3.1.0")
         ru_desc = ru_plugin.get("description", "")
         self.assertLessEqual(len(ru_desc), 450)
-        self.assertIn("/kit-brainstorm", ru_desc)
+        for token in ("/kit-brainstorm", "/kit-research", "/kit-strategy", "business-critic"):
+            self.assertIn(token, ru_desc)
 
     def test_v2140_deep_kb_en_contract(self):
         """(2) Verify EN skill routing, rule 04 size/section, fallback playbook, and deep-kb-onboarding.md."""
@@ -4516,7 +4518,7 @@ class TestDeepKbOnboardingContract(unittest.TestCase):
         ru_plugin_path = os.path.join(ru_dir, "plugin.json")
         with open(ru_plugin_path, "r", encoding="utf-8") as f:
             ru_plugin = json.load(f)
-        self.assertEqual(ru_plugin.get("version"), "3.0.0")
+        self.assertEqual(ru_plugin.get("version"), "3.1.0")
         ru_desc = ru_plugin.get("description", "")
         for token in ("--deep-kb", "/kit-wiki-sync --init", "Cold-Start", "Phase 2.5", "<90%", "BRIEF.md", "DEEP-DIVE.md"):
             self.assertIn(token, ru_desc)
@@ -5022,6 +5024,439 @@ class TestV300NativeCapabilitiesContract(unittest.TestCase):
             re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"),
         )
         for doc_path in v300_files:
+            with open(doc_path, "r", encoding="utf-8") as f:
+                doc_text = f.read()
+            for pat in leak_patterns:
+                m = pat.search(doc_text)
+                self.assertIsNone(m, f"Potential OSS leakage '{m.group(0) if m else ''}' in {doc_path}")
+
+
+class TestBusinessCalc(unittest.TestCase):
+    """Verify deterministic math, CLI contracts, and negative error guards for scripts/business_calc.py."""
+
+    def _run_calc(self, subcommand: str, raw_stdin: str, extra_args=None) -> subprocess.CompletedProcess:
+        cmd = [sys.executable, BUSINESS_CALC_SCRIPT, subcommand, *(extra_args or ())]
+        return subprocess.run(cmd, input=raw_stdin, capture_output=True, text=True)
+
+    def test_unit_economics_gm_payback_and_sensitivity(self):
+        """Verify GM-adjusted CAC payback, steady-state LTV, annual churn parity, and 5-row sensitivity matrix."""
+        payload = {
+            "arpu": 100.0,
+            "gross_margin": 0.80,
+            "monthly_churn_rate": 0.05,
+            "cac": 400.0,
+        }
+        p = self._run_calc("unit-economics", json.dumps(payload))
+        self.assertEqual(p.returncode, 0, p.stderr)
+        data = json.loads(p.stdout)
+        self.assertEqual(data["subcommand"], "unit-economics")
+        self.assertEqual(data["ltv_method"], "steady_state_churn")
+        self.assertAlmostEqual(data["monthly_gross_profit_per_customer"], 80.0, places=2)
+        self.assertAlmostEqual(data["ltv"], 1600.0, places=2)
+        self.assertAlmostEqual(data["ltv_to_cac_ratio"], 4.0, places=4)
+        # Must divide CAC by monthly gross profit (400 / 80 = 5.0), NOT raw ARPU (400 / 100 = 4.0)
+        self.assertAlmostEqual(data["cac_payback_months"], 5.0, places=4)
+        self.assertAlmostEqual(data["implied_annual_churn_rate"], round(1.0 - (0.95 ** 12), 6), places=6)
+
+        matrix = data["sensitivity_matrix"]
+        self.assertEqual(len(matrix), 5)
+        self.assertEqual(
+            [row["scenario"] for row in matrix],
+            ["base", "churn_minus_20pct", "churn_plus_20pct", "cac_minus_20pct", "cac_plus_20pct"],
+        )
+        self.assertAlmostEqual(matrix[1]["ltv"], 2000.0, places=2)  # 80 / 0.04
+        self.assertAlmostEqual(matrix[2]["ltv"], round(80.0 / 0.06, 2), places=2)
+        self.assertAlmostEqual(matrix[3]["cac"], 320.0, places=2)
+        self.assertAlmostEqual(matrix[4]["cac"], 480.0, places=2)
+
+    def test_unit_economics_zero_churn_with_horizon_and_churn_clamp(self):
+        """Verify churn=0 with ltv_horizon_months uses explicit_horizon and high churn sensitivity clamps to 1.0."""
+        p_zero = self._run_calc(
+            "unit-economics",
+            json.dumps({
+                "arpu": 250.0,
+                "gross_margin": 0.60,
+                "monthly_churn_rate": 0.0,
+                "cac": 900.0,
+                "ltv_horizon_months": 36,
+            }),
+        )
+        self.assertEqual(p_zero.returncode, 0, p_zero.stderr)
+        d_zero = json.loads(p_zero.stdout)
+        self.assertEqual(d_zero["ltv_method"], "explicit_horizon")
+        self.assertAlmostEqual(d_zero["monthly_gross_profit_per_customer"], 150.0, places=2)
+        self.assertAlmostEqual(d_zero["ltv"], 5400.0, places=2)
+        self.assertAlmostEqual(d_zero["ltv_to_cac_ratio"], 6.0, places=4)
+        self.assertAlmostEqual(d_zero["cac_payback_months"], 6.0, places=4)
+        self.assertEqual(d_zero["implied_annual_churn_rate"], 0.0)
+        self.assertEqual(len(d_zero["sensitivity_matrix"]), 5)
+
+        p_clamp = self._run_calc(
+            "unit-economics",
+            json.dumps({
+                "arpu": 100.0,
+                "gross_margin": 0.70,
+                "monthly_churn_rate": 0.90,
+                "cac": 50.0,
+            }),
+        )
+        self.assertEqual(p_clamp.returncode, 0, p_clamp.stderr)
+        d_clamp = json.loads(p_clamp.stdout)
+        hi_row = d_clamp["sensitivity_matrix"][2]
+        self.assertEqual(hi_row["scenario"], "churn_plus_20pct")
+        self.assertTrue(hi_row["churn_clamped"])
+        self.assertEqual(hi_row["monthly_churn_rate"], 1.0)
+
+    def test_runway_pnl_bear_base_bull_breakeven_runway_and_nrr(self):
+        """Verify bear/base/bull runway-pnl projections, break_even_month, runway_months, NRR, and --input file."""
+        payload = {
+            "starting_cash": 100000.0,
+            "horizon_months": 12,
+            "starting_monthly_revenue": 20000.0,
+            "gross_margin": 0.80,
+            "fixed_opex": 25000.0,
+            "variable_opex_pct": 0.05,
+            "monthly_churn_rate": 0.02,
+            "monthly_expansion_rate": 0.03,
+            "scenarios": {
+                "bear": {"monthly_growth_rate": -0.05},
+                "base": {"monthly_growth_rate": 0.05},
+                "bull": {"monthly_growth_rate": 0.12, "monthly_expansion_rate": 0.05},
+            },
+        }
+        with tempfile.NamedTemporaryFile("w", suffix=".json", encoding="utf-8", delete=False) as tf:
+            json.dump(payload, tf)
+            tmp_path = tf.name
+        try:
+            p = subprocess.run(
+                [sys.executable, BUSINESS_CALC_SCRIPT, "runway-pnl", "--input", tmp_path],
+                capture_output=True,
+                text=True,
+            )
+        finally:
+            os.unlink(tmp_path)
+
+        self.assertEqual(p.returncode, 0, p.stderr)
+        data = json.loads(p.stdout)
+        self.assertEqual(data["subcommand"], "runway-pnl")
+        self.assertEqual(data["horizon_months"], 12)
+        scenarios = data["scenarios"]
+        self.assertEqual(set(scenarios.keys()), {"bear", "base", "bull"})
+
+        bear = scenarios["bear"]
+        base = scenarios["base"]
+        bull = scenarios["bull"]
+
+        self.assertEqual(len(bear["monthly_projection"]), 12)
+        self.assertIsNone(bear["break_even_month"])
+        self.assertIsNotNone(bear["runway_months"])
+        self.assertLessEqual(bear["runway_months"], 12)
+        self.assertGreater(bear["peak_funding_need"], 0.0)
+        self.assertAlmostEqual(bear["net_dollar_retention_pct"], round((1.01 ** 12) * 100.0, 2), places=2)
+
+        self.assertIsNotNone(base["break_even_month"])
+        self.assertIsNone(base["runway_months"])
+        self.assertGreater(base["ending_cash"], 0.0)
+
+        self.assertIsNotNone(bull["break_even_month"])
+        self.assertLessEqual(bull["break_even_month"], base["break_even_month"])
+        self.assertIsNone(bull["runway_months"])
+        self.assertGreater(bull["ending_cash"], base["ending_cash"])
+        self.assertAlmostEqual(bull["net_dollar_retention_pct"], round((1.03 ** 12) * 100.0, 2), places=2)
+
+    def test_tam_sam_som_and_alignment_check(self):
+        """Verify bottom-up TAM/SAM/SOM calculation and aligned vs diverges_gt_25pct top-down checks."""
+        aligned_p = self._run_calc(
+            "tam-sam-som",
+            json.dumps({
+                "target_accounts": 1000,
+                "annual_contract_value": 12000.0,
+                "sam_share": 0.5,
+                "som_share": 0.1,
+                "top_down_tam": 10000000.0,
+            }),
+        )
+        self.assertEqual(aligned_p.returncode, 0, aligned_p.stderr)
+        aligned = json.loads(aligned_p.stdout)
+        self.assertEqual(aligned["tam"], 12000000.0)
+        self.assertEqual(aligned["sam"], 6000000.0)
+        self.assertEqual(aligned["som"], 600000.0)
+        self.assertEqual(aligned["top_down_delta_pct"], 20.0)
+        self.assertEqual(aligned["top_down_alignment"], "aligned")
+
+        div_p = self._run_calc(
+            "tam-sam-som",
+            json.dumps({
+                "target_accounts": 1000,
+                "annual_contract_value": 12000.0,
+                "sam_share": 0.5,
+                "som_share": 0.1,
+                "top_down_tam": 5000000.0,
+            }),
+        )
+        self.assertEqual(div_p.returncode, 0, div_p.stderr)
+        div = json.loads(div_p.stdout)
+        self.assertEqual(div["top_down_delta_pct"], 140.0)
+        self.assertEqual(div["top_down_alignment"], "diverges_gt_25pct")
+
+        no_td_p = self._run_calc(
+            "tam-sam-som",
+            json.dumps({
+                "target_accounts": 100,
+                "annual_contract_value": 5000.0,
+                "sam_share": 0.4,
+                "som_share": 0.25,
+            }),
+        )
+        self.assertEqual(no_td_p.returncode, 0, no_td_p.stderr)
+        no_td = json.loads(no_td_p.stdout)
+        self.assertIsNone(no_td["top_down_delta_pct"])
+        self.assertIsNone(no_td["top_down_alignment"])
+
+    def test_negative_error_cases_return_nonzero_and_json_error(self):
+        """Verify NaN, churn=0 without horizon, gross_margin=0, horizon=37, target_accounts=0 etc. fail cleanly."""
+        base_runway = {
+            "starting_cash": 100000.0,
+            "horizon_months": 12,
+            "starting_monthly_revenue": 10000.0,
+            "gross_margin": 0.75,
+            "fixed_opex": 20000.0,
+            "scenarios": {
+                "bear": {"monthly_growth_rate": 0.0},
+                "base": {"monthly_growth_rate": 0.05},
+                "bull": {"monthly_growth_rate": 0.10},
+            },
+        }
+        cases = [
+            ("nan_constant", "unit-economics", '{"arpu": NaN, "gross_margin": 0.8, "monthly_churn_rate": 0.05, "cac": 400}'),
+            ("infinity_constant", "unit-economics", '{"arpu": Infinity, "gross_margin": 0.8, "monthly_churn_rate": 0.05, "cac": 400}'),
+            ("churn_zero_no_horizon", "unit-economics", json.dumps({"arpu": 100.0, "gross_margin": 0.8, "monthly_churn_rate": 0.0, "cac": 400})),
+            ("gross_margin_zero", "unit-economics", json.dumps({"arpu": 100.0, "gross_margin": 0.0, "monthly_churn_rate": 0.05, "cac": 400})),
+            ("cac_zero", "unit-economics", json.dumps({"arpu": 100.0, "gross_margin": 0.8, "monthly_churn_rate": 0.05, "cac": 0.0})),
+            ("bool_as_number", "unit-economics", json.dumps({"arpu": True, "gross_margin": 0.8, "monthly_churn_rate": 0.05, "cac": 400})),
+            ("horizon_37", "runway-pnl", json.dumps({**base_runway, "horizon_months": 37})),
+            ("horizon_0", "runway-pnl", json.dumps({**base_runway, "horizon_months": 0})),
+            ("missing_bull", "runway-pnl", json.dumps({**base_runway, "scenarios": {"bear": {"monthly_growth_rate": 0.0}, "base": {"monthly_growth_rate": 0.05}}})),
+            ("target_accounts_0", "tam-sam-som", json.dumps({"target_accounts": 0, "annual_contract_value": 1000.0, "sam_share": 0.5, "som_share": 0.1})),
+            ("empty_input", "tam-sam-som", "   "),
+            ("monthly_gp_underflow", "unit-economics", json.dumps({"arpu": 1e-200, "gross_margin": 1e-200, "monthly_churn_rate": 0.05, "cac": 10.0})),
+            ("unit_arpu_overflow", "unit-economics", json.dumps({"arpu": 10 ** 400, "gross_margin": 0.8, "monthly_churn_rate": 0.05, "cac": 100.0})),
+            ("opt_num_overflow", "unit-economics", json.dumps({"arpu": 100.0, "gross_margin": 0.8, "monthly_churn_rate": 0.0, "cac": 100.0, "ltv_horizon_months": 10 ** 400})),
+            ("tam_target_accounts_overflow", "tam-sam-som", json.dumps({"target_accounts": 10 ** 400, "annual_contract_value": 1000.0, "sam_share": 0.5, "som_share": 0.1})),
+            ("deeply_nested_json", "tam-sam-som", '{"a":' * 2000 + '1' + '}' * 2000),
+            ("expansion_without_churn_top_level", "runway-pnl", json.dumps({**base_runway, "monthly_expansion_rate": 0.03})),
+            ("expansion_zero_without_churn", "runway-pnl", json.dumps({**base_runway, "monthly_expansion_rate": 0.0})),
+            ("expansion_without_churn_scenario", "runway-pnl", json.dumps({**base_runway, "scenarios": {"bear": {"monthly_growth_rate": 0.0}, "base": {"monthly_growth_rate": 0.05}, "bull": {"monthly_growth_rate": 0.10, "monthly_expansion_rate": 0.05}}})),
+        ]
+        expected_substr = {
+            "monthly_gp_underflow": "underflowed to zero",
+            "unit_arpu_overflow": "overflow",
+            "opt_num_overflow": "overflow",
+            "tam_target_accounts_overflow": "overflow",
+            "infinity_constant": "Non-finite JSON constant rejected",
+            "deeply_nested_json": "Invalid JSON",
+            "expansion_without_churn_top_level": "requires monthly_churn_rate",
+            "expansion_zero_without_churn": "requires monthly_churn_rate",
+            "expansion_without_churn_scenario": "requires monthly_churn_rate",
+        }
+        for label, subcmd, raw_input in cases:
+            with self.subTest(case=label, subcommand=subcmd):
+                p = self._run_calc(subcmd, raw_input)
+                self.assertNotEqual(p.returncode, 0, f"Expected non-zero exit for {label}, got 0: {p.stdout}")
+                err = json.loads(p.stderr)
+                self.assertEqual(err.get("status"), "error")
+                self.assertEqual(err.get("subcommand"), subcmd)
+                self.assertTrue(err.get("error"))
+                if label in expected_substr:
+                    self.assertIn(expected_substr[label], err["error"])
+
+        with self.subTest(case="non_utf8_input_file", subcommand="tam-sam-som"):
+            with tempfile.TemporaryDirectory() as td:
+                tmp_path = os.path.join(td, "bad_utf8.json")
+                with open(tmp_path, "wb") as tf:
+                    tf.write(b"\xff\xfe\x00\x01")
+                p = self._run_calc("tam-sam-som", "", extra_args=["--input", tmp_path])
+            self.assertNotEqual(p.returncode, 0, f"Expected non-zero exit for non_utf8_input_file, got 0: {p.stdout}")
+            err = json.loads(p.stderr)
+            self.assertEqual(err.get("status"), "error")
+            self.assertEqual(err.get("subcommand"), "tam-sam-som")
+            self.assertIn("Failed to read input", err.get("error", ""))
+
+        for label, extra, exp_exp, exp_ndr in (
+            ("churn_only_defaults_expansion_zero", {"monthly_churn_rate": 0.02}, 0.0, round((0.98 ** 12) * 100.0, 2)),
+            ("neither_churn_nor_expansion", {}, None, None),
+        ):
+            with self.subTest(case=label, subcommand="runway-pnl"):
+                p = self._run_calc("runway-pnl", json.dumps({**base_runway, **extra}))
+                self.assertEqual(p.returncode, 0, p.stderr)
+                base_out = json.loads(p.stdout)["scenarios"]["base"]
+                self.assertEqual(base_out["assumptions"]["monthly_expansion_rate"], exp_exp)
+                self.assertEqual(base_out["net_dollar_retention_pct"], exp_ndr)
+
+
+class TestV310BusinessSuiteContract(unittest.TestCase):
+    """Verify EN + RU v3.1.0 business rigor, business-critic, /kit-research, /kit-strategy, /kit-roles, rule caps & OSS sterility."""
+
+    def _read(self, *parts):
+        path = os.path.join(REPO_DIR, *parts)
+        self.assertTrue(os.path.isfile(path), f"Missing expected file: {path}")
+        with open(path, "r", encoding="utf-8") as f:
+            return path, f.read()
+
+    def test_v310_business_rules_and_agent_contracts(self):
+        """Verify rules/30-domain-business-rigor.md & agents/business-critic.md (read-only) across EN + RU."""
+        import re
+
+        for prefix in ((), ("ru",)):
+            r30_path, r30_src = self._read(*prefix, "rules", "30-domain-business-rigor.md")
+            fm = re.match(r"\A---\r?\n(.*?)\r?\n---(?:\r?\n|\Z)", r30_src, re.S)
+            self.assertIsNotNone(fm, f"Missing frontmatter in {r30_path}")
+            self.assertIn("trigger: model_decision", fm.group(1), r30_path)
+            for token in (
+                "[VERIFIED]",
+                "[ESTIMATED]",
+                "[ASSUMED]",
+                "UNKNOWN — requires validation",
+                "business_calc.py",
+                "unit-economics",
+                "runway-pnl",
+                "tam-sam-som",
+                "Visible Self-Check",
+                "Hypothesis Ledger",
+                "NON-BINDING PROPOSAL",
+                "business-critic",
+                "S1",
+            ):
+                self.assertIn(token, r30_src, f"Missing '{token}' in {r30_path}")
+
+            bc_path, bc_src = self._read(*prefix, "agents", "business-critic.md")
+            bc_fm = re.match(r"\A---\r?\n(.*?)\r?\n---(?:\r?\n|\Z)", bc_src, re.S)
+            self.assertIsNotNone(bc_fm, f"Missing frontmatter in {bc_path}")
+            tools_line = ""
+            for line in bc_fm.group(1).splitlines():
+                if line.strip().startswith("tools:"):
+                    tools_line = line
+                    break
+            self.assertTrue(tools_line, f"Missing tools: in {bc_path}")
+            self.assertNotIn("edit_file", tools_line, f"business-critic must NOT have edit_file: {bc_path}")
+            self.assertNotIn("write_file", tools_line, f"business-critic must NOT have write_file: {bc_path}")
+            for tool_req in ("read_file", "run_command", "manage_task", "send_message"):
+                self.assertIn(tool_req, tools_line, f"Missing tool '{tool_req}' in {bc_path}")
+            for token in (
+                "business_calc.py",
+                ">= 80%",
+                "VERDICT:",
+                "APPROVE",
+                "WARN",
+                "BLOCK",
+                "WARM_FIX",
+                "PROMOTE_MAKER",
+                "send_message",
+                "manage_task",
+            ):
+                self.assertIn(token, bc_src, f"Missing '{token}' in {bc_path}")
+
+    def test_v310_skills_and_role_presets_contracts(self):
+        """Verify /kit-research, /kit-strategy, and 13 presets in /kit-roles across EN + RU."""
+        import re
+
+        for prefix in ((), ("ru",)):
+            res_path, res_src = self._read(*prefix, "skills", "kit-research", "SKILL.md")
+            self.assertRegex(res_src, r"\A---\r?\n.*?name:\s*kit-research\b", res_path)
+            for token in (
+                "[VERIFIED]",
+                "[ESTIMATED]",
+                "[ASSUMED]",
+                "business_calc.py tam-sam-som",
+                "Hypothesis Ledger",
+                "Visible Self-Check",
+                "business-critic",
+                "VERDICT: APPROVE",
+            ):
+                self.assertIn(token, res_src, f"Missing '{token}' in {res_path}")
+            self._read(*prefix, "skills", "kit-research", "references", "competitive-and-voc.md")
+
+            strat_path, strat_src = self._read(*prefix, "skills", "kit-strategy", "SKILL.md")
+            self.assertRegex(strat_src, r"\A---\r?\n.*?name:\s*kit-strategy\b", strat_path)
+            for token in (
+                "Lean",
+                "JTBD",
+                "GTM",
+                "OKR",
+                "North Star",
+                "AARRR",
+                "Pre-Mortem",
+                "business_calc.py",
+                "unit-economics",
+                "runway-pnl",
+                "tam-sam-som",
+                "Bear",
+                "Base",
+                "Bull",
+                "business-critic",
+                "NON-BINDING PROPOSAL",
+            ):
+                self.assertIn(token, strat_src, f"Missing '{token}' in {strat_path}")
+            self._read(*prefix, "skills", "kit-strategy", "references", "unit-economics-and-pnl.md")
+
+            roles_path, roles_src = self._read(*prefix, "skills", "kit-roles", "SKILL.md")
+            self.assertRegex(roles_src, r"\A---\r?\n.*?name:\s*kit-roles\b", roles_path)
+            self.assertIn("13", roles_src, roles_path)
+            for preset in ("market-researcher.md", "finance-modeler.md", "business-critic.md"):
+                self.assertIn(preset, roles_src, f"Missing '{preset}' in {roles_path}")
+                self._read(*prefix, "skills", "kit-roles", "references", preset)
+
+    def test_v310_rule_caps_secret_scan_and_oss_sterility(self):
+        """Verify <24,000 B across ALL EN & RU rules (01 <= 18,500 B), secret-scan PASS, and OSS sterility."""
+        import re
+
+        for rdir in (os.path.join(REPO_DIR, "rules"), os.path.join(REPO_DIR, "ru", "rules")):
+            for fname in sorted(os.listdir(rdir)):
+                if fname.endswith(".md"):
+                    fpath = os.path.join(rdir, fname)
+                    size_b = os.path.getsize(fpath)
+                    self.assertLess(size_b, 24000, f"{fpath} exceeds 24,000 B ({size_b})")
+                    if rdir == os.path.join(REPO_DIR, "rules") and fname == "01-orchestration.md":
+                        self.assertLessEqual(size_b, 18500, f"EN 01-orchestration.md exceeds 18,500 B ({size_b})")
+
+        v310_files = [
+            os.path.join(REPO_DIR, "plugin.json"),
+            os.path.join(REPO_DIR, "ru", "plugin.json"),
+            os.path.join(REPO_DIR, "pyproject.toml"),
+            os.path.join(REPO_DIR, "install.sh"),
+            os.path.join(REPO_DIR, "README.md"),
+            os.path.join(REPO_DIR, "README.ru.md"),
+            os.path.join(REPO_DIR, "ru", "README.md"),
+            BUSINESS_CALC_SCRIPT,
+        ]
+        for prefix in ((), ("ru",)):
+            v310_files.extend([
+                os.path.join(REPO_DIR, *prefix, "rules", "30-domain-business-rigor.md"),
+                os.path.join(REPO_DIR, *prefix, "agents", "business-critic.md"),
+                os.path.join(REPO_DIR, *prefix, "skills", "kit-research", "SKILL.md"),
+                os.path.join(REPO_DIR, *prefix, "skills", "kit-research", "references", "competitive-and-voc.md"),
+                os.path.join(REPO_DIR, *prefix, "skills", "kit-strategy", "SKILL.md"),
+                os.path.join(REPO_DIR, *prefix, "skills", "kit-strategy", "references", "unit-economics-and-pnl.md"),
+                os.path.join(REPO_DIR, *prefix, "skills", "kit-roles", "SKILL.md"),
+                os.path.join(REPO_DIR, *prefix, "skills", "kit-roles", "references", "market-researcher.md"),
+                os.path.join(REPO_DIR, *prefix, "skills", "kit-roles", "references", "finance-modeler.md"),
+                os.path.join(REPO_DIR, *prefix, "skills", "kit-roles", "references", "business-critic.md"),
+            ])
+
+        scan_proc = subprocess.run(
+            [sys.executable, GIT_GUARD_SCRIPT, "secret-scan", "--repo", REPO_DIR, "--files", *v310_files],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(scan_proc.returncode, 0, f"secret-scan failed: {scan_proc.stdout}\n{scan_proc.stderr}")
+
+        leak_patterns = (
+            re.compile(r"/(?:Users|home)/[A-Za-z0-9._-]+"),
+            re.compile(r"[A-Za-z]:\\Users\\[A-Za-z0-9._-]+"),
+            re.compile(r"(?:gcr\.io/[a-z0-9-]+|\d{12}\.dkr\.ecr)"),
+            re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"),
+        )
+        for doc_path in v310_files:
             with open(doc_path, "r", encoding="utf-8") as f:
                 doc_text = f.read()
             for pat in leak_patterns:
