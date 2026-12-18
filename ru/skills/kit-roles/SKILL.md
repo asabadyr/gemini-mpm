@@ -1,6 +1,6 @@
 ---
 name: kit-roles
-description: "Библиотека переносимого пре-тюнинга ролей (13 пресетов) и стартовых контрактов (Boot Contracts) для /swarm, teamwork и invoke_subagent, а также рецепты маскировки инструментов define_subagent (/kit-roles [role])."
+description: "Библиотека переносимого пре-тюнинга ролей (15 пресетов) и стартовых контрактов (Boot Contracts) для /swarm, teamwork и invoke_subagent, а также рецепты маскировки инструментов define_subagent (/kit-roles [role])."
 ---
 
 # `kit-roles` — Библиотека пре-тюнинга ролей и маскировки инструментов
@@ -20,7 +20,7 @@ description: "Библиотека переносимого пре-тюнинг�
 
 ---
 
-## 2. Каталог 13 переносимых пресетов ролей (`references/`)
+## 2. Каталог 15 переносимых пресетов ролей (`references/`)
 
 | Пресет роли | Трек / Сценарий | Уровень по умолчанию (`01` §2.3 и `02` §4 `S1`) | Парный агент с маской (`invoke_subagent`) | Основной фокус |
 |---|---|---|---|---|
@@ -34,11 +34,14 @@ description: "Библиотека переносимого пре-тюнинг�
 | [`security-auditor.md`](./references/security-auditor.md) | Аудит `S1` auth/крипто/тенанты/цепочка поставок | **`<frontier-model> (High)`** *(Security Hard Veto)* | Встроенный `TypeName="security-auditor"` | OWASP Top 10, STRIDE, IDOR/изоляция тенантов, `secret-scan`, аудит цепочки поставок (тайпсквоттинг, хуки, паритет lock-файлов, CVE), порог `>=80%` |
 | [`qa-user-tester.md`](./references/qa-user-tester.md) | Регрессионный QA и персонный UX-тест | `<fast-workhorse-model> (High)` *(`frontier High` на `S1`)* | Стандартный Maker тестов (обязателен `manage_task` drain) | Защита от watch-режима (`CI=true` / `--run`), очистка процессов, AAA, UX-персоны на 3 вьюпортах + Visual Critique Gate (`4` UI-состояния, контраст/фокус, `BROWSER_HOST_FACTS`) |
 | [`public-surface-sync.md`](./references/public-surface-sync.md) | Фаза `Post-APPROVE Public Surface Sync` (до коммита и `/kit-wiki-sync`) | `<fast-workhorse-model> (High)` *(`frontier High` при `S1` контрактах/auth; `Zero-Waste Skip Gate` = 0 агентов)* | Стандартный Maker в `external_surfaces:` (+ мини-аудит `TypeName="code-critic"`) | Шлюз пропуска Level A/B (`Zero-Waste Skip Gate`), дедупликация Wave 1, паритет `external_surfaces:`, 0 правок ядра, аудит свежим взглядом `Goldfish Pass`, мини `code-critic` |
-| [`market-researcher.md`](./references/market-researcher.md) | Треки сбора данных T1–T4 в `/kit-research` | `<frontier-model> (Medium)` | `define_subagent(EnableWriteTools=true, EnableSubagentTools=false)` или `research` | Исследование под решение, первоисточники, теги `[VERIFIED]/[ESTIMATED]/[ASSUMED]`, `business_calc.py tam-sam-som`, кластеризация цен/VoC, `Hypothesis Ledger` |
-| [`finance-modeler.md`](./references/finance-modeler.md) | `/kit-strategy` Трек B: финмодели и ценообразование | **`<frontier-model> (High)`** *(`S1` Financial/Risk Math)* | Стандартный Maker в скоупе (обязателен `manage_task` drain) | Детерминированный `business_calc.py`, GM-adjusted payback, сложный отток/NDR, 3-сценарный P&L Bear/Base/Bull, экспорт CSV, `Visible Self-Check` |
-| [`business-critic.md`](./references/business-critic.md) | Адверсарный аудит стратегии/рынка/финансов (`30` §5) | **`<frontier-model> (High)`** *(`S1` Hard Veto)* | Встроенный `TypeName="business-critic"` | Контекстно-изолированный 5-шлюзовый аудит: провенанс, паритет `business_calc.py`, реализм рынка, противоречия/реестр, защита ПДн/SLA/права (порог `>=80%`) |
+| [`market-researcher.md`](./references/market-researcher.md) | Треки сбора данных T1–T4 в `/kit-research` и Треке 7 | `<frontier-model> (Medium)` | `define_subagent(EnableWriteTools=true, EnableSubagentTools=false)` или `research` | Исследование под решение, первоисточники, теги `[VERIFIED]/[ESTIMATED]/[ASSUMED]`, `business_calc.py tam-sam-som`, кластеризация цен/VoC, `Hypothesis Ledger` |
+| [`finance-modeler.md`](./references/finance-modeler.md) | `/kit-strategy` Трек B и Трек 7: финмодели и ценообразование | **`<frontier-model> (High)`** *(`S1` Financial/Risk Math)* | Стандартный Maker в скоупе (обязателен `manage_task` drain) | Детерминированный `business_calc.py`, GM-adjusted payback, сложный отток/NDR, 3-сценарный P&L Bear/Base/Bull, экспорт CSV, `Visible Self-Check` |
+| [`gtm-growth-strategist.md`](./references/gtm-growth-strategist.md) | `/kit-gtm` и Трек 7: GTM, каналы, воронка и запуск | `<frontier-model> (Medium)` *(`High` при `S1` ценах/риске)* | Стандартный Maker или `define_subagent(EnableWriteTools=true, EnableSubagentTools=false)` | ICP/Anti-ICP, пирамида сообщений, скоринг `ICE/RICE`, `business_calc.py unit-economics`, воронка `MEDDPICC`/`BANT` (`Lead -> MQL -> SQL -> Closed-Won`), редакция ПДн, `NON-BINDING PROPOSAL` |
+| [`client-success-lead.md`](./references/client-success-lead.md) | `/kit-clients` и Трек 7: онбординг, удержание, QBR, скоуп | `<frontier-model> (Medium)` *(`High` при `S1` SLA/прайсинге/`NDR`)* | Стандартный Maker или `define_subagent(EnableWriteTools=true, EnableSubagentTools=false)` | План 30/60/90 с `TTFV`, `Account Health Score` (`Green/Yellow/Red`), `Save-Play`, QBR, `Scope-Guard` (`IN-SCOPE` vs Change Order), `business_calc.py` `NDR`, `.agents/rules/11-*` |
+| [`business-critic.md`](./references/business-critic.md) | Адверсарный аудит `/kit-research`, `/kit-strategy`, `/kit-gtm`, `/kit-clients` (`30` §5) | **`<frontier-model> (High)`** *(`S1` Hard Veto)* | Встроенный `TypeName="business-critic"` | Контекстно-изолированный 5-шлюзовый аудит: провенанс, паритет `business_calc.py`, реализм рынка, противоречия/реестр, защита ПДн/SLA/права (порог `>=80%`) |
 
 > **Связка идеации и конвергенции (`/kit-brainstorm`)**: во время `/kit-brainstorm` Фаза 2 (*Goldfish* — свежий взгляд) отправляет незаякоренных read-only ревьюеров (`research`, `code-critic` или `security-auditor`) с нулевым контекстом предыдущего чата, а Фаза 4 сходится в контрактные брифы HSDF/`DISPATCH` через `spec-architect` для `/plan`, `/swarm` или `teamwork`.
+> **Связка бизнес-пайплайна (`/kit-research` -> `/kit-strategy` -> `/kit-gtm` -> `/kit-clients`)**: коммерческие пресеты (`market-researcher`, `finance-modeler`, `gtm-growth-strategist`, `client-success-lead`) всегда завершают цикл обязательным контекстно-изолированным шлюзом **`business-critic`** (`VERDICT: APPROVE`) по правилу `30-domain-business-rigor.md` §5.
 
 ---
 

@@ -1,13 +1,13 @@
 ---
 name: kit-orchestration
-description: "On-demand orchestration playbooks for Track 4 (Deployment & Infra Rollout), Track 5 (Data, Schema & Stateful Migration), Track 6 (Deep Cross-Repo & Transcript Forensics), and /swarm vs teamwork vs Mode 3 routing."
+description: "On-demand orchestration playbooks for Track 4 (Deployment & Infra Rollout), Track 5 (Data, Schema & Stateful Migration), Track 6 (Deep Cross-Repo & Transcript Forensics), Track 7 (Multi-Track Business, Strategy & Revenue Campaigns), and /swarm vs teamwork vs Mode 3 routing."
 ---
 
 # `kit-orchestration` — Operational Tracks, Forensics & Engine Routing
 
 Progressive-disclosure companion to `rules/01-orchestration.md`, `rules/02-code-debug-and-critic.md`, and `rules/03-analytical-forensics.md`. Load the targeted reference file below when an operational track or multi-agent engine playbook applies.
 
-## 6-Track + Wiki Sync Architecture Map
+## 7-Track + Wiki Sync Architecture Map
 
 | Track | Scope & Entry Trigger | Authoritative Location |
 |---|---|---|
@@ -17,6 +17,7 @@ Progressive-disclosure companion to `rules/01-orchestration.md`, `rules/02-code-
 | **Track 4: Deployment & Infra Rollout** | Docker/Cloud Build, K8s/GKE/Helm/Terraform rollouts, secrets, >30–60s deploy+verify | [`references/tracks-4-5-6.md`](./references/tracks-4-5-6.md#track-4-deployment--infra-rollout) |
 | **Track 5: Data, Schema & Stateful Migration** | SQL/Mongo/ClickHouse DDL, TTL/index changes, non-ephemeral backfills, parity rewrites | [`references/tracks-4-5-6.md`](./references/tracks-4-5-6.md#track-5-data-schema--stateful-migration) |
 | **Track 6: Deep Cross-Repo / Transcript Forensics** | Multi-repo audits (`>5` repos), multi-MB `transcript.jsonl` or log archaeology | [`references/tracks-4-5-6.md`](./references/tracks-4-5-6.md#track-6-deep-cross-repo--transcript-forensics) |
+| **Track 7: Business & Revenue Campaigns** | Multi-track `/kit-research`, `/kit-strategy`, `/kit-gtm`, `/kit-clients` campaigns | [`references/track-7-business.md`](./references/track-7-business.md) |
 | **Post-Task Wiki Sync** | Sync `.agents/knowledge/` after `APPROVE` / `PASS` | `04-memory-knowledge-adr.md` §5 + `/kit-wiki-sync` (`Wiki Analyst = pro`) |
 
 ---
@@ -43,7 +44,7 @@ Use the 2-layer Role Pre-Tuning system from [`/kit-roles`](../kit-roles/SKILL.md
 
 1. **Portable `role_preset:` Boot Contract (All 3 Engines: `teamwork`, `/swarm`, `invoke_subagent`)**:
    - Inject `role_preset: "skills/kit-roles/references/<role>.md"` alongside `knowledge_refs:` in `DISPATCH.md`, `swarm{add}` `brief`, and Mode 3 HSDF prompts.
-   - Available presets: `spec-architect`, `code-researcher`, `incident-collector`, `incident-verifier`, `infra-deployer`, `deploy-verifier`, `dba-parity-critic`, `security-auditor`, `qa-user-tester`.
+   - Available presets: `spec-architect`, `code-researcher`, `incident-collector`, `incident-verifier`, `infra-deployer`, `deploy-verifier`, `dba-parity-critic`, `security-auditor`, `qa-user-tester`, `public-surface-sync`, `market-researcher`, `finance-modeler`, `gtm-growth-strategist`, `client-success-lead`, `business-critic`.
 2. **Hard Tool-Masked Built-Ins & `define_subagent` (`invoke_subagent` Only)**:
-   - Built-in read-only verifiers (`agents/code-critic.md`, `agents/incident-verifier.md`, `agents/security-auditor.md`) restrict `tools` to `[read_file, run_command, manage_task, send_message]` (zero `edit_file`/`write_file`, zero repo-tree writes).
+   - Built-in read-only verifiers (`agents/code-critic.md`, `agents/incident-verifier.md`, `agents/security-auditor.md`, `agents/business-critic.md`) restrict `tools` to `[read_file, run_command, manage_task, send_message]` (zero `edit_file`/`write_file`, zero repo-tree writes).
    - For bounded execution roles (`incident-collector`, `index-surveyor`, `deploy-runner`, `spec-architect`), pair `role_preset:` with `define_subagent(..., EnableSubagentTools=false)` per `/kit-roles` §4.

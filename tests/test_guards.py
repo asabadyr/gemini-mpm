@@ -4325,37 +4325,39 @@ class TestSwarmStopGuard(unittest.TestCase):
 
 
 class TestDeepKbOnboardingContract(unittest.TestCase):
-    """Verify v3.1.0 metadata, installer compatibility, and Deep KB Onboarding EN + RU contracts."""
+    """Verify v3.2.0 metadata, installer compatibility, and Deep KB Onboarding EN + RU contracts."""
 
     def test_v300_version_metadata_and_installer_compatibility(self):
-        """(1) plugin.json, ru/plugin.json, pyproject.toml, and install.sh align on 3.1.0 without breaking legacy repos."""
+        """(1) plugin.json, ru/plugin.json, pyproject.toml, and install.sh align on 3.2.0 without breaking legacy repos."""
         with open(os.path.join(REPO_DIR, "plugin.json"), "r", encoding="utf-8") as f:
             plugin_data = json.load(f)
-        self.assertEqual(plugin_data.get("version"), "3.1.0")
+        self.assertEqual(plugin_data.get("version"), "3.2.0")
         desc = plugin_data.get("description", "")
         self.assertLessEqual(len(desc), 450)
-        for token in ("--deep-kb", "/kit-wiki-sync --init", "Cold-Start", "Adaptive Domain-Owner", "Phase 2.5", "<90%", "BRIEF.md", "DEEP-DIVE.md", "/kit-brainstorm", "/kit-research", "/kit-strategy", "business-critic"):
+        for token in ("--deep-kb", "/kit-wiki-sync --init", "Cold-Start", "Adaptive Domain-Owner", "Phase 2.5", "<90%", "BRIEF.md", "DEEP-DIVE.md", "/kit-brainstorm", "/kit-research", "/kit-strategy", "/kit-gtm", "/kit-clients", "Track 7", "15 presets", "business-critic"):
             self.assertIn(token, desc)
 
         with open(os.path.join(REPO_DIR, "pyproject.toml"), "r", encoding="utf-8") as f:
             pyproject_src = f.read()
-        self.assertIn('version = "3.1.0"', pyproject_src)
+        self.assertIn('version = "3.2.0"', pyproject_src)
 
         with open(INSTALL_SCRIPT, "r", encoding="utf-8") as f:
             install_src = f.read()
-        self.assertIn("v3.1.0", install_src)
+        self.assertIn("v3.2.0", install_src)
         self.assertNotIn("2.15.0", install_src)
 
         with tempfile.TemporaryDirectory() as tmp_dir:
             repo_v212 = os.path.join(tmp_dir, "legacy_v212")
             repo_v214 = os.path.join(tmp_dir, "legacy_v214")
             repo_v300 = os.path.join(tmp_dir, "legacy_v300")
-            repo_v310 = os.path.join(tmp_dir, "fresh_v310")
+            repo_v310 = os.path.join(tmp_dir, "legacy_v310")
+            repo_v320 = os.path.join(tmp_dir, "fresh_v320")
             for rdir, ver in (
                 (repo_v212, "v2.12.2"),
                 (repo_v214, "v2.14.0"),
                 (repo_v300, "v3.0.0"),
                 (repo_v310, "v3.1.0"),
+                (repo_v320, "v3.2.0"),
             ):
                 os.makedirs(rdir, exist_ok=True)
                 with open(os.path.join(rdir, ".gitignore"), "w", encoding="utf-8") as f:
@@ -4364,25 +4366,26 @@ class TestDeepKbOnboardingContract(unittest.TestCase):
                     f.write(f"# Sample Project Adapter (`agy-mpm-core {ver}`)\n")
 
             p = subprocess.run(
-                [INSTALL_SCRIPT, "--check-projects", repo_v212, repo_v214, repo_v300, repo_v310],
+                [INSTALL_SCRIPT, "--check-projects", repo_v212, repo_v214, repo_v300, repo_v310, repo_v320],
                 capture_output=True,
                 text=True,
             )
             self.assertEqual(p.returncode, 0, p.stderr)
-            self.assertIn("Checking Projects for Antigravity v3.1.0 Compatibility", p.stdout)
+            self.assertIn("Checking Projects for Antigravity v3.2.0 Compatibility", p.stdout)
             self.assertIn(f"[OK]    {repo_v212}", p.stdout)
             self.assertIn(f"[OK]    {repo_v214}", p.stdout)
             self.assertIn(f"[OK]    {repo_v300}", p.stdout)
             self.assertIn(f"[OK]    {repo_v310}", p.stdout)
+            self.assertIn(f"[OK]    {repo_v320}", p.stdout)
             self.assertIn("All inspected projects are up to date.", p.stdout)
             self.assertNotIn("[STALE]", p.stdout)
         with open(os.path.join(REPO_DIR, "ru", "plugin.json"), "r", encoding="utf-8") as f:
             ru_plugin = json.load(f)
         self.assertEqual(plugin_data["version"], ru_plugin["version"])
-        self.assertEqual(ru_plugin["version"], "3.1.0")
+        self.assertEqual(ru_plugin["version"], "3.2.0")
         ru_desc = ru_plugin.get("description", "")
         self.assertLessEqual(len(ru_desc), 450)
-        for token in ("/kit-brainstorm", "/kit-research", "/kit-strategy", "business-critic"):
+        for token in ("/kit-brainstorm", "/kit-research", "/kit-strategy", "/kit-gtm", "/kit-clients", "Трек 7", "15 пресетов", "business-critic"):
             self.assertIn(token, ru_desc)
 
     def test_v2140_deep_kb_en_contract(self):
@@ -4518,7 +4521,7 @@ class TestDeepKbOnboardingContract(unittest.TestCase):
         ru_plugin_path = os.path.join(ru_dir, "plugin.json")
         with open(ru_plugin_path, "r", encoding="utf-8") as f:
             ru_plugin = json.load(f)
-        self.assertEqual(ru_plugin.get("version"), "3.1.0")
+        self.assertEqual(ru_plugin.get("version"), "3.2.0")
         ru_desc = ru_plugin.get("description", "")
         for token in ("--deep-kb", "/kit-wiki-sync --init", "Cold-Start", "Phase 2.5", "<90%", "BRIEF.md", "DEEP-DIVE.md"):
             self.assertIn(token, ru_desc)
@@ -4574,7 +4577,7 @@ class TestDeepKbOnboardingContract(unittest.TestCase):
 
         ru_playbook_path = os.path.join(ru_dir, "skills", "kit-bootstrap", "references", "deep-kb-onboarding.md")
         self.assertTrue(os.path.isfile(ru_playbook_path), f"Missing RU playbook: {ru_playbook_path}")
-        self.assertLess(os.path.getsize(ru_playbook_path), 36000)
+        self.assertLess(os.path.getsize(ru_playbook_path), 42000)
         with open(ru_playbook_path, "r", encoding="utf-8") as f:
             ru_pb = f.read()
         for required in (
@@ -5401,7 +5404,7 @@ class TestV310BusinessSuiteContract(unittest.TestCase):
 
             roles_path, roles_src = self._read(*prefix, "skills", "kit-roles", "SKILL.md")
             self.assertRegex(roles_src, r"\A---\r?\n.*?name:\s*kit-roles\b", roles_path)
-            self.assertIn("13", roles_src, roles_path)
+            self.assertRegex(roles_src, r"\b(?:13|15)\b", roles_path)
             for preset in ("market-researcher.md", "finance-modeler.md", "business-critic.md"):
                 self.assertIn(preset, roles_src, f"Missing '{preset}' in {roles_path}")
                 self._read(*prefix, "skills", "kit-roles", "references", preset)
@@ -5457,6 +5460,140 @@ class TestV310BusinessSuiteContract(unittest.TestCase):
             re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"),
         )
         for doc_path in v310_files:
+            with open(doc_path, "r", encoding="utf-8") as f:
+                doc_text = f.read()
+            for pat in leak_patterns:
+                m = pat.search(doc_text)
+                self.assertIsNone(m, f"Potential OSS leakage '{m.group(0) if m else ''}' in {doc_path}")
+
+
+class TestV320BusinessSuiteContract(unittest.TestCase):
+    """Verify EN + RU v3.2.0 /kit-gtm, /kit-clients, Track 7, 15 /kit-roles presets, business --deep-kb, rule caps, secret-scan & OSS sterility."""
+
+    def _read(self, *parts):
+        path = os.path.join(REPO_DIR, *parts)
+        self.assertTrue(os.path.isfile(path), f"Missing expected file: {path}")
+        with open(path, "r", encoding="utf-8") as f:
+            return path, f.read()
+
+    def test_v320_gtm_and_clients_skills_contracts(self):
+        """Verify /kit-gtm (+ launch-and-channels.md) and /kit-clients (+ retention-and-qbr.md) across EN + RU."""
+        for prefix in ((), ("ru",)):
+            gtm_path, gtm_src = self._read(*prefix, "skills", "kit-gtm", "SKILL.md")
+            self.assertRegex(gtm_src, r"\A---\r?\n.*?name:\s*kit-gtm\b", gtm_path)
+            for token in (
+                "ICP",
+                "ICE",
+                "RICE",
+                "MEDDPICC",
+                "BANT",
+                "business_calc.py",
+                "business-critic",
+                "NON-BINDING PROPOSAL",
+                "gtm-growth-strategist.md",
+                "launch-and-channels.md",
+            ):
+                self.assertIn(token, gtm_src, f"Missing '{token}' in {gtm_path}")
+            self._read(*prefix, "skills", "kit-gtm", "references", "launch-and-channels.md")
+
+            cli_path, cli_src = self._read(*prefix, "skills", "kit-clients", "SKILL.md")
+            self.assertRegex(cli_src, r"\A---\r?\n.*?name:\s*kit-clients\b", cli_path)
+            for token in (
+                "TTFV",
+                "Account Health",
+                "Green",
+                "Yellow",
+                "Red",
+                "QBR",
+                "Scope-Guard",
+                "Change Order",
+                "NDR",
+                "business_calc.py",
+                "business-critic",
+                "NON-BINDING PROPOSAL",
+                "client-success-lead.md",
+                "retention-and-qbr.md",
+            ):
+                self.assertIn(token, cli_src, f"Missing '{token}' in {cli_path}")
+            self._read(*prefix, "skills", "kit-clients", "references", "retention-and-qbr.md")
+
+    def test_v320_roles_orchestration_and_business_deep_kb_contracts(self):
+        """Verify 15 /kit-roles presets, /kit-orchestration Track 7, and /kit-bootstrap business --deep-kb across EN + RU."""
+        for prefix, track_token in (((), "Track 7"), (("ru",), "Трек 7")):
+            roles_path, roles_src = self._read(*prefix, "skills", "kit-roles", "SKILL.md")
+            self.assertIn("15", roles_src, roles_path)
+            refs_dir = os.path.join(REPO_DIR, *prefix, "skills", "kit-roles", "references")
+            preset_files = [f for f in os.listdir(refs_dir) if f.endswith(".md")]
+            self.assertEqual(len(preset_files), 15, f"Expected 15 presets in {refs_dir}, found {len(preset_files)}")
+            for preset in ("gtm-growth-strategist.md", "client-success-lead.md"):
+                self.assertIn(preset, roles_src, f"Missing '{preset}' in {roles_path}")
+                self._read(*prefix, "skills", "kit-roles", "references", preset)
+
+            orch_path, orch_src = self._read(*prefix, "skills", "kit-orchestration", "SKILL.md")
+            self.assertIn(track_token, orch_src, f"Missing '{track_token}' in {orch_path}")
+            self.assertIn("track-7-business.md", orch_src, orch_path)
+            t7_path, t7_src = self._read(*prefix, "skills", "kit-orchestration", "references", "track-7-business.md")
+            for token in ("business-critic", "business_calc.py", "gtm-growth-strategist", "client-success-lead"):
+                self.assertIn(token, t7_src, f"Missing '{token}' in {t7_path}")
+
+            boot_path, boot_src = self._read(*prefix, "skills", "kit-bootstrap", "SKILL.md")
+            for token in ("workspace_profile", "business-repo", "business-critic"):
+                self.assertIn(token, boot_src, f"Missing '{token}' in {boot_path}")
+            dkb_path, dkb_src = self._read(*prefix, "skills", "kit-bootstrap", "references", "deep-kb-onboarding.md")
+            for token in ("workspace_profile", "business-repo", "business_calc.py"):
+                self.assertIn(token, dkb_src, f"Missing '{token}' in {dkb_path}")
+
+    def test_v320_rule_caps_secret_scan_and_oss_sterility(self):
+        """Verify <24,000 B across ALL EN & RU rules (01 <= 18,500 B), secret-scan PASS, and OSS sterility for v3.2.0."""
+        import re
+
+        for rdir in (os.path.join(REPO_DIR, "rules"), os.path.join(REPO_DIR, "ru", "rules")):
+            for fname in sorted(os.listdir(rdir)):
+                if fname.endswith(".md"):
+                    fpath = os.path.join(rdir, fname)
+                    size_b = os.path.getsize(fpath)
+                    self.assertLess(size_b, 24000, f"{fpath} exceeds 24,000 B ({size_b})")
+                    if rdir == os.path.join(REPO_DIR, "rules") and fname == "01-orchestration.md":
+                        self.assertLessEqual(size_b, 18500, f"EN 01-orchestration.md exceeds 18,500 B ({size_b})")
+
+        v320_files = [
+            os.path.join(REPO_DIR, "plugin.json"),
+            os.path.join(REPO_DIR, "ru", "plugin.json"),
+            os.path.join(REPO_DIR, "pyproject.toml"),
+            os.path.join(REPO_DIR, "install.sh"),
+            os.path.join(REPO_DIR, "README.md"),
+            os.path.join(REPO_DIR, "README.ru.md"),
+            os.path.join(REPO_DIR, "ru", "README.md"),
+        ]
+        for prefix in ((), ("ru",)):
+            v320_files.extend([
+                os.path.join(REPO_DIR, *prefix, "skills", "kit-gtm", "SKILL.md"),
+                os.path.join(REPO_DIR, *prefix, "skills", "kit-gtm", "references", "launch-and-channels.md"),
+                os.path.join(REPO_DIR, *prefix, "skills", "kit-clients", "SKILL.md"),
+                os.path.join(REPO_DIR, *prefix, "skills", "kit-clients", "references", "retention-and-qbr.md"),
+                os.path.join(REPO_DIR, *prefix, "skills", "kit-orchestration", "SKILL.md"),
+                os.path.join(REPO_DIR, *prefix, "skills", "kit-orchestration", "references", "track-7-business.md"),
+                os.path.join(REPO_DIR, *prefix, "skills", "kit-roles", "SKILL.md"),
+                os.path.join(REPO_DIR, *prefix, "skills", "kit-roles", "references", "gtm-growth-strategist.md"),
+                os.path.join(REPO_DIR, *prefix, "skills", "kit-roles", "references", "client-success-lead.md"),
+                os.path.join(REPO_DIR, *prefix, "skills", "kit-bootstrap", "SKILL.md"),
+                os.path.join(REPO_DIR, *prefix, "skills", "kit-bootstrap", "references", "deep-kb-onboarding.md"),
+            ])
+
+        scan_proc = subprocess.run(
+            [sys.executable, GIT_GUARD_SCRIPT, "secret-scan", "--repo", REPO_DIR, "--files", *v320_files],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(scan_proc.returncode, 0, f"secret-scan failed: {scan_proc.stdout}\n{scan_proc.stderr}")
+
+        leak_patterns = (
+            re.compile(r"/(?:Users|home)/[A-Za-z0-9._-]+"),
+            re.compile(r"[A-Za-z]:\\Users\\[A-Za-z0-9._-]+"),
+            re.compile(r"(?:gcr\.io/[a-z0-9-]+|\d{12}\.dkr\.ecr)"),
+            re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"),
+        )
+        for doc_path in v320_files:
             with open(doc_path, "r", encoding="utf-8") as f:
                 doc_text = f.read()
             for pat in leak_patterns:

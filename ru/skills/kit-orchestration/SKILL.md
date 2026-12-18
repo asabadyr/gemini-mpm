@@ -1,15 +1,15 @@
 ---
 name: kit-orchestration
-description: "Расширенные плейбуки оркестрации для 6 дискретных треков (Деплой/Инфра, Миграции БД/Схем/Паритет, Глубокая кросс-репо/лог форензика), неизменяемости built-in teamwork, маршрутизации 1–3 файлов и нативного /swarm (обязательный Echo open_board и swarm_pane)."
+description: "Расширенные плейбуки оркестрации для 7 дискретных треков (Деплой/Инфра, Миграции БД/Схем/Паритет, Глубокая кросс-репо/лог форензика, Бизнес-кампании: рынок/финансы/GTM/клиенты), неизменяемости built-in teamwork, маршрутизации 1–3 файлов и нативного /swarm (обязательный Echo open_board и swarm_pane)."
 ---
 
-# `/kit-orchestration` — Дискретные треки и плейбуки оркестрации (`v2.12.2`)
+# `/kit-orchestration` — Дискретные треки и плейбуки оркестрации (`v3.2.0`)
 
-Скилл выносит развёрнутые операционные, миграционные, форензик- и роевые плейбуки из всегда загруженного правила `01-orchestration.md` в режим прогрессивного раскрытия, удерживая `rules/` далеко ниже жёсткого лимита Antigravity в `24,000` байт.
+Скилл выносит развёрнутые операционные, миграционные, форензик-, бизнес- и роевые плейбуки из всегда загруженного правила `01-orchestration.md` в режим прогрессивного раскрытия, удерживая `rules/` далеко ниже жёсткого лимита Antigravity в `24,000` байт.
 
 ---
 
-## 1. Карта всех 6 дискретных треков (+ фоновый `kit-wiki-sync`)
+## 1. Карта всех 7 дискретных треков (+ фоновый `kit-wiki-sync`)
 
 Перед запуском инструментов классифицируй задачу и выбери ровно тот трек, который соответствует риску и типу работы:
 
@@ -21,6 +21,7 @@ description: "Расширенные плейбуки оркестрации д�
 | **Трек 4: Деплой и инфра-роллаут** | Docker/Cloud Build, GKE/K8s rollout, Helm, Terraform, VPS/CI-CD, секреты/env, верификация `>30–60с` | `Pre-Flight Checker` (`<frontier-model> (High)`) -> Подтверждение Prod -> `Deploy Runner` (`<fast-workhorse-model> (High)`, стоп и эскалация при сбое) -> `Post-Deploy Verifier` (`<frontier-model> (High)`) | [`./references/tracks-4-5-6.md`](./references/tracks-4-5-6.md) (`rollout_plan.md`, снимок реплик, `rollback_cmd`) |
 | **Трек 5: Данные, схемы и стейтфул-миграции** | SQL/Mongo/ClickHouse DDL, TTL/индексы, **неэфемерные бэкфиллы**, переписывание паритета `Batch == Streaming` | `Impact & Invariant Analyst` (`<frontier-model> (High)`) -> `Migration Maker + Dry-Run` (`<frontier-model> (High)`, 0 даунгрейда на `workhorse`!) -> `DBA / Parity Critic` (`<frontier-model> (High)`) | [`./references/tracks-4-5-6.md`](./references/tracks-4-5-6.md) (`migration_plan.md`, бэкап/базовый снимок, подтверждение Prod) |
 | **Трек 6: Глубокая кросс-репо / транскрипт-форензика** | Поиск по истории чатов (`transcript.jsonl` на десятки МБ), кросс-аудит `>5` репо | `Index Surveyor` (`<fast-workhorse-model> (High)`, только `rg`/`grep`/`find` + редакция секретов -> `search_targets.json`) -> `Partitioned Analysts` (`<frontier-model> (Medium)`) -> `Synthesizer & Verifier` (`<frontier-model> (High)`) | [`./references/tracks-4-5-6.md`](./references/tracks-4-5-6.md) (`search_targets.json` с капами строк/байт) |
+| **Трек 7: Бизнес-кампании (рынок, финансы, GTM, клиенты)** | Исследования рынка, 3-сценарные финмодели, GTM/каналы/воронка, клиентский успех/QBR/NDR/скоуп | `market-researcher` / `gtm-growth-strategist` / `client-success-lead` (`<frontier-model> (Medium)`) · `finance-modeler` (**`<frontier-model> (High)`**, `S1`) -> `business-critic` (**`<frontier-model> (High)`**, Hard Veto) | [`./references/track-7-business.md`](./references/track-7-business.md) (`30-domain-business-rigor.md`, `business_calc.py`, `Zero-Fix-On-Audit`, ПДн/`NON-BINDING PROPOSAL`) |
 | **Фоновый: `kit-wiki-sync`** | После `APPROVE`/`PASS` любой задачи в репо с `.agents/knowledge/` | `run_workflow(WaitMsBeforeAsync=0)`: `Wiki Analyst (pro)` -> `Wiki Editor (flash -> pro)` <-> `Wiki Reviewer (pro)` | `04` §5 и `kit-wiki-sync` (0 блокировки Main Agent) |
 
 ---
@@ -39,6 +40,7 @@ description: "Расширенные плейбуки оркестрации д�
 
 Подробные инструкции:
 - Для **Треков 4, 5 и 6**: читай [`./references/tracks-4-5-6.md`](./references/tracks-4-5-6.md).
+- Для **Трека 7 (Бизнес-кампании: рынок, финансы, GTM и работа с клиентами)**: читай [`./references/track-7-business.md`](./references/track-7-business.md).
 - Для **built-in `teamwork`, нативного `/swarm`, `DISPATCH.md` и `mpm-live-watch`**: читай [`./references/swarm-and-teamwork.md`](./references/swarm-and-teamwork.md).
 
 ---
@@ -49,7 +51,7 @@ description: "Расширенные плейбуки оркестрации д�
 
 1. **Переносимый стартовый контракт `role_preset:` (Все 3 движка: `teamwork`, `/swarm`, `invoke_subagent`)**:
    - Вставляй `role_preset: "skills/kit-roles/references/<role>.md"` вместе с `knowledge_refs:` в `DISPATCH.md`, `swarm{add}` `brief` и промпты HSDF.
-   - Доступные пресеты: `spec-architect`, `code-researcher`, `incident-collector`, `incident-verifier`, `infra-deployer`, `deploy-verifier`, `dba-parity-critic`, `security-auditor`, `qa-user-tester`.
+   - Доступные 15 пресетов: `spec-architect`, `code-researcher`, `incident-collector`, `incident-verifier`, `infra-deployer`, `deploy-verifier`, `dba-parity-critic`, `security-auditor`, `qa-user-tester`, `public-surface-sync`, `market-researcher`, `finance-modeler`, `gtm-growth-strategist`, `client-success-lead`, `business-critic`.
 2. **Встроенные агенты с маской и `define_subagent` (Только `invoke_subagent`)**:
-   - Встроенные read-only верификаторы (`agents/code-critic.md`, `agents/incident-verifier.md`, `agents/security-auditor.md`) ограничивают `tools` до `[read_file, run_command, manage_task, send_message]` (ноль `edit_file`/`write_file`, запрет записи в репо).
+   - Встроенные read-only верификаторы (`agents/code-critic.md`, `agents/incident-verifier.md`, `agents/security-auditor.md`, `agents/business-critic.md`) ограничивают `tools` до `[read_file, run_command, manage_task, send_message]` (ноль `edit_file`/`write_file`, запрет записи в репо).
    - Для ролей с ограниченным выполнением (`incident-collector`, `index-surveyor`, `deploy-runner`, `spec-architect`) сочетай `role_preset:` с `define_subagent(..., EnableSubagentTools=false)` по `/kit-roles` §4.

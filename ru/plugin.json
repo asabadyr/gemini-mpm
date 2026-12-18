@@ -2,7 +2,7 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "agy-mpm-core-ru",
   "displayName": "AGY MPM Core Kit (RU)",
-  "version": "3.1.0",
+  "version": "3.2.0",
   "license": "MIT",
   "keywords": [
     "multi-agent",
@@ -19,7 +19,7 @@
   },
   "homepage": "https://github.com/asabadyr/gemini-mpm",
   "repository": "https://github.com/asabadyr/gemini-mpm",
-  "description": "Русская редакция правил MPM, read-only критиков (вкл. business-critic), хуков PreToolUse/Stop и <=60% CPU/RAM для Antigravity. Включает /kit-research и /kit-strategy, органический /kit-brainstorm, шлюзы верификации и --deep-kb / /kit-wiki-sync --init (Adaptive Domain-Owner Phase 2.5 <90%, Cold-Start, BRIEF.md и DEEP-DIVE.md).",
+  "description": "Русская редакция правил MPM, read-only критики (business-critic), хуки PreToolUse/Stop и <=60% CPU/RAM для Antigravity: /kit-research, /kit-strategy, /kit-gtm, /kit-clients, Трек 7, 15 пресетов, /kit-brainstorm, бизнес/код --deep-kb и /kit-wiki-sync --init (Adaptive Domain-Owner Phase 2.5 <90%, Cold-Start, BRIEF.md и DEEP-DIVE.md).",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
     "/kit-bootstrap --deep-kb",

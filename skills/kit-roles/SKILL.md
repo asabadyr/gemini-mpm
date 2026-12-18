@@ -1,6 +1,6 @@
 ---
 name: kit-roles
-description: "Portable Role Pre-Tuning Library (13 presets) and Boot Contracts across /swarm, teamwork, and invoke_subagent, plus define_subagent tool-mask recipes (/kit-roles [role])."
+description: "Portable Role Pre-Tuning Library (15 presets) and Boot Contracts across /swarm, teamwork, and invoke_subagent, plus define_subagent tool-mask recipes (/kit-roles [role])."
 ---
 
 # `kit-roles` — Portable Role Pre-Tuning & Tool-Mask Library
@@ -20,7 +20,7 @@ Antigravity's engines expose distinct customization hooks:
 
 ---
 
-## 2. Portable Role Preset Catalog (`13` presets in `references/`)
+## 2. Portable Role Preset Catalog (`15` presets in `references/`)
 
 | Role Preset | Track / Use-Case | Default Tier (`01` §2.3 & `02` §4 `S1`) | Tool-Masked Pair (`invoke_subagent`) | Core Focus |
 |---|---|---|---|---|
@@ -36,7 +36,9 @@ Antigravity's engines expose distinct customization hooks:
 | [`public-surface-sync.md`](./references/public-surface-sync.md) | Post-`APPROVE` public API/help/`i18n` sync (`01` §4) | `<fast-workhorse-model> (High)` *(`High` frontier on `S1` APIs)* | Standard scoped Maker (`manage_task` drain enforced) | Level A/B skip gate, deduplicate Wave 1, parity across `external_surfaces:`, 0 core edits, `Goldfish Pass` fresh-eyes doc audit, mini `code-critic` |
 | [`market-researcher.md`](./references/market-researcher.md) | `/kit-research` Discovery Tracks T1–T4 | `<frontier-model> (Medium)` | `define_subagent(EnableWriteTools=true, EnableSubagentTools=false)` or `research` | Decision-anchored research, primary sources, `[VERIFIED]/[ESTIMATED]/[ASSUMED]` tags, `business_calc.py tam-sam-som`, pricing/VoC clustering, Hypothesis Ledger |
 | [`finance-modeler.md`](./references/finance-modeler.md) | `/kit-strategy` Track B financial & pricing models | **`<frontier-model> (High)`** *(`S1` Financial/Risk Math)* | Standard scoped Maker (`manage_task` drain enforced) | Deterministic `business_calc.py`, GM-adjusted payback, compounded churn/NDR, Bear/Base/Bull 3-scenario P&L, CSV export, `Visible Self-Check` |
-| [`business-critic.md`](./references/business-critic.md) | Adversarial strategy/market/finance audit (`30` §5) | **`<frontier-model> (High)`** *(`S1` Hard Veto)* | Built-in `TypeName="business-critic"` | Context-isolated 5-gate audit: provenance, `business_calc.py` parity, market realism, contradictions/ledger, PII/SLA/legal guard (`>=80%` confidence) |
+| [`gtm-growth-strategist.md`](./references/gtm-growth-strategist.md) | `/kit-gtm` & Track 7 ICP, channels & sales pipeline | `<frontier-model> (Medium)` *(`High` on `S1` pricing/commercial risk)* | `define_subagent(EnableWriteTools=true, EnableSubagentTools=false)` or `research` | ICP tiering, messaging pyramid, fully-loaded paid CAC & GM-adjusted payback, ICE/RICE backlog, `MEDDPICC`/`BANT`, `NON-BINDING PROPOSAL` |
+| [`client-success-lead.md`](./references/client-success-lead.md) | `/kit-clients` & Track 7 onboarding, QBR & retention | `<frontier-model> (Medium)` *(`High` on `S1` SLA/renewal terms)* | `define_subagent(EnableWriteTools=true, EnableSubagentTools=false)` or `research` | 30/60/90 `TTFV` plans, `Green/Yellow/Red` Health Score, gross churn vs `business_calc.py` `NDR`, Save Plays, Value QBR, Scope-Guard, `11-*` PII/tenant guard |
+| [`business-critic.md`](./references/business-critic.md) | Adversarial audit for `/kit-research`, `/kit-strategy`, `/kit-gtm`, `/kit-clients` (`30` §5) | **`<frontier-model> (High)`** *(`S1` Hard Veto)* | Built-in `TypeName="business-critic"` | Context-isolated 5-gate audit: provenance, `business_calc.py` parity, market/GTM/NDR realism, contradictions/ledger, PII/SLA/legal guard (`>=80%` confidence) |
 
 > **Ideation & Convergence Pairing (`/kit-brainstorm`)**: During `/kit-brainstorm`, Phase 2 (*Goldfish* Fresh-Eyes Challenge) dispatches unanchored read-only reviewers (`research`, `code-critic`, or `security-auditor`) with zero prior chat context, and Phase 4 converges into `spec-architect` Contract-First HSDF/`DISPATCH` briefs for `/plan`, `/swarm`, or `teamwork`.
 

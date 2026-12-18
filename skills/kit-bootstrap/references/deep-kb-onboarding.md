@@ -38,39 +38,41 @@ flowchart TD
 
 ## Phase 1 — Index Surveyor (`<fast-workhorse-model> (High)`, Read-Only)
 Dispatch one Index Surveyor (`Model="flash"`, `Effort: High`, `role_preset: "skills/kit-roles/references/code-researcher.md"`; in Mode 3, `define_subagent(..., EnableWriteTools=true, EnableSubagentTools=false)` scoped to write ONLY `<appDataDir>/scratch/<slug>/kb_map.json`):
-- **Bounded Discovery ONLY (Zero Full Multi-MB Reads)**: Run `rg --files`, inspect package/build manifests (`package.json`, `pyproject.toml`, `go.mod`, `Cargo.toml`, `Dockerfile`, K8s/CI configs), `git log --oneline -30`, service/CLI/API entrypoints, and `rg -n` type/route/schema signatures.
-- **Scrub & Partition**: Redact any discovered secret/PII (`<REDACTED:TYPE>`). Partition the codebase into **`3–8` disjoint subsystem slices** in `<appDataDir>/scratch/<slug>/kb_map.json`:
+- **Bounded Discovery ONLY (Zero Full Multi-MB Reads)**: Run `rg --files`, inspect package/build manifests (`package.json`, `pyproject.toml`, `go.mod`, `Cargo.toml`, `Dockerfile`, K8s/CI configs), business/commercial folders (`pitch/`, `financials/`, `pricing/`, `gtm/`, `sales/`, `customers/`, `proposals/`, `qbr*`, `sla*`, `clients/`, `finance/`), tabular models (`.csv`/`.xlsx`), `git log --oneline -30`, service/CLI/API entrypoints, and `rg -n` type/route/schema signatures. Classify `"workspace_profile": "code | hybrid | business-repo"`.
+- **Scrub & Partition**: Redact any discovered secret/PII (`<REDACTED:TYPE>`). Partition the codebase (and/or business domains for `hybrid` / `business-repo` workspaces) into **`3–8` disjoint code and/or business slices** in `<appDataDir>/scratch/<slug>/kb_map.json`:
   ```json
   {
     "slug": "<repo-slug>",
     "topology": "git_root | multi_repo_umbrella",
+    "workspace_profile": "code | hybrid | business-repo",
     "slices": [
       {
         "slice_id": "slice_1",
-        "name": "<subsystem>",
+        "name": "<subsystem_or_business_domain>",
+        "slice_type": "code | business",
         "scope_allowlist": ["<dir_or_repo>/**"],
         "s1_sensitive": true,
-        "entrypoints": ["<path:symbol>"],
+        "entrypoints": ["<path:symbol_or_doc_sheet>"],
         "read_anchors": ["<path:start-end | symbol | key_refs>"],
-        "cross_links": ["<shared queues, DBs, RPC/REST contracts>"]
+        "cross_links": ["<shared queues, DBs, RPC/REST or pricing/GTM/client contracts>"]
       }
     ]
   }
   ```
-- **Reap**: Verify `kb_map.json` exists and covers all active top-level modules, drain `manage_task(list)`, and call `manage_subagents(Action="kill", ConversationIds=[surveyor_id])`.
+- **Reap**: Verify `kb_map.json` exists and covers all active top-level modules and business domains, drain `manage_task(list)`, and call `manage_subagents(Action="kill", ConversationIds=[surveyor_id])`.
 
 ---
 
-## Phase 2 — Parallel Deep Code Analysis (`Code Researchers`, Wave 1)
-Dispatch parallel `Code Researchers` on the `3–8` disjoint slices from `kb_map.json`:
+## Phase 2 — Parallel Deep Analysis (`Code & Business Researchers`, Wave 1)
+Dispatch parallel `Researchers` on the `3–8` disjoint slices from `kb_map.json`:
 1. **Bounded Parallelism (`🟡`)**: Cap concurrent workers at `workers = min(max(1, floor(cpu_count * 0.6)), len(slices), ram_cap)`. Batch excess slices cleanly.
 2. **Tier & `S1`/`S2` Lock (`02` §4)**:
-   - Inject `role_preset: "skills/kit-roles/references/code-researcher.md"` and `read_anchors` from `kb_map.json`.
+   - For `slice_type: "code"` slices, inject `role_preset: "skills/kit-roles/references/code-researcher.md"`; for `slice_type: "business"` slices (in `hybrid` / `business-repo` workspaces), inject the matching domain preset (`skills/kit-roles/references/finance-modeler.md`, `market-researcher.md`, `gtm-growth-strategist.md`, or `client-success-lead.md` covering `pricing-unit-economics`, `market-icp`, `gtm-funnel`, or `client-ops-sla` slices) along with `read_anchors` from `kb_map.json`.
    - Default tier: `<frontier-model> (Medium)` (`pro Medium`, or `flash Medium` only for small non-`S1` utility slices).
-   - **`S1` Hard Lock (`🔴`)**: Any slice with `s1_sensitive: true` or touching auth/crypto/tenant boundaries, concurrency/locks, DDL/migrations/schemas, financial/risk math, outbound senders, or meta-safety hooks MUST run at **`<frontier-model> (High)` (`Model="pro"`, `Effort: High`)**.
+   - **`S1` Hard Lock (`🔴`)**: Any slice with `s1_sensitive: true` or touching auth/crypto/tenant boundaries, concurrency/locks, DDL/migrations/schemas, financial/unit-economics modeling (`finance-modeler.md` / `pricing-unit-economics`), pricing/SLA terms, outbound senders, or meta-safety hooks MUST run at **`<frontier-model> (High)` (`Model="pro"`, `Effort: High`)**.
 3. **Citation & Read Discipline**:
    - Enforce `Read-Once`, `Grep-Before-Read` (`>400` LOC), and real call-chain reference tracing (`imports`, callers/callees, schemas).
-   - Write findings to `<appDataDir>/scratch/<slug>/slice_<k>.md`. **Every factual claim** (file paths, symbols, ports, routes, DB collections/tables, env flags, retry/timeout constants, failure modes) **MUST cite observed `file:start-end` or exact symbol**; label `[OBSERVED]` vs `[INFERRED]`; redact secrets/PII.
+   - Write findings to `<appDataDir>/scratch/<slug>/slice_<k>.md`. **Every factual claim** (file paths, symbols, ports, routes, DB collections/tables, env flags, retry/timeout constants, failure modes, or commercial/SLA metrics) **MUST cite observed `file:start-end` or exact symbol**; label `[OBSERVED]` vs `[INFERRED]`; strictly scrub secrets, tenant/client names, and personal PII (`<REDACTED:TYPE>`, honoring `.agents/rules/11-*` and `30` §4).
 4. **Unresolved Ambiguity Logging (No Mid-Scan Interruptions `🔴`)**:
    - Workers MUST NOT interrupt the user during Phase 2 code scanning.
    - Instead, each researcher records unresolvable code or business questions under an explicit **`## UNRESOLVED_AMBIGUITIES`** section in `<appDataDir>/scratch/<slug>/slice_<k>.md` (or writes `NONE` if `>= 90%` confident with zero blockers), tagging every item with one category, checked paths, and candidate hypotheses:
@@ -112,13 +114,13 @@ Dispatch a `KB Editor` (`Model="flash"`, `Effort: Medium` — or `Model="pro"`, 
 
 ## Phase 4 — Mandatory Two-Round Verification (`🔴`, `Zero-Fix-On-Audit`)
 
-### Round 1 — Fact-Checking & Coverage Audit (`Fact Critic`)
-Spawn context-isolated **`code-critic`** (`Model="pro"`, `Effort: High`) — **strip Maker reasoning/prose**; pass ONLY `<scratch>/kb_map.json`, generated/updated KB/adapter files, `<scratch>/slice_*.md` citation pointers, and `<scratch>/owner_confirmations.md` (if present):
-1. **Live-Code Verification (`Artifact Over Abstraction`)**: Spot-check and verify cited file paths, line ranges, symbol names, ports, DB tables/collections, env/config flags, CLI commands, and constants directly against live repository files.
-2. **Owner-Tag Adjudication**: Respect **`[Verified by Owner YYYY-MM-DD]`** claims for non-code/business/ops context (e.g., partner SLAs, deprecation intent, out-of-repo cron cadence, ownership/confidentiality scope) without demanding code proof; **HOWEVER, STILL issue `BLOCK` if an owner-tagged claim directly contradicts live executable code**.
-3. **Coverage Audit**: Verify `0` unmapped subsystems from `kb_map.json` (100% slice coverage + cross-slice seams documented).
+### Round 1 — Fact-Checking & Coverage Audit (`Fact Critic` + `business-critic`)
+Spawn context-isolated **`code-critic`** (`Model="pro"`, `Effort: High`) — **strip Maker reasoning/prose**; pass ONLY `<scratch>/kb_map.json`, generated/updated KB/adapter files, `<scratch>/slice_*.md` citation pointers, and `<scratch>/owner_confirmations.md` (if present). For `workspace_profile: hybrid | business-repo`, ALSO dispatch mandatory **`TypeName="business-critic"`** (`Model="pro"`, `Effort: High`, read-only) covering business, financial, GTM, and client slices:
+1. **Live-Code & Tabular Verification (`Artifact Over Abstraction`)**: Spot-check and verify cited file paths, line ranges, symbol names, ports, DB tables/collections, env/config flags, CLI commands, and constants directly against live repository files. For `hybrid` / `business-repo` slices, `business-critic` independently re-runs `<mpm-scripts>/mpm-py <mpm-scripts>/business_calc.py` to verify unit-economics/sizing/runway numbers, provenance tags (`[VERIFIED]/[ESTIMATED]/[ASSUMED]`), `NON-BINDING PROPOSAL` markers, and `.agents/rules/11-*` / PII scrubbing.
+2. **Owner-Tag Adjudication**: Respect **`[Verified by Owner YYYY-MM-DD]`** claims for non-code/business/ops context (e.g., partner SLAs, deprecation intent, out-of-repo cron cadence, ownership/confidentiality scope) without demanding code proof; **HOWEVER, STILL issue `BLOCK` if an owner-tagged claim directly contradicts live executable code or raw tabular data**.
+3. **Coverage Audit**: Verify `0` unmapped subsystems or business domains from `kb_map.json` (100% slice coverage + cross-slice seams documented).
 4. **Schema, Size & Hygiene Gates**: Verify every doc/rule `<24,000 B`, `memories.md <=4,096 B` (`<=4 KB`) with 5 FIFO sections, `00-INDEX.md` Chronological Authority Matrix + `Last Consolidated / Verified: YYYY-MM-DD`, `GEMINI.md` has zero YAML frontmatter, `0` core-rule duplication, and `0` secret hits (`mpm-git-guard.py secret-scan`).
-- **Gate**: Round 1 MUST emit **`VERDICT: APPROVE`** before Round 2 starts. On `BLOCK`, route structured findings to `KB Editor` (`pro High`) and re-run Round 1. Reap `Fact Critic` via `manage_subagents(kill)` upon `APPROVE`.
+- **Gate**: Round 1 MUST emit **`VERDICT: APPROVE`** from all invoked critics (`Fact Critic`, plus `business-critic` for `hybrid`/`business-repo`) before Round 2 starts. On `BLOCK`, route structured findings to `KB Editor` (`pro High`) and re-run Round 1. Reap critics via `manage_subagents(kill)` upon `APPROVE`.
 
 ### Round 2 — Blind Cold-Start Comprehension Stress-Test (2A + 2B)
 Truthful isolated facts can still fail to teach an unfamiliar agent how the system works together. Round 2 tests real cold-start comprehension:
@@ -161,6 +163,7 @@ Spawn context-isolated **`code-critic`** (`Model="pro"`, `Effort: High`) receivi
      - External services & integrations (3rd-party APIs, webhooks, timeouts/retries, secrets, failure modes)
      - Cross-service interactions & E2E data flows (ingress -> broker/queue -> processor -> persistence -> outbound)
      - Operational layer (CI/CD, environments, observability, owner-verified operational caveats)
+     - *(For `hybrid` / `business-repo` workspaces)*: adapt `BRIEF.md` & `DEEP-DIVE.md` sections to include market/ICP positioning, pricing & unit-economics baseline (`business_calc.py`-verified), GTM pipeline/channel playbooks, client onboarding/SLA/retention rules, and `NON-BINDING PROPOSAL` markers where commercial drafts exist.
 - **Delta Consistency Audit**: Verify zero contradiction between `BRIEF.md`, `DEEP-DIVE.md`, updated `00-INDEX.md`, and the approved KB (via lightweight `Fact Critic` delta check when needed, obeying `Zero-Fix-On-Audit`), then reap `KB Editor` (and any critic) via `manage_subagents(kill)`.
 
 ---
