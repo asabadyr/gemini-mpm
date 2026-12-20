@@ -7,32 +7,29 @@ transcriptPath). Fails open on malformed inputs, worker conversations, Q&A,
 clean summaries, and active continuation turns. Pure Python >=3.8 stdlib only.
 """
 
+import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import sys
+import tempfile
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 SCRIPTS_DIR = os.path.abspath(os.path.dirname(__file__))
 if SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, SCRIPTS_DIR)
 
-from watch_helpers import extract_conv_id  # noqa: E402
+from watch_helpers import extract_conv_id, is_read_only_role_entry, save_checkpoint  # noqa: E402
 
-DELEGATION_TOOLS: Set[str] = {
-    "swarm",
-    "swarm_wait",
-    "post_message",
-    "invoke_subagent",
-    "run_workflow",
-    "run_command",
-}
+DELEGATION_TOOLS: Set[str] = {"swarm", "swarm_wait", "post_message", "invoke_subagent", "run_workflow", "run_command"}
 NON_WORKER_ROLES: Set[str] = {"coordinator", "monitor", "narrator"}
 ACTIVE_PHASES: Set[str] = {"", "RUNNING", "WORKING", "ACTIVE"}
 TRIGGER_STEP_TYPES: Set[str] = {"USER_INPUT", "SYSTEM_MESSAGE"}
 
-_FENCED_CODE_RE = re.compile(r"```[\s\S]*?```|~~~[\s\S]*?~~~")
+_FENCED_CODE_RE = re.compile(
+    r"(?m)^[ \t]*(?:(`{3,})[^`\n]*\n[\s\S]*?^[ \t]*\1`*[ \t]*$|(~{3,})[^\n]*\n[\s\S]*?^[ \t]*\2~*[ \t]*$)"
+)
 _INLINE_CODE_RE = re.compile(r"`+[^`\n]*`+")
 _MD_LINK_RE = re.compile(r"\[[^\]]*\]\([^)\s]+(?:\([^)\s]*\)[^)\s]*)*\)")
 _BARE_URL_RE = re.compile(r"(?:sidecar|https?|file)://[^\s<>)\]]+", re.IGNORECASE)
@@ -41,65 +38,57 @@ _QA_PHRASE_RE = re.compile(
     r"(?:^|[\s.!?;:\u2014-])(?:"
     r"подскажите|уточните|выберите|подтвердите|какой\s+вариант|каким\s+вариантом|"
     r"нужно\s+ли|делать\s+ли|продолжать\s+ли|согласны\s+ли|ждать\s+ли|"
-    r"жду\s+(?:вашего\s+)?(?:ответа|подтверждения|решения)|"
-    r"please\s+confirm|which\s+option|should\s+i\s+(?:proceed|continue|run|start|go)|"
-    r"would\s+you\s+like|do\s+you\s+want\s+me\s+to|let\s+me\s+know|"
-    r"please\s+(?:advise|clarify|choose|specify)|can\s+you\s+confirm|"
-    r"waiting\s+for\s+(?:your|user)\s+(?:approval|confirmation|input|answer|reply)"
-    r")\b",
+    r"жду\s+(?:вашего\s+)?(?:ответа|подтверждения|решения)|please\s+confirm|which\s+option|"
+    r"should\s+i\s+(?:proceed|continue|run|start|go)|would\s+you\s+like|do\s+you\s+want\s+me\s+to|"
+    r"let\s+me\s+know|please\s+(?:advise|clarify|choose|specify)|can\s+you\s+confirm|"
+    r"waiting\s+for\s+(?:your|user)\s+(?:approval|confirmation|input|answer|reply))\b",
     re.IGNORECASE,
 )
-
 _LAUNCH_RE = re.compile(
-    r"(?:"
-    r"\b(?:запускаю|передаю(?:\s+данные)?|направляю|отправляю|делегирую|поднимаю|стартую)\b|"
+    r"(?:\b(?:запускаю|передаю(?:\s+данные)?|направляю|отправляю|делегирую|поднимаю|стартую)\b|"
     r"\b(?:launching|spawning|handing\s+off|delegating(?:\s+to)?|dispatching)\b|"
-    r"\bstarting\s+(?:wave|worker|agent|collector|analyst|verifier|critic|review|audit|collection|analysis)\b"
-    r")",
+    r"\bstarting\s+(?:wave|worker|agent|collector|analyst|verifier|critic|review|audit|collection|analysis)\b)",
     re.IGNORECASE,
 )
-
 _DONE_RE = re.compile(
-    r"(?:"
-    r"\b(?:заверш[её]н[аоы]?|закончен[аоы]?|выполнен[аоы]?|готово|одобрен[ао]?)\b|"
+    r"(?:\b(?:заверш[её]н[аоы]?|закончен[аоы]?|выполнен[аоы]?|готово|одобрен[ао]?)\b|"
     r"\bverdict\s*:\s*approve\b|\ball\s+(?:done|completed?|finished)\b|"
-    r"\b(?:task|work|wave|analysis|rollout|fix|audit|review)\s+(?:is\s+)?(?:completed?|finished|done|approved)\b"
-    r")",
+    r"\b(?:task|work|wave|analysis|rollout|fix|audit|review)\s+(?:is\s+)?(?:completed?|finished|done|approved)\b)",
     re.IGNORECASE,
 )
-
 _ONGOING_RE = re.compile(
-    r"(?:"
-    r"\b(?:переходим\s+к|продолжаем|жд[её]м\s+завершения|ожидаем\s+завершения|"
-    r"следующ(?:ая|ий)\s+(?:волна|этап|шаг))\b|"
+    r"(?:\b(?:переходим\s+к|продолжаем|жд[её]м\s+завершения|ожидаем\s+завершения|следующ(?:ая|ий)\s+(?:волна|этап|шаг))\b|"
     r"\b(?:moving\s+to\s+(?:the\s+)?next\s+(?:wave|phase|step)|proceeding\s+(?:straight\s+)?to|"
     r"waiting\s+on\s+(?!the\s+user\b|your\b)|"
     r"waiting\s+for\s+(?:workers?|completion|the\s+(?:wave|build|test|run|verifier|collector|analyst))|"
-    r"continuing\s+(?:with|to)\s+(?:the\s+)?next)\b"
-    r")",
+    r"continuing\s+(?:with|to)\s+(?:the\s+)?next)\b)",
     re.IGNORECASE,
 )
-
 _CLAUSE_SPLIT_RE = re.compile(r"[.!?;:\n\u2014]|--")
 _NEG_PREFIX_RE = re.compile(
-    r"(?:^|\b)(?:"
-    r"(?:won['\u2019]t|can['\u2019]t|don['\u2019]t|doesn['\u2019]t|didn['\u2019]t|"
+    r"(?:^|\b)(?:(?:won['\u2019]t|can['\u2019]t|don['\u2019]t|doesn['\u2019]t|didn['\u2019]t|"
     r"wouldn['\u2019]t|shouldn['\u2019]t|isn['\u2019]t|aren['\u2019]t|haven['\u2019]t|hasn['\u2019]t|"
-    r"will\s+not|would\s+not|do\s+not|does\s+not|did\s+not|are\s+not|is\s+not|"
-    r"have\s+not|has\s+not|cannot|never|not|without|avoid|не|без|ни)"
-    r"(?:\s+\w+){0,4}"
-    r"|no(?:\s+(?:need|plans?|reason)\s+(?:to|for))?"
-    r")\s*$",
+    r"will\s+not|would\s+not|do\s+not|does\s+not|did\s+not|are\s+not|is\s+not|have\s+not|has\s+not|"
+    r"cannot|never|not|without|avoid|не|без|ни)(?:\s+\w+){0,4}"
+    r"|no(?:\s+(?:need|plans?|reason)\s+(?:to|for))?)\s*$",
     re.IGNORECASE,
 )
-_CLAUSE_COND_RE = re.compile(
-    r"(?:^|\b)(?:если|когда|раз|при\s+условии|if|when|unless|in\s+case|assuming|provided\s+that)\b",
+_CLAUSE_COND_RE = re.compile(r"(?:^|\b)(?:если|когда|раз|при\s+условии|if|when|unless|in\s+case|assuming|provided\s+that)\b", re.IGNORECASE)
+_CLAUSE_SKIP_RE = re.compile(r"(?:^|\b)(?:вместо|до|после|before|after|instead\s+of|skip|skipped)(?:\s+\w+){0,2}\s*$", re.IGNORECASE)
+_MODEL_PLACEHOLDER_RE = re.compile(r"\bMODEL_PLACEHOLDER_M\d+\b")
+_RAW_MODEL_KEY_RE = re.compile(r"""(?m)^\s*(?:-\s+)?model:\s*["']?MODEL_PLACEHOLDER_M\d+\b""")
+_RAW_CHATS_KEY_RE = re.compile(r"(?m)^\s*chats:\s*$")
+_RAW_AGENT_TYPE_RE = re.compile(r"(?m)^\s*(?:-\s+)?agent_type:\s*\S+")
+_RAW_YAML_ID_RE = re.compile(r"(?m)^\s*-\s+id:\s*\S+")
+_STOP_HOOK_CONT_RE = re.compile(
+    r"^(?:(?:Created|Completed) At:[^\n]*\r?\n)*\s*"
+    r"(?:The following is a <SYSTEM_MESSAGE>[^\n]*\s*<SYSTEM_MESSAGE>\s*)?"
+    r"stop hook blocked termination:",
     re.IGNORECASE,
 )
-_CLAUSE_SKIP_RE = re.compile(
-    r"(?:^|\b)(?:вместо|до|после|before|after|instead\s+of|skip|skipped)(?:\s+\w+){0,2}\s*$",
-    re.IGNORECASE,
-)
+_WATCH_EXIT_RE = re.compile(r'"exit_code"\s*:\s*(?:1[0-9]|20)\b')
+_WATCH_ALERT_RE = re.compile(r'"alert"\s*:\s*"[A-Z_]{4,}"')
+_STATE_DIR_ENV = "AGY_MPM_STOP_GUARD_STATE_DIR"
 
 
 def _allow() -> Dict[str, str]:
@@ -126,8 +115,7 @@ def _find_swarm_dir(transcript_path: str, conv_id: str) -> Optional[Path]:
     candidates: List[Path] = []
     if transcript_path:
         tp = Path(transcript_path)
-        candidates.append(tp.resolve().parent.parent / "swarm")
-        candidates.append(tp.parent.parent / "swarm")
+        candidates.extend((tp.resolve().parent.parent / "swarm", tp.parent.parent / "swarm"))
     if _is_safe_id(conv_id):
         home = Path.home()
         for app_dir in (".gemini/antigravity", ".gemini/antigravity-cli", ".gemini/antigravity-ide"):
@@ -142,11 +130,7 @@ def _iter_members(members_raw: Any) -> Optional[List[Tuple[str, Dict[str, Any]]]
     if isinstance(members_raw, dict):
         return [(str(k), v) for k, v in members_raw.items() if isinstance(v, dict)]
     if isinstance(members_raw, list):
-        items: List[Tuple[str, Dict[str, Any]]] = []
-        for idx, entry in enumerate(members_raw):
-            if isinstance(entry, dict):
-                items.append((str(entry.get("name") or idx), entry))
-        return items
+        return [(str(e.get("name") or i), e) for i, e in enumerate(members_raw) if isinstance(e, dict)]
     return None
 
 
@@ -171,9 +155,7 @@ def _is_coordinator_session(
 
 def _is_working_worker(name: str, member: Dict[str, Any]) -> bool:
     role = str(member.get("role") or "").strip().lower()
-    if role in NON_WORKER_ROLES or name.strip().lower() in NON_WORKER_ROLES:
-        return False
-    if member.get("killed") is True:
+    if role in NON_WORKER_ROLES or name.strip().lower() in NON_WORKER_ROLES or member.get("killed") is True:
         return False
     phase = str(member.get("phase") or "").strip().upper()
     desired = str(member.get("desired_state") or member.get("desiredState") or "").strip().upper()
@@ -182,8 +164,7 @@ def _is_working_worker(name: str, member: Dict[str, Any]) -> bool:
     explicit = str(member.get("state") or member.get("status") or "").strip().lower()
     if explicit:
         return explicit == "working"
-    wake_mode = str(member.get("wake_mode") or member.get("wakeMode") or "").strip().lower()
-    return wake_mode == "working"
+    return str(member.get("wake_mode") or member.get("wakeMode") or "").strip().lower() == "working"
 
 
 def _resolve_transcript_file(transcript_path: str) -> Optional[Path]:
@@ -203,12 +184,9 @@ def _normalize_step_type(entry: Dict[str, Any]) -> str:
     if raw:
         return raw
     for key, mapped in (
-        ("userInput", "USER_INPUT"),
-        ("user_input", "USER_INPUT"),
-        ("systemMessage", "SYSTEM_MESSAGE"),
-        ("system_message", "SYSTEM_MESSAGE"),
-        ("plannerResponse", "PLANNER_RESPONSE"),
-        ("planner_response", "PLANNER_RESPONSE"),
+        ("userInput", "USER_INPUT"), ("user_input", "USER_INPUT"),
+        ("systemMessage", "SYSTEM_MESSAGE"), ("system_message", "SYSTEM_MESSAGE"),
+        ("plannerResponse", "PLANNER_RESPONSE"), ("planner_response", "PLANNER_RESPONSE"),
     ):
         if key in entry:
             return mapped
@@ -216,9 +194,7 @@ def _normalize_step_type(entry: Dict[str, Any]) -> str:
 
 
 def _parse_jsonl_chunk(raw_text: str, drop_first: bool) -> List[Dict[str, Any]]:
-    lines = raw_text.splitlines()
-    if drop_first and lines:
-        lines = lines[1:]
+    lines = raw_text.splitlines()[1:] if drop_first else raw_text.splitlines()
     entries: List[Dict[str, Any]] = []
     for line in lines:
         s = line.strip()
@@ -243,16 +219,42 @@ def _group_turns(entries: List[Dict[str, Any]]) -> List[List[Dict[str, Any]]]:
                 turns.append(curr)
                 curr = []
             in_trigger_batch = True
-            curr.append(entry)
         else:
             in_trigger_batch = False
-            curr.append(entry)
+        curr.append(entry)
     if curr:
         turns.append(curr)
     return turns
 
 
-def _read_last_turn(path: Path) -> List[Dict[str, Any]]:
+def _entry_sys_text(entry: Dict[str, Any]) -> str:
+    content = entry.get("content")
+    if isinstance(content, str):
+        return content
+    sub = entry.get("systemMessage")
+    return sub.get("systemMessage", "") if isinstance(sub, dict) and isinstance(sub.get("systemMessage"), str) else ""
+
+
+def _is_stop_hook_continuation_turn(turn: List[Dict[str, Any]]) -> bool:
+    saw_trigger = False
+    for entry in turn:
+        st = _normalize_step_type(entry)
+        if st not in TRIGGER_STEP_TYPES:
+            break
+        saw_trigger = True
+        if st != "SYSTEM_MESSAGE" or not _STOP_HOOK_CONT_RE.match(_entry_sys_text(entry).lstrip()):
+            return False
+    return saw_trigger
+
+
+def _find_anchor_turn(turns: List[List[Dict[str, Any]]]) -> List[Dict[str, Any]]:
+    idx = len(turns) - 1
+    while idx > 0 and _is_stop_hook_continuation_turn(turns[idx]):
+        idx -= 1
+    return turns[idx] if turns else []
+
+
+def _read_tail_turns(path: Path, need_anchor: bool = False) -> List[List[Dict[str, Any]]]:
     try:
         size = path.stat().st_size
     except Exception:
@@ -266,9 +268,15 @@ def _read_last_turn(path: Path) -> List[Dict[str, Any]]:
             f.seek(offset)
             raw = f.read().decode("utf-8", errors="replace")
         turns = _group_turns(_parse_jsonl_chunk(raw, drop_first=(offset > 0)))
-        if offset == 0 or len(turns) >= 2:
-            return turns[-1] if turns else []
+        anchor_ok = (not need_anchor) or any(not _is_stop_hook_continuation_turn(t) for t in turns[1:])
+        if offset == 0 or (len(turns) >= 2 and anchor_ok):
+            return turns
         window *= 4
+
+
+def _read_last_turn(path: Path) -> List[Dict[str, Any]]:
+    turns = _read_tail_turns(path, need_anchor=False)
+    return turns[-1] if turns else []
 
 
 def _extract_tool_names(entry: Dict[str, Any], obj: Dict[str, Any]) -> List[str]:
@@ -283,13 +291,7 @@ def _extract_tool_names(entry: Dict[str, Any], obj: Dict[str, Any]) -> List[str]
             break
     if not isinstance(raw_calls, list):
         return []
-    names: List[str] = []
-    for call in raw_calls:
-        if isinstance(call, dict):
-            cname = str(call.get("name") or call.get("toolName") or "").strip()
-            if cname:
-                names.append(cname)
-    return names
+    return [str(c.get("name") or c.get("toolName") or "").strip() for c in raw_calls if isinstance(c, dict) and str(c.get("name") or c.get("toolName") or "").strip()]
 
 
 def _extract_planner_info(entry: Dict[str, Any]) -> Tuple[List[str], str]:
@@ -306,23 +308,23 @@ def _extract_planner_info(entry: Dict[str, Any]) -> Tuple[List[str], str]:
     return names, ""
 
 
-def _extract_turn_summary(turn: List[Dict[str, Any]]) -> Tuple[Set[str], str]:
+def _extract_turn_details(turn: List[Dict[str, Any]]) -> Tuple[Set[str], List[str], str, str]:
     tools_in_turn: Set[str] = set()
-    final_text = ""
+    last_tools: List[str] = []
+    final_text = last_text = ""
     for entry in turn:
         if _normalize_step_type(entry) != "PLANNER_RESPONSE":
             continue
         names, content = _extract_planner_info(entry)
         tools_in_turn.update(names)
+        last_tools, last_text = names, content
         if content.strip():
             final_text = content
-    return tools_in_turn, final_text
+    return tools_in_turn, last_tools, final_text, last_text
 
 
 def _strip_for_intent(text: str) -> str:
-    cleaned = _FENCED_CODE_RE.sub(" ", text)
-    cleaned = _INLINE_CODE_RE.sub(" ", cleaned)
-    cleaned = _MD_LINK_RE.sub(" ", cleaned)
+    cleaned = _MD_LINK_RE.sub(" ", _INLINE_CODE_RE.sub(" ", _FENCED_CODE_RE.sub(" ", text)))
     return _BARE_URL_RE.sub(" ", cleaned)
 
 
@@ -358,42 +360,108 @@ def _check_stop_preconditions(payload: Dict[str, Any]) -> bool:
     if term not in ("NO_TOOL_CALL", "EXECUTOR_TERMINATION_REASON_NO_TOOL_CALL"):
         return False
     idle = payload["fullyIdle"] if "fullyIdle" in payload else payload.get("fully_idle")
-    if idle is not True:
-        return False
     cont = payload["continuationActive"] if "continuationActive" in payload else payload.get("continuation_active")
-    if cont is True:
+    return idle is True and cont is not True and not str(payload.get("error") or "").strip()
+
+
+def _is_watchdog_alert_text(text: str) -> bool:
+    return bool(_WATCH_EXIT_RE.search(text) and _WATCH_ALERT_RE.search(text))
+
+
+def _is_likely_child_worker(tfile: Path) -> bool:
+    try:
+        with tfile.open("r", encoding="utf-8", errors="replace") as f:
+            first_raw = f.readline(32768).strip()
+        obj = json.loads(first_raw) if first_raw else None
+    except Exception:
         return False
-    return not str(payload.get("error") or "").strip()
+    if not isinstance(obj, dict) or _normalize_step_type(obj) != "SYSTEM_MESSAGE":
+        return False
+    if is_read_only_role_entry(obj)[1]:
+        return True
+    raw_txt = _entry_sys_text(obj)
+    low = raw_txt.lower()
+    return ("you are running as a subagent" in low) or ("[message]" in low and "sender=" in low and not _is_watchdog_alert_text(raw_txt))
 
 
-def _load_coordinator_context(
-    payload: Dict[str, Any],
-) -> Optional[Tuple[Path, List[Tuple[str, Dict[str, Any]]]]]:
-    tpath = str(payload.get("transcriptPath") or payload.get("transcript_path") or "").strip()
-    conv_id = str(payload.get("conversationId") or payload.get("conversation_id") or "").strip()
-    if not conv_id and tpath:
-        conv_id = extract_conv_id(tpath) or ""
-    swarm_dir = _find_swarm_dir(tpath, conv_id)
-    if not swarm_dir:
-        return None
-    swarm_data = _load_json_dict(swarm_dir / "swarm.json")
-    members_data = _load_json_dict(swarm_dir / "members.json")
-    members = _iter_members(members_data.get("members")) if members_data else None
-    if not swarm_data or members is None or not _is_coordinator_session(swarm_data, members, conv_id):
-        return None
-    tfile = _resolve_transcript_file(tpath)
-    return (tfile, members) if tfile else None
+def _has_raw_chats_dump(text: str) -> bool:
+    if not text:
+        return False
+    unfenced = _INLINE_CODE_RE.sub(" ", _FENCED_CODE_RE.sub(" ", text))
+    if _RAW_MODEL_KEY_RE.search(unfenced):
+        return True
+    has_chats = bool(_RAW_CHATS_KEY_RE.search(unfenced))
+    has_fields = bool(_RAW_AGENT_TYPE_RE.search(unfenced) or _RAW_YAML_ID_RE.search(unfenced))
+    return (has_chats and has_fields) or bool(_MODEL_PLACEHOLDER_RE.search(unfenced) and (has_chats or has_fields))
 
 
-def evaluate_stop_payload(payload: Dict[str, Any]) -> Dict[str, str]:
-    """Evaluate Stop hook payload and return continue or allow decision."""
-    if not isinstance(payload, dict) or not _check_stop_preconditions(payload):
+def _is_post_watchdog_alert_turn(turn: List[Dict[str, Any]]) -> bool:
+    last_trigger_alert = False
+    for entry in turn:
+        st = _normalize_step_type(entry)
+        if st == "USER_INPUT":
+            last_trigger_alert = False
+        elif st == "SYSTEM_MESSAGE":
+            last_trigger_alert = _is_watchdog_alert_text(_entry_sys_text(entry))
+        elif st == "PLANNER_RESPONSE":
+            break
+    return last_trigger_alert
+
+
+def _turn_fingerprint(turn: List[Dict[str, Any]]) -> str:
+    seed = turn[0] if turn else {}
+    parts = (str(seed.get("step_index", "")), str(seed.get("created_at", "")), _entry_sys_text(seed)[:200], _normalize_step_type(seed))
+    return hashlib.sha256("|".join(parts).encode("utf-8", errors="ignore")).hexdigest()[:16]
+
+
+def _consume_retry(conv_id: str, rule_key: str, turn_fp: str, max_retries: int) -> bool:
+    if not _is_safe_id(conv_id):
+        return False
+    state_dir = os.environ.get(_STATE_DIR_ENV) or os.path.join(tempfile.gettempdir(), "agy-mpm-stop-guard-state")
+    try:
+        os.makedirs(state_dir, exist_ok=True)
+    except Exception:
+        return False
+    if not os.access(state_dir, os.W_OK):
+        return False
+    state_path = Path(state_dir) / f"{conv_id}.json"
+    data = _load_json_dict(state_path) or {}
+    rules = data.get("rules") if isinstance(data.get("rules"), dict) else {}
+    prev = rules.get(rule_key) if isinstance(rules.get(rule_key), dict) else {}
+    count = int(prev.get("count", 0)) if prev.get("fp") == turn_fp else 0
+    if count >= max_retries:
+        return False
+    rules[rule_key], data["rules"] = {"fp": turn_fp, "count": count + 1}, rules
+    return bool(save_checkpoint(str(state_path), data))
+
+
+def _evaluate_non_swarm(tfile: Path, conv_id: str) -> Dict[str, str]:
+    if _is_likely_child_worker(tfile):
         return _allow()
-    ctx = _load_coordinator_context(payload)
-    if ctx is None:
+    turns = _read_tail_turns(tfile, need_anchor=True)
+    if not turns:
         return _allow()
-    tfile, members = ctx
-    tools_in_turn, final_text = _extract_turn_summary(_read_last_turn(tfile))
+    turn, anchor_turn = turns[-1], _find_anchor_turn(turns)
+    tools_in_turn, last_tools, final_text, last_text = _extract_turn_details(turn)
+    if not last_tools and _has_raw_chats_dump(last_text):
+        if _consume_retry(conv_id, "raw_dump", _turn_fingerprint(anchor_turn), max_retries=2):
+            return _continue(
+                "Stop Guard: Detected malformed raw chats:/MODEL_PLACEHOLDER_ output with 0 tool calls. "
+                "Inspect live state and continue with a proper prose reply or tool call."
+            )
+        return _allow()
+    if not tools_in_turn and _is_post_watchdog_alert_turn(turn):
+        stripped = _strip_for_intent(final_text)
+        if not _is_qa_exempt(stripped, -1) and not _DONE_RE.search(stripped) and _consume_retry(conv_id, "post_watch_alert", _turn_fingerprint(turn), max_retries=1):
+            return _continue(
+                "Stop Guard: Received an mpm-live-watch alert (exit 10..20) and stopped with 0 tool calls. "
+                "Inspect the alerted transcript/task state or deliver an explicit final/user-confirmation reply."
+            )
+    return _allow()
+
+
+def _evaluate_coordinator(tfile: Path, members: List[Tuple[str, Dict[str, Any]]]) -> Dict[str, str]:
+    tools_in_turn, _, final_text, _ = _extract_turn_details(_read_last_turn(tfile))
     if not final_text.strip() or (tools_in_turn & DELEGATION_TOOLS):
         return _allow()
     stripped = _strip_for_intent(final_text)
@@ -416,6 +484,32 @@ def evaluate_stop_payload(payload: Dict[str, Any]) -> Dict[str, str]:
             "remain active without swarm_wait or delegation tools. Call swarm_wait (or spawn/message next wave) now."
         )
     return _allow()
+
+
+def _load_coordinator_from_dir(
+    swarm_dir: Path, tpath: str, conv_id: str,
+) -> Optional[Tuple[Path, List[Tuple[str, Dict[str, Any]]]]]:
+    swarm_data = _load_json_dict(swarm_dir / "swarm.json")
+    members_data = _load_json_dict(swarm_dir / "members.json")
+    members = _iter_members(members_data.get("members")) if members_data else None
+    if not swarm_data or members is None or not _is_coordinator_session(swarm_data, members, conv_id):
+        return None
+    tfile = _resolve_transcript_file(tpath)
+    return (tfile, members) if tfile else None
+
+
+def evaluate_stop_payload(payload: Dict[str, Any]) -> Dict[str, str]:
+    """Evaluate Stop hook payload and return continue or allow decision."""
+    if not isinstance(payload, dict) or not _check_stop_preconditions(payload):
+        return _allow()
+    tpath = str(payload.get("transcriptPath") or payload.get("transcript_path") or "").strip()
+    conv_id = str(payload.get("conversationId") or payload.get("conversation_id") or "").strip() or extract_conv_id(tpath) or ""
+    swarm_dir = _find_swarm_dir(tpath, conv_id)
+    if not swarm_dir:
+        tfile = _resolve_transcript_file(tpath)
+        return _evaluate_non_swarm(tfile, conv_id) if tfile else _allow()
+    ctx = _load_coordinator_from_dir(swarm_dir, tpath, conv_id)
+    return _evaluate_coordinator(*ctx) if ctx is not None else _allow()
 
 
 def main() -> None:

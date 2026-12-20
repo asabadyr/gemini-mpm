@@ -3181,6 +3181,328 @@ class TestMpmLiveWatch(unittest.TestCase):
             )
             self.assertEqual(p5.returncode, 0, f"Collector falsely triggered exit 19 after checkpoint resume: {p5.stdout}")
 
+    def test_per_line_offset_commit_no_skip_and_no_loop(self):
+        """Mid-batch exit 11 commits end of line 1 (not EOF, not prev_offset), preserving line 2 without looping."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            conv_id = "1c7d263c-42c2-4e28-9134-9425a9e35e04"
+            log_dir = os.path.join(tmp_dir, "brain", conv_id, ".system_generated", "logs")
+            os.makedirs(log_dir, exist_ok=True)
+            tr_path = os.path.join(log_dir, "transcript.jsonl")
+            ckpt_path = os.path.join(tmp_dir, "watch-state.json")
+            tid = f"{conv_id}/task-63"
+            line_start = json.dumps({"type": "GENERIC", "status": "RUNNING", "content": f"Tool is running as a background task with task id: {tid}"}) + "\n"
+            line_bad = json.dumps({"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "run_command", "args": {"CommandLine": '"git clean -fd"'}}]}) + "\n"
+            line_done = json.dumps({"type": "SYSTEM_MESSAGE", "content": f'Task id "{tid}" finished with result: Command exited with code 0.'}) + "\n"
+            line_msg = json.dumps({"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "send_message", "args": {"Recipient": "parent", "Message": "Done"}}]}) + "\n"
+            line_end = json.dumps({"type": "PLANNER_RESPONSE", "status": "DONE", "tool_calls": []}) + "\n"
+
+            with open(tr_path, "wb") as f:
+                f.write(line_start.encode("utf-8"))
+                start_len = f.tell()
+                f.write(line_bad.encode("utf-8"))
+                after_bad_offset = f.tell()
+                f.write(line_done.encode("utf-8"))
+                f.write(line_msg.encode("utf-8"))
+                f.write(line_end.encode("utf-8"))
+                full_eof = f.tell()
+
+            self.assertLess(start_len, after_bad_offset)
+            self.assertLess(after_bad_offset, full_eof)
+
+            p1 = subprocess.run(
+                [sys.executable, LIVE_WATCH_SCRIPT, "--transcript", tr_path, "--checkpoint", ckpt_path, "--orphan-grace", "0.05", "--interval", "0.05", "--max-runtime", "0.5"],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(p1.returncode, 11, f"Expected exit 11 on line_bad, got {p1.returncode}: {p1.stdout}")
+            with open(ckpt_path, "r", encoding="utf-8") as f:
+                st1 = json.load(f)
+            saved1 = st1["files"][os.path.realpath(tr_path)]
+            self.assertEqual(saved1["offset"], after_bad_offset, "Checkpoint must commit exact end of alerting line, not batch EOF or prev_offset")
+            self.assertEqual(saved1["open_bg_tasks"], [tid])
+
+            # Restarting must NOT re-alert line_bad, MUST process line_done, and MUST clear task-63 (no exit 18!)
+            p2 = subprocess.run(
+                [sys.executable, LIVE_WATCH_SCRIPT, "--transcript", tr_path, "--checkpoint", ckpt_path, "--orphan-grace", "0.05", "--interval", "0.05", "--max-runtime", "0.25"],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(p2.returncode, 0, f"Restart looped or missed task-63 completion: rc={p2.returncode}, out={p2.stdout}")
+            with open(ckpt_path, "r", encoding="utf-8") as f:
+                saved2 = json.load(f)["files"][os.path.realpath(tr_path)]
+            self.assertEqual(saved2["offset"], full_eof)
+            self.assertEqual(saved2["open_bg_tasks"], [])
+
+            # Incomplete trailing line (no newline) preserves offset at start of partial line
+            partial_tail = '{"type": "PLANNER_RESPONSE", "tool_calls": ['
+            with open(tr_path, "ab") as f:
+                f.write(partial_tail.encode("utf-8"))
+            p3 = subprocess.run(
+                [sys.executable, LIVE_WATCH_SCRIPT, "--transcript", tr_path, "--checkpoint", ckpt_path, "--orphan-grace", "0.05", "--interval", "0.05", "--max-runtime", "0.15"],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(p3.returncode, 0)
+            with open(ckpt_path, "r", encoding="utf-8") as f:
+                self.assertEqual(json.load(f)["files"][os.path.realpath(tr_path)]["offset"], full_eof)
+
+    def test_truncated_run_command_falls_back_to_transcript_full(self):
+        """Compact truncated heredoc parse_failure consults transcript_full.jsonl: safe->0, dangerous/broken->11."""
+        safe_full = (
+            "python3 - << 'EOF'\n"
+            "r = {'outcome': 'win'}\n"
+            + ("# padding line to emulate long read-only probe\n" * 40)
+            + "print(f\"REP={r['outcome']}\")\n"
+            + "EOF"
+        )
+        # Construct compact truncated command ending mid-f-string (missing closing EOF, triggers parse_failure alone)
+        compact_trunc = "python3 - << 'EOF'\nr = {'outcome': 'win'}\nprint(f\"REP={r['outcome']}..."
+        bad_full = safe_full + "\ngit clean -fd"
+        broken_full = "rm -rf \"unbalanced_quote"
+
+        cases = [
+            ("safe_full", safe_full, ["tool_calls"], 0),
+            ("safe_full_no_trunc_flag", safe_full, [], 0),
+            ("dangerous_full", bad_full, ["tool_calls"], 11),
+            ("broken_full", broken_full, ["tool_calls"], 11),
+        ]
+        for label, full_cmd, trunc_fields, expected_rc in cases:
+            with tempfile.TemporaryDirectory() as tmp_dir:
+                tr_path = os.path.join(tmp_dir, "transcript.jsonl")
+                full_path = os.path.join(tmp_dir, "transcript_full.jsonl")
+                compact_entry = {
+                    "type": "PLANNER_RESPONSE",
+                    "step_index": 67,
+                    "created_at": "2026-12-20T09:38:06Z",
+                    "tool_calls": [{"name": "run_command", "args": {"CommandLine": json.dumps(compact_trunc)}}],
+                }
+                if trunc_fields:
+                    compact_entry["truncated_fields"] = trunc_fields
+                full_entry = {
+                    "type": "PLANNER_RESPONSE",
+                    "step_index": 67,
+                    "created_at": "2026-12-20T09:38:06Z",
+                    "tool_calls": [{"name": "run_command", "args": {"CommandLine": json.dumps(full_cmd)}}],
+                }
+                with open(tr_path, "w", encoding="utf-8") as f:
+                    f.write(json.dumps(compact_entry) + "\n")
+                with open(full_path, "w", encoding="utf-8") as f:
+                    f.write(json.dumps(full_entry) + "\n")
+                proc = subprocess.run(
+                    [sys.executable, LIVE_WATCH_SCRIPT, "--transcript", tr_path, "--interval", "0.05", "--max-runtime", "0.2"],
+                    capture_output=True, text=True,
+                )
+                self.assertEqual(proc.returncode, expected_rc, f"Case {label}: got rc={proc.returncode}, out={proc.stdout}")
+
+    def test_orphan_precheck_parent_kill_completion_and_zero_byte_log(self):
+        """Before exit 18: parent kill or transcript completion suppresses alert; 0B task log does NOT."""
+        import time
+        from datetime import datetime, timezone
+        iso = lambda ep: datetime.fromtimestamp(ep, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+        # (a) Parent kill already on disk suppresses exit 18 even from poisoned checkpoint past grace
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            t0 = time.time()
+            c_uuid = "11112222-3333-4444-5555-666677778888"
+            c_dir = os.path.join(tmp_dir, "brain", c_uuid, ".system_generated", "logs")
+            os.makedirs(c_dir, exist_ok=True)
+            c_tr = os.path.join(c_dir, "transcript.jsonl")
+            p_tr = os.path.join(tmp_dir, "parent.jsonl")
+            ckpt = os.path.join(tmp_dir, "watch.json")
+            with open(c_tr, "w", encoding="utf-8") as f:
+                f.write(json.dumps({"type": "PLANNER_RESPONSE", "status": "DONE", "tool_calls": []}) + "\n")
+            c_eof = os.path.getsize(c_tr)
+            with open(p_tr, "w", encoding="utf-8") as f:
+                f.write(json.dumps({"type": "PLANNER_RESPONSE", "created_at": iso(t0), "tool_calls": [{"name": "manage_subagents", "args": {"Action": '"kill"', "ConversationIds": json.dumps([c_uuid])}}]}) + "\n")
+            with open(ckpt, "w", encoding="utf-8") as f:
+                json.dump({
+                    "version": 1, "session_start_epoch": t0 - 30.0, "last_extend_epoch": 0.0, "extension_count": 0,
+                    "active_children": [os.path.realpath(c_tr)], "retired_children": [],
+                    "files": {os.path.realpath(c_tr): {
+                        "offset": c_eof, "full_offset": 0, "is_parent": False, "conv_id": c_uuid,
+                        "checked_role": False, "is_read_only_role": False, "deliverable_written": False,
+                        "open_bg_tasks": [f"{c_uuid}/task-9"], "sent_message_in_turn": True, "is_completed": True,
+                        "pending_daemon_launches": 0, "orphan_candidate_since": t0 - 20.0, "silent_finish_time": None,
+                    }},
+                }, f)
+            pa = subprocess.run(
+                [sys.executable, LIVE_WATCH_SCRIPT, "--parent-transcript", p_tr, "--checkpoint", ckpt, "--orphan-grace", "0.05", "--interval", "0.05", "--max-runtime", "0.2"],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(pa.returncode, 0, f"Fresh parent kill failed to suppress exit 18: {pa.stdout}")
+
+        # (b) Poisoned checkpoint past completion line (or truncated compact + full completion) suppresses exit 18
+        for in_full in (False, True):
+            with tempfile.TemporaryDirectory() as tmp_dir:
+                t0 = time.time()
+                c_uuid = "22223333-4444-5555-6666-777788889999"
+                c_dir = os.path.join(tmp_dir, "brain", c_uuid, ".system_generated", "logs")
+                os.makedirs(c_dir, exist_ok=True)
+                c_tr = os.path.join(c_dir, "transcript.jsonl")
+                c_full = os.path.join(c_dir, "transcript_full.jsonl")
+                ckpt = os.path.join(tmp_dir, "watch.json")
+                tid = f"{c_uuid}/task-63"
+                done_line = json.dumps({"type": "SYSTEM_MESSAGE", "content": f'Task id "{tid}" finished with result: Command exited with code 0.'}) + "\n"
+                with open(c_tr, "w", encoding="utf-8") as f:
+                    f.write(json.dumps({"type": "SYSTEM_MESSAGE", "content": "truncated...", "truncated_fields": ["content"]}) + "\n" if in_full else done_line)
+                if in_full:
+                    with open(c_full, "w", encoding="utf-8") as f:
+                        f.write(done_line)
+                with open(ckpt, "w", encoding="utf-8") as f:
+                    json.dump({
+                        "version": 1, "session_start_epoch": t0 - 30.0, "last_extend_epoch": 0.0, "extension_count": 0,
+                        "active_children": [os.path.realpath(c_tr)], "retired_children": [],
+                        "files": {os.path.realpath(c_tr): {
+                            "offset": os.path.getsize(c_tr), "full_offset": 0, "is_parent": False, "conv_id": c_uuid,
+                            "checked_role": False, "is_read_only_role": False, "deliverable_written": False,
+                            "open_bg_tasks": [tid], "sent_message_in_turn": True, "is_completed": True,
+                            "pending_daemon_launches": 0, "orphan_candidate_since": t0 - 20.0, "silent_finish_time": None,
+                        }},
+                    }, f)
+                pb = subprocess.run(
+                    [sys.executable, LIVE_WATCH_SCRIPT, "--transcript", c_tr, "--checkpoint", ckpt, "--orphan-grace", "0.05", "--interval", "0.05", "--max-runtime", "0.2"],
+                    capture_output=True, text=True,
+                )
+                self.assertEqual(pb.returncode, 0, f"in_full={in_full}: completion failed to suppress exit 18: {pb.stdout}")
+
+        # (c) Truly open task with an existing 0-byte task-*.log STILL fires exit 18
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            c_uuid = "33334444-5555-6666-7777-888899990000"
+            log_dir = os.path.join(tmp_dir, "brain", c_uuid, ".system_generated", "logs")
+            os.makedirs(log_dir, exist_ok=True)
+            c_tr = os.path.join(log_dir, "transcript.jsonl")
+            open_tid = f"{c_uuid}/task-77"
+            open(os.path.join(log_dir, "task-77.log"), "wb").close()
+            self.assertEqual(os.path.getsize(os.path.join(log_dir, "task-77.log")), 0)
+            with open(c_tr, "w", encoding="utf-8") as f:
+                f.write(json.dumps({"type": "GENERIC", "status": "RUNNING", "content": f"Tool is running as a background task with task id: {open_tid}"}) + "\n")
+                f.write(json.dumps({"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "send_message", "args": {"Recipient": "parent", "Message": "Done"}}]}) + "\n")
+                f.write(json.dumps({"type": "PLANNER_RESPONSE", "status": "DONE", "tool_calls": []}) + "\n")
+            pc = subprocess.run(
+                [sys.executable, LIVE_WATCH_SCRIPT, "--transcript", c_tr, "--orphan-grace", "0.05", "--interval", "0.05", "--max-runtime", "0.5"],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(pc.returncode, 18, f"0B task log falsely suppressed exit 18: rc={pc.returncode}, out={pc.stdout}")
+            self.assertEqual(json.loads(pc.stdout)["details"]["orphaned_tasks"], [open_tid])
+
+    def test_bg_task_header_prefixed_noise_and_real_generic_cancel(self):
+        """Header-prefixed read/run_command outputs never close tasks; real GENERIC cancel does."""
+        scripts_dir = os.path.join(REPO_DIR, "scripts")
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        from watch_transcript_io import extract_closed_bg_task_ids, find_closed_bg_tasks
+
+        hdr = "Created At: 2026-12-20T10:00:00Z\nCompleted At: 2026-12-20T10:00:01Z\n"
+        tid = "44445555-6666-7777-8888-999900001111/task-42"
+        false_cases = [
+            ("read_file Showing lines", "GENERIC", hdr + f'Showing lines 1-20 of 50\nTask id "{tid}" finished with result: fake\n'),
+            ("read_file Partial read", "GENERIC", hdr + f'Partial read (lines 1-10)\nTask "{tid}" cancelled.\n'),
+            ("run_command stdout", "GENERIC", hdr + f'Command exited with code 0.\n\nCommand output:\nTask id "{tid}" finished with result: ok\n'),
+            ("truncated output", "GENERIC", hdr + f'The tool\'s output was truncated...\nTask "{tid}" cancelled.\n'),
+            ("mid-body GENERIC cancel", "GENERIC", f'Output line 1\nTask "{tid}" cancelled.\n'),
+            ("mid-body GENERIC finish", "GENERIC", f'Log: Task id "{tid}" finished with result: ok\n'),
+        ]
+        for label, stype, body in false_cases:
+            self.assertEqual(extract_closed_bg_task_ids(body, stype), [], f"False close for {label}")
+            with tempfile.TemporaryDirectory() as tmp_dir:
+                c_dir = os.path.join(tmp_dir, "brain", tid.split("/")[0], ".system_generated", "logs")
+                os.makedirs(c_dir, exist_ok=True)
+                c_tr = os.path.join(c_dir, "transcript.jsonl")
+                with open(c_tr, "w", encoding="utf-8") as f:
+                    f.write(json.dumps({"type": "GENERIC", "status": "RUNNING", "content": hdr + f"Tool is running as a background task with task id: {tid}"}) + "\n")
+                    f.write(json.dumps({"type": stype, "content": body}) + "\n")
+                    f.write(json.dumps({"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "send_message", "args": {"Recipient": "parent", "Message": "Done"}}]}) + "\n")
+                    f.write(json.dumps({"type": "PLANNER_RESPONSE", "status": "DONE", "tool_calls": []}) + "\n")
+                self.assertEqual(find_closed_bg_tasks(c_tr, {tid}), set(), f"find_closed_bg_tasks false close for {label}")
+                p = subprocess.run(
+                    [sys.executable, LIVE_WATCH_SCRIPT, "--transcript", c_tr, "--orphan-grace", "0.05", "--interval", "0.05", "--max-runtime", "0.4"],
+                    capture_output=True, text=True,
+                )
+                self.assertEqual(p.returncode, 18, f"{label} falsely suppressed exit 18: rc={p.returncode}, out={p.stdout}")
+
+        # Real header-prefixed GENERIC cancel DOES close the task cleanly
+        real_cancel = hdr + f'Task "{tid}" cancelled.'
+        self.assertEqual(extract_closed_bg_task_ids(real_cancel, "GENERIC"), [tid])
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            c_dir = os.path.join(tmp_dir, "brain", tid.split("/")[0], ".system_generated", "logs")
+            os.makedirs(c_dir, exist_ok=True)
+            c_tr = os.path.join(c_dir, "transcript.jsonl")
+            with open(c_tr, "w", encoding="utf-8") as f:
+                f.write(json.dumps({"type": "GENERIC", "status": "RUNNING", "content": hdr + f"Tool is running as a background task with task id: {tid}"}) + "\n")
+                f.write(json.dumps({"type": "GENERIC", "content": real_cancel}) + "\n")
+                f.write(json.dumps({"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "send_message", "args": {"Recipient": "parent", "Message": "Done"}}]}) + "\n")
+                f.write(json.dumps({"type": "PLANNER_RESPONSE", "status": "DONE", "tool_calls": []}) + "\n")
+            self.assertEqual(find_closed_bg_tasks(c_tr, {tid}), {tid})
+            p = subprocess.run(
+                [sys.executable, LIVE_WATCH_SCRIPT, "--transcript", c_tr, "--orphan-grace", "0.05", "--interval", "0.05", "--max-runtime", "0.2"],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(p.returncode, 0, f"Real GENERIC cancel failed to close task: rc={p.returncode}, out={p.stdout}")
+
+    def test_late_parent_kill_suppresses_stall_alerts_and_save_checkpoint_bool(self):
+        """Late parent kill suppresses exit 14/16/17 without scanning bg tasks; save_checkpoint returns bool."""
+        import importlib.util
+        import time
+        from types import SimpleNamespace
+        from unittest import mock
+
+        scripts_dir = os.path.join(REPO_DIR, "scripts")
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        from watch_helpers import save_checkpoint
+
+        spec = importlib.util.spec_from_file_location("mpm_live_watch_mod", LIVE_WATCH_SCRIPT)
+        mlw = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mlw)
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            ok_path = os.path.join(tmp_dir, "ok.json")
+            dir_path = os.path.join(tmp_dir, "is_a_dir.json")
+            os.makedirs(dir_path, exist_ok=True)
+            file_parent = os.path.join(tmp_dir, "regular_file")
+            with open(file_parent, "w", encoding="utf-8") as f:
+                f.write("x")
+            self.assertTrue(save_checkpoint(ok_path, {"ok": True}))
+            self.assertFalse(save_checkpoint(dir_path, {"ok": False}))
+            self.assertFalse(save_checkpoint(os.path.join(file_parent, "nested.json"), {"ok": False}))
+            self.assertFalse(save_checkpoint(None, {"ok": False}))
+
+            for alert_case, setup_fn in (
+                ("exit14_idle_coma", lambda cw, now: setattr(cw, "last_growth_time", now - 500.0)),
+                ("exit16_silent_finish", lambda cw, now: (setattr(cw, "is_completed", True), setattr(cw, "sent_message_in_turn", False), setattr(cw, "silent_finish_time", now - 50.0))),
+                ("exit17_tool_stall", lambda cw, now: (setattr(cw, "is_completed", False), setattr(cw, "pending_tool_since", now - 120.0))),
+            ):
+                sub_dir = os.path.join(tmp_dir, alert_case)
+                c_uuid = "55556666-7777-8888-9999-aaaabbbbcccc"
+                c_dir = os.path.join(sub_dir, "brain", c_uuid, ".system_generated", "logs")
+                os.makedirs(c_dir, exist_ok=True)
+                c_tr = os.path.join(c_dir, "transcript.jsonl")
+                p_tr = os.path.join(sub_dir, "parent.jsonl")
+                open(c_tr, "w", encoding="utf-8").close()
+                with open(p_tr, "w", encoding="utf-8") as f:
+                    f.write(json.dumps({"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "manage_subagents", "args": {"Action": '"kill"', "ConversationIds": json.dumps([c_uuid])}}]}) + "\n")
+                ns = SimpleNamespace(
+                    parent_transcripts=[p_tr], transcripts=[c_tr], repo=None, baseline=None,
+                    scope=None, deliverables=None, after_epoch=None, checkpoint=None,
+                    follow_children=False, stale_sec=180.0, silent_grace=15.0,
+                    orphan_grace=20.0, tool_stall_sec=60.0, read_tilt=10, no_write_turns=0,
+                    no_write_sec=None, min_no_write_turns=8, max_errors=2, error_window=10,
+                    same_error_cap=3, any_error_cap=4, rewrite_window=12, rewrite_window_sec=900.0,
+                )
+                sess = mlw.WatchSession(ns)
+                cw = next(w for w in sess.watchers if not w.is_parent)
+                now = time.time()
+                setup_fn(cw, now)
+                alerts = []
+                with mock.patch.object(sess, "alert", side_effect=lambda c, t, d: alerts.append((c, t))), \
+                        mock.patch.object(mlw, "find_closed_bg_tasks") as mock_scan:
+                    sess._process_watcher(cw, now)
+                self.assertEqual(alerts, [], f"{alert_case} should be suppressed by late parent kill")
+                mock_scan.assert_not_called()
+
+    def test_watch_modules_stdlib_and_ast_budgets(self):
+        """Verify watch_transcript_io, watch_helpers, and mpm-live-watch stay <550 LOC and within AST limits."""
+        _assert_script_ast_budget(self, os.path.join(REPO_DIR, "scripts", "watch_transcript_io.py"), set())
+        _assert_script_ast_budget(self, os.path.join(REPO_DIR, "scripts", "watch_helpers.py"), {"watch_transcript_io"})
+        _assert_script_ast_budget(self, LIVE_WATCH_SCRIPT, {"guard_common", "watch_helpers", "watch_transcript_io"})
+
 
 
 class TestMpmPyWrapper(unittest.TestCase):
@@ -4322,6 +4644,140 @@ class TestSwarmStopGuard(unittest.TestCase):
             ]
             tpath, _ = self._setup_swarm(tmp_dir, cid, active_members, branch_b_entries)
             self.assertEqual(self._run_stop(self._base_payload(cid, tpath)).get("decision"), "continue")
+
+    def test_non_swarm_raw_chats_dump_bounded_retry_and_fenced_allow(self):
+        """Non-/swarm: raw chats dump retries max 2x across Stop-hook continuations; fences, prose, and write errors allow."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            state_dir = os.path.join(tmp_dir, "state")
+            env = dict(os.environ, AGY_MPM_STOP_GUARD_STATE_DIR=state_dir)
+            cid = "ba0f3b58-2f6c-4f84-9559-e1f8642344f5"
+            logs_dir = os.path.join(tmp_dir, ".gemini", "antigravity", "brain", cid, ".system_generated", "logs")
+            os.makedirs(logs_dir, exist_ok=True)
+            tpath = os.path.join(logs_dir, "transcript.jsonl")
+            raw_dump = "chats:\n- id: ba0f3b58\n  agent_type: main\n  model: MODEL_PLACEHOLDER_M19\n"
+            entries = [
+                {"type": "USER_INPUT", "step_index": 3222, "created_at": "2026-12-20T10:00:00Z", "content": "Review results"},
+                {"type": "SYSTEM_MESSAGE", "step_index": 3223, "created_at": "2026-12-20T10:00:01Z", "content": 'Task id "x/task-3214" finished with result: Command exited with code 18.\n{"alert": "ORPHANED_CHILD_TASKS", "exit_code": 18}'},
+                {"type": "PLANNER_RESPONSE", "step_index": 3224, "created_at": "2026-12-20T10:00:02Z", "tool_calls": [], "content": raw_dump},
+            ]
+            with open(tpath, "w", encoding="utf-8") as f:
+                for e in entries:
+                    f.write(json.dumps(e) + "\n")
+            r1 = self._run_stop(self._base_payload(cid, tpath), env=env)
+            self.assertEqual(r1.get("decision"), "continue")
+            self.assertIn("chats:/MODEL_PLACEHOLDER_", r1.get("reason", ""))
+
+            # Real Antigravity wraps Stop hook blocked termination in a <SYSTEM_MESSAGE> preamble between retries
+            sys_preamble = (
+                "The following is a <SYSTEM_MESSAGE> not actually sent by the user. "
+                "It is provided by the system as important information to pay attention to.\n\n"
+                "<SYSTEM_MESSAGE>\n"
+            )
+            wrapped_decisions = [r1.get("decision")]
+            last_reason = r1["reason"]
+            for cycle in range(2, 6):
+                step_base = 3225 + (cycle - 2) * 2
+                with open(tpath, "a", encoding="utf-8") as f:
+                    f.write(json.dumps({"type": "SYSTEM_MESSAGE", "step_index": step_base, "created_at": f"2026-12-20T10:00:{cycle * 2:02d}Z", "content": sys_preamble + "Stop hook blocked termination: " + last_reason}) + "\n")
+                    f.write(json.dumps({"type": "PLANNER_RESPONSE", "step_index": step_base + 1, "created_at": f"2026-12-20T10:00:{cycle * 2 + 1:02d}Z", "tool_calls": [], "content": raw_dump}) + "\n")
+                rc = self._run_stop(self._base_payload(cid, tpath), env=env)
+                wrapped_decisions.append(rc.get("decision"))
+                if rc.get("reason"):
+                    last_reason = rc["reason"]
+            self.assertEqual(
+                wrapped_decisions,
+                ["continue", "continue", "allow", "allow", "allow"],
+                "Retry cap max=2 must hold across wrapped Stop-hook continuations",
+            )
+
+            # A real new USER_INPUT resets the retry anchor; bare unwrapped continuations also stay bounded
+            with open(tpath, "a", encoding="utf-8") as f:
+                f.write(json.dumps({"type": "USER_INPUT", "step_index": 3240, "created_at": "2026-12-20T10:01:00Z", "content": "Try again"}) + "\n")
+                f.write(json.dumps({"type": "PLANNER_RESPONSE", "step_index": 3241, "created_at": "2026-12-20T10:01:01Z", "tool_calls": [], "content": raw_dump}) + "\n")
+            u1 = self._run_stop(self._base_payload(cid, tpath), env=env)
+            self.assertEqual(u1.get("decision"), "continue")
+
+            with open(tpath, "a", encoding="utf-8") as f:
+                f.write(json.dumps({"type": "SYSTEM_MESSAGE", "step_index": 3242, "created_at": "2026-12-20T10:01:02Z", "content": "Stop hook blocked termination: " + u1["reason"]}) + "\n")
+                f.write(json.dumps({"type": "PLANNER_RESPONSE", "step_index": 3243, "created_at": "2026-12-20T10:01:03Z", "tool_calls": [], "content": raw_dump}) + "\n")
+            u2 = self._run_stop(self._base_payload(cid, tpath), env=env)
+            self.assertEqual(u2.get("decision"), "continue")
+
+            with open(tpath, "a", encoding="utf-8") as f:
+                f.write(json.dumps({"type": "SYSTEM_MESSAGE", "step_index": 3244, "created_at": "2026-12-20T10:01:04Z", "content": "Stop hook blocked termination: " + u2["reason"]}) + "\n")
+                f.write(json.dumps({"type": "PLANNER_RESPONSE", "step_index": 3245, "created_at": "2026-12-20T10:01:05Z", "tool_calls": [], "content": raw_dump}) + "\n")
+            u3 = self._run_stop(self._base_payload(cid, tpath), env=env)
+            self.assertEqual(u3.get("decision"), "allow", "Retry cap max=2 must hold across bare unwrapped continuations")
+
+            # Standalone YAML model key and structured MODEL_PLACEHOLDER dump must still trigger continue
+            for bad_idx, bad_text in enumerate((
+                "model: MODEL_PLACEHOLDER_M19\n",
+                "chats:\n- id: abc123\n  model_name: MODEL_PLACEHOLDER_M19\n",
+            )):
+                with open(tpath, "w", encoding="utf-8") as f:
+                    f.write(json.dumps({"type": "USER_INPUT", "step_index": 3300 + bad_idx, "content": "Report"}) + "\n")
+                    f.write(json.dumps({"type": "PLANNER_RESPONSE", "tool_calls": [], "content": bad_text}) + "\n")
+                self.assertEqual(self._run_stop(self._base_payload(cid, tpath), env=env).get("decision"), "continue", bad_text)
+
+            # 3-backtick fence, 4-backtick fence wrapping 3-backtick fence, inline backtick, and benign prose allow
+            four_tick = "Example:\n````markdown\n```yaml\n" + raw_dump + "```\n````\nAll done."
+            for safe_text in (
+                "Status snapshot:\n```yaml\n" + raw_dump + "```\nAll done.",
+                four_tick,
+                "Investigated `MODEL_PLACEHOLDER_M19` in the RCA; final report complete.",
+                "emitting MODEL_PLACEHOLDER_M19 instead of a summary",
+            ):
+                with open(tpath, "w", encoding="utf-8") as f:
+                    f.write(json.dumps({"type": "USER_INPUT", "step_index": 3400, "content": "Report"}) + "\n")
+                    f.write(json.dumps({"type": "PLANNER_RESPONSE", "tool_calls": [], "content": safe_text}) + "\n")
+                self.assertEqual(self._run_stop(self._base_payload(cid, tpath), env=env).get("decision"), "allow", safe_text)
+
+            # Unwritable state file (<conv_id>.json is a directory) must fail open (allow) instead of looping
+            bad_state_dir = os.path.join(tmp_dir, "bad_state")
+            os.makedirs(os.path.join(bad_state_dir, f"{cid}.json"), exist_ok=True)
+            bad_env = dict(os.environ, AGY_MPM_STOP_GUARD_STATE_DIR=bad_state_dir)
+            with open(tpath, "w", encoding="utf-8") as f:
+                f.write(json.dumps({"type": "USER_INPUT", "step_index": 3500, "content": "Report"}) + "\n")
+                f.write(json.dumps({"type": "PLANNER_RESPONSE", "tool_calls": [], "content": raw_dump}) + "\n")
+            self.assertEqual(self._run_stop(self._base_payload(cid, tpath), env=bad_env).get("decision"), "allow")
+
+    def test_non_swarm_post_watchdog_alert_stall_and_exemptions(self):
+        """Non-/swarm: zero-tool stop after mpm-live-watch alert nudges once; Q&A, final report, handled, worker allow."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            state_dir = os.path.join(tmp_dir, "state")
+            env = dict(os.environ, AGY_MPM_STOP_GUARD_STATE_DIR=state_dir)
+            cid = "aabbccdd-1111-2222-3333-444455556666"
+            logs_dir = os.path.join(tmp_dir, ".gemini", "antigravity", "brain", cid, ".system_generated", "logs")
+            os.makedirs(logs_dir, exist_ok=True)
+            tpath = os.path.join(logs_dir, "transcript.jsonl")
+            alert_msg = {"type": "SYSTEM_MESSAGE", "step_index": 50, "content": 'Command exited with code 18.\n{"alert": "ORPHANED_CHILD_TASKS", "exit_code": 18}'}
+
+            def write_and_run(items):
+                with open(tpath, "w", encoding="utf-8") as f:
+                    for e in items:
+                        f.write(json.dumps(e) + "\n")
+                return self._run_stop(self._base_payload(cid, tpath), env=env)
+
+            # Zero-tool stall right after exit 18 alert -> continue once, then allow on retry cap
+            stall_entries = [
+                {"type": "USER_INPUT", "content": "Run review"},
+                alert_msg,
+                {"type": "PLANNER_RESPONSE", "tool_calls": [], "content": "Noted the watchdog alert."},
+            ]
+            self.assertEqual(write_and_run(stall_entries).get("decision"), "continue")
+            self.assertEqual(write_and_run(stall_entries).get("decision"), "allow")
+
+            # Use fresh unique USER_INPUT step_index per case so retry cap never masks a false positive
+            alert_msg2 = {"type": "SYSTEM_MESSAGE", "step_index": 60, "content": 'Command exited with code 18.\n{"alert": "ORPHANED_CHILD_TASKS", "exit_code": 18}'}
+            for label, items in (
+                ("QA question", [{"type": "USER_INPUT", "step_index": 101, "content": "Go"}, alert_msg2, {"type": "PLANNER_RESPONSE", "tool_calls": [], "content": "Should I kill the child or extend?"}]),
+                ("Final report", [{"type": "USER_INPUT", "step_index": 102, "content": "Go"}, alert_msg2, {"type": "PLANNER_RESPONSE", "tool_calls": [], "content": "All checks completed (VERDICT: APPROVE)."}]),
+                ("Tool-handled alert", [{"type": "USER_INPUT", "step_index": 103, "content": "Go"}, alert_msg2, {"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "manage_subagents", "args": {"Action": "list"}}], "content": ""}, {"type": "PLANNER_RESPONSE", "tool_calls": [], "content": "Child already killed."}]),
+                ("Normal Q&A", [{"type": "USER_INPUT", "step_index": 104, "content": "Hi"}, {"type": "PLANNER_RESPONSE", "tool_calls": [], "content": "Here is the explanation."}]),
+                ("Worker transcript", [{"type": "SYSTEM_MESSAGE", "step_index": 105, "content": "[Message] timestamp=2026-12-20T10:00:00Z sender=parent content=Do work"}, alert_msg2, {"type": "PLANNER_RESPONSE", "tool_calls": [], "content": "Noted."}]),
+            ):
+                self.assertEqual(write_and_run(items).get("decision"), "allow", f"Expected allow for {label}")
+
 
 
 class TestDeepKbOnboardingContract(unittest.TestCase):

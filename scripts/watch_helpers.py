@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Stateless transcript decoding, error classification, LOC, and checkpoint helpers.
+"""Stateless error classification, LOC, stall-alert, and checkpoint helpers.
 
-Pure Python 3 standard library only.
+Pure Python 3 standard library only (re-exports watch_transcript_io for compatibility).
 """
 
 from datetime import datetime, timezone
@@ -11,59 +11,35 @@ import re
 import tempfile
 from typing import Any, Dict, List, Match, Optional, Set, Tuple
 
+from watch_transcript_io import (  # noqa: F401
+    BG_GENERIC_CLOSED_PATTERNS,
+    BG_TASK_CLOSED_PATTERNS,
+    BG_TASK_START_RE,
+    IGNORE_BG_PREFIXES,
+    decode_str_list,
+    decode_tool_arg,
+    extract_closed_bg_task_ids,
+    find_closed_bg_tasks,
+    iter_jsonl_growth,
+    lookup_full_run_command,
+    read_new_full_writes,
+    strip_transcript_headers,
+    task_id_matches,
+)
+
 ERROR_SUBSTRINGS = ("The stream was interrupted", "tool call denied by pre-tool hook", "tool call denied")
-IGNORE_BG_PREFIXES = (
-    "Showing lines ",
-    "Partial read (",
-    "The tool's output was truncated",
-    "Command exited with code",
-    "Command output:",
-)
-BG_TASK_START_RE = re.compile(
-    r"^(?:Created At:[^\n]*\n)?Tool is running as a background task with task id:\s*([A-Za-z0-9_./-]+)"
-)
 VERIFIER_CMD_RE = re.compile(
     r"\b(?:pytest|unittest|ruff|mypy|pyright|flake8|black|cargo|clippy|eslint|tsc|vitest|jest|"
     r"go\s+test|npm\s+(?:test|run\s+(?:lint|typecheck|test|build))|biome)\b"
 )
 WC_LINE_RE = re.compile(r"^\s*(\d+)\s+([^\s]+)\s*$", re.MULTILINE)
 
-_TRUNCATED_SUFFIX_RE = re.compile(r"\n<truncated \d+ bytes>$")
 _TRUNC_BYTES_RE = re.compile(r"\n<truncated (\d+) bytes>$")
 _EXIT_CODE_RE = re.compile(r"(?:^|\n)Command exited with code ([1-9]\d*)")
 _BENIGN_EXIT1_CMD_RE = re.compile(r"^(?:grep|rg|egrep|fgrep|diff|cmp|test|\[|git\s+grep|git\s+diff)\b")
 _MYPY_ERR_RE = re.compile(r"([^\s:/\\]+\.py):\d+:(?:\d+:)?\s*error:.*\[[a-z0-9-]+\]")
 _RUFF_CODE_RE = re.compile(r"\.py:\d+:\d+:\s*([A-Z]{1,4}\d{3,4})\b")
 _CARGO_ERR_RE = re.compile(r"\berror\[E\d+\]|\bcould not compile\b")
-
-
-def decode_tool_arg(val: Any) -> Any:
-    """Decode Antigravity JSON-stringified tool arguments with raw fallback."""
-    if not isinstance(val, str):
-        return val
-    s = val.strip()
-    if not s or (s[0] not in ('"', "[", "{") and s not in ("true", "false", "null")):
-        return val
-    try:
-        return json.loads(s)
-    except Exception:
-        if s[0] == '"' and "\n<truncated " in s:
-            body = _TRUNCATED_SUFFIX_RE.sub("", s)
-            if (len(body) - len(body.rstrip("\\"))) % 2 == 1:
-                body = body[:-1]
-            try:
-                return json.loads(body + '"')
-            except Exception:
-                pass
-    return val
-
-
-def decode_str_list(val: Any) -> List[str]:
-    """Decode JSON-stringified or plain list/string into a list of non-empty strings."""
-    decoded = decode_tool_arg(val)
-    if isinstance(decoded, list):
-        return [str(decode_tool_arg(item)) for item in decoded if item]
-    return [decoded.strip()] if isinstance(decoded, str) and decoded.strip() else []
 
 
 def parse_iso_epoch(ts_str: Any) -> Optional[float]:
@@ -188,40 +164,6 @@ def matches_deliverable(norm_path: str, deliverables: List[str], repo: Optional[
     return False
 
 
-def _parse_full_write_line(line: str, pending: List[Tuple[Optional[str], str, int]]) -> None:
-    """Append untruncated write_file LOC records parsed from one transcript_full line."""
-    s = line.strip()
-    if not s or "write_file" not in s:
-        return
-    try:
-        obj = json.loads(s)
-    except Exception:
-        return
-    for call in obj.get("tool_calls") or []:
-        if call.get("name") != "write_file":
-            continue
-        cargs = call.get("args") or {}
-        p = os.path.normpath(str(decode_tool_arg(cargs.get("Path")) or ""))
-        txt = str(decode_tool_arg(cargs.get("Content")) or "")
-        if p and "<truncated " not in txt:
-            pending.append((obj.get("created_at"), p, txt.count("\n") + (0 if txt.endswith("\n") else 1)))
-
-
-def read_new_full_writes(transcript_path: str, full_offset: int, pending: List[Tuple[Optional[str], str, int]]) -> int:
-    """Incrementally index untruncated write_file LOC from sibling transcript_full.jsonl."""
-    full_path = os.path.join(os.path.dirname(transcript_path), "transcript_full.jsonl")
-    if not os.path.isfile(full_path):
-        return full_offset
-    try:
-        with open(full_path, "r", encoding="utf-8", errors="replace") as f:
-            f.seek(full_offset)
-            for line in f:
-                _parse_full_write_line(line, pending)
-            return f.tell()
-    except Exception:
-        return full_offset
-
-
 def _pop_pending_full_loc(raw_path: str, pending_full: List[Tuple[Optional[str], str, int]], created_at: Optional[str]) -> Optional[int]:
     """Pop and return matching full write_file LOC record if present."""
     base = os.path.basename(raw_path)
@@ -283,24 +225,28 @@ def load_checkpoint(path: Optional[str]) -> Dict[str, Any]:
     return default
 
 
-def save_checkpoint(path: Optional[str], state: Dict[str, Any]) -> None:
-    """Persist JSON checkpoint atomically."""
+def save_checkpoint(path: Optional[str], state: Dict[str, Any]) -> bool:
+    """Persist JSON checkpoint atomically; return True only after os.replace succeeds."""
     if not path:
-        return
+        return False
     abs_path = os.path.abspath(path)
     parent = os.path.dirname(abs_path)
-    if parent:
-        os.makedirs(parent, exist_ok=True)
-    fd, tmp_path = tempfile.mkstemp(prefix=".mpm-watch-", suffix=".json", dir=parent or None)
+    tmp_path: Optional[str] = None
     try:
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        fd, tmp_path = tempfile.mkstemp(prefix=".mpm-watch-", suffix=".json", dir=parent or None)
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(state, f, indent=2)
         os.replace(tmp_path, abs_path)
+        return True
     except Exception:
-        try:
-            os.unlink(tmp_path)
-        except Exception:
-            pass
+        if tmp_path:
+            try:
+                os.unlink(tmp_path)
+            except Exception:
+                pass
+        return False
 
 
 def load_baseline_modified(baseline_dir: str) -> Set[str]:
@@ -325,24 +271,40 @@ def _past_grace(since: Optional[float], now: float, grace: float) -> bool:
     return grace > 0 and since is not None and (now - since) > grace
 
 
+def _pick_stall_alert(
+    path: str, is_completed: bool, sent_msg: bool, pending_tool_since: Optional[float],
+    silent_since: Optional[float], last_growth: float, args: Any, now: float,
+) -> Optional[Tuple[int, str, Dict[str, Any]]]:
+    """Return highest-priority non-orphan stall alert (17, 16, or 14) when grace expires."""
+    if not is_completed and _past_grace(pending_tool_since, now, args.tool_stall_sec):
+        return 17, "TOOL_WAIT_STALL", {"path": path, "stall_seconds": round(now - pending_tool_since, 1)}  # type: ignore[operator]
+    if is_completed and not sent_msg and _past_grace(silent_since, now, args.silent_grace):
+        return 16, "CHILD_FINISHED_SILENT", {"path": path, "silent_seconds": round(now - silent_since, 1)}  # type: ignore[operator]
+    if not is_completed and (now - last_growth) > args.stale_sec:
+        return 14, "IDLE_COMA", {"path": path, "idle_seconds": round(now - last_growth, 1)}
+    return None
+
+
 def check_child_stall_alerts(
     path: str, is_completed: bool, sent_msg: bool, open_bg_tasks: Set[str],
     orphan_since: Optional[float], pending_tool_since: Optional[float],
     silent_since: Optional[float], last_growth: float, args: Any, now: float, on_alert: Any,
+    confirm_orphan: Any = None, confirm_alive: Any = None,
 ) -> None:
     """Evaluate orphan tasks (18), tool wait stall (17), silent finish (16), and idle coma (14)."""
     if is_completed and sent_msg and open_bg_tasks and _past_grace(orphan_since, now, args.orphan_grace):
-        on_alert(18, "ORPHANED_CHILD_TASKS", {
-            "path": path, "orphaned_tasks": sorted(open_bg_tasks),
-            "orphan_seconds": round(now - orphan_since, 1),  # type: ignore[operator]
-            "hint": "Subagent reported via send_message while background tasks stayed alive. Run manage_subagents kill.",
-        })
-    if not is_completed and _past_grace(pending_tool_since, now, args.tool_stall_sec):
-        on_alert(17, "TOOL_WAIT_STALL", {"path": path, "stall_seconds": round(now - pending_tool_since, 1)})  # type: ignore[operator]
-    if is_completed and not sent_msg and _past_grace(silent_since, now, args.silent_grace):
-        on_alert(16, "CHILD_FINISHED_SILENT", {"path": path, "silent_seconds": round(now - silent_since, 1)})  # type: ignore[operator]
-    if not is_completed and (now - last_growth) > args.stale_sec:
-        on_alert(14, "IDLE_COMA", {"path": path, "idle_seconds": round(now - last_growth, 1)})
+        still_open = confirm_orphan() if confirm_orphan is not None else sorted(open_bg_tasks)
+        if still_open is None:
+            return
+        if still_open:
+            on_alert(18, "ORPHANED_CHILD_TASKS", {
+                "path": path, "orphaned_tasks": still_open,
+                "orphan_seconds": round(now - orphan_since, 1),  # type: ignore[operator]
+                "hint": "Subagent reported via send_message while background tasks stayed alive. Run manage_subagents kill.",
+            })
+    stall = _pick_stall_alert(path, is_completed, sent_msg, pending_tool_since, silent_since, last_growth, args, now)
+    if stall is not None and (confirm_alive is None or confirm_alive()):
+        on_alert(*stall)
 
 
 def filter_rewrite_window(
@@ -447,5 +409,3 @@ def extract_retired_subagents(entry: Dict[str, Any]) -> Tuple[Set[str], bool]:
             elif act == "kill":
                 retired.update(decode_str_list(cargs.get("ConversationIds")))
     return retired, kill_all
-
-

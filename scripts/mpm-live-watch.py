@@ -21,39 +21,23 @@ if SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, SCRIPTS_DIR)
 
 from guard_common import (  # noqa: E402
-    find_missing_baseline,
-    is_dangerous_command_text,
-    load_baseline_files,
-    parse_porcelain_status,
-    resolve_allowed_dirs,
+    find_missing_baseline, is_dangerous_command_text, load_baseline_files,
+    parse_porcelain_status, resolve_allowed_dirs,
 )
 from watch_helpers import (  # noqa: E402
-    BG_TASK_START_RE,
-    IGNORE_BG_PREFIXES,
-    VERIFIER_CMD_RE,
-    WC_LINE_RE,
-    check_child_stall_alerts,
-    classify_error,
-    compute_no_write_elapsed,
-    decode_tool_arg as _decode_arg,
-    detect_rewrite_loop,
-    extract_child_transcripts,
-    extract_conv_id,
-    extract_retired_subagents,
-    filter_rewrite_window,
-    init_watch_checkpoint,
-    is_foreign_task_id,
-    is_no_write_tilt,
-    is_read_only_role_entry,
-    is_trivial_focus_ok,
-    load_baseline_modified,
-    match_verifier_write_targets,
-    matches_deliverable,
-    measure_write_size,
-    parse_iso_epoch,
-    read_new_full_writes,
-    save_checkpoint,
-    watcher_matches_retired,
+    VERIFIER_CMD_RE, WC_LINE_RE, check_child_stall_alerts, classify_error,
+    compute_no_write_elapsed, detect_rewrite_loop, extract_child_transcripts,
+    extract_conv_id, extract_retired_subagents, filter_rewrite_window,
+    init_watch_checkpoint, is_foreign_task_id, is_no_write_tilt,
+    is_read_only_role_entry, is_trivial_focus_ok, load_baseline_modified,
+    match_verifier_write_targets, matches_deliverable, measure_write_size,
+    parse_iso_epoch, save_checkpoint, watcher_matches_retired,
+)
+from watch_transcript_io import (  # noqa: E402
+    BG_TASK_START_RE, IGNORE_BG_PREFIXES, decode_tool_arg as _decode_arg,
+    extract_closed_bg_task_ids, find_closed_bg_tasks, iter_jsonl_growth,
+    lookup_full_run_command, read_new_full_writes, strip_transcript_headers,
+    task_id_matches,
 )
 
 EXIT_DELETION, EXIT_DANGEROUS_CMD, EXIT_ERROR_LOOP = 10, 11, 12
@@ -89,19 +73,12 @@ class TranscriptWatcher:
 
     def to_checkpoint_dict(self) -> Dict[str, Any]:
         return {
-            "offset": self.offset,
-            "full_offset": self.full_offset,
-            "is_parent": self.is_parent,
-            "conv_id": self.conv_id,
-            "checked_role": self.checked_role,
-            "is_read_only_role": self.is_read_only_role,
-            "deliverable_written": self.deliverable_written,
-            "open_bg_tasks": sorted(self.open_bg_tasks),
-            "sent_message_in_turn": self.sent_message_in_turn,
-            "is_completed": self.is_completed,
+            "offset": self.offset, "full_offset": self.full_offset, "is_parent": self.is_parent,
+            "conv_id": self.conv_id, "checked_role": self.checked_role, "is_read_only_role": self.is_read_only_role,
+            "deliverable_written": self.deliverable_written, "open_bg_tasks": sorted(self.open_bg_tasks),
+            "sent_message_in_turn": self.sent_message_in_turn, "is_completed": self.is_completed,
             "pending_daemon_launches": self.pending_daemon_launches,
-            "orphan_candidate_since": self.orphan_candidate_since,
-            "silent_finish_time": self.silent_finish_time,
+            "orphan_candidate_since": self.orphan_candidate_since, "silent_finish_time": self.silent_finish_time,
         }
 
     def load_checkpoint_dict(self, sf: Dict[str, Any], now: float) -> None:
@@ -121,7 +98,7 @@ class TranscriptWatcher:
 
     def _discard_task_id(self, tid: str) -> None:
         for t in list(self.open_bg_tasks):
-            if t == tid or t.endswith("/" + tid) or tid.endswith("/" + t):
+            if task_id_matches(t, tid):
                 self.open_bg_tasks.discard(t)
 
     def _is_pre_extend(self, entry: Dict[str, Any]) -> bool:
@@ -163,19 +140,16 @@ class TranscriptWatcher:
     def _update_bg_tasks_from_content(self, content_str: str, step_type: Any, status: Any) -> None:
         if not content_str:
             return
-        stripped = content_str.lstrip()
-        if step_type in ("GENERIC", None) and status in (None, "RUNNING") and not stripped.startswith(IGNORE_BG_PREFIXES):
-            m_bg = BG_TASK_START_RE.match(stripped)
+        body = strip_transcript_headers(content_str)
+        if step_type in ("GENERIC", None) and status in (None, "RUNNING") and not body.startswith(IGNORE_BG_PREFIXES):
+            m_bg = BG_TASK_START_RE.match(body)
             if m_bg and not is_foreign_task_id(m_bg.group(1), self.conv_id):
                 if self.pending_daemon_launches > 0:
                     self.pending_daemon_launches -= 1
                 else:
                     self.open_bg_tasks.add(m_bg.group(1))
-        if stripped.startswith(("Showing lines ", "Partial read (")):
-            return
-        for pat in (r'Task id\s+"([^"]+)"\s+finished with result:', r'Task\s+"([^"]+)"\s+(?:was\s+)?cancell?ed'):
-            for tid in re.findall(pat, content_str):
-                self._discard_task_id(tid)
+        for tid in extract_closed_bg_task_ids(content_str, step_type):
+            self._discard_task_id(tid)
 
     def update_completion_state(self, entry: Dict[str, Any]) -> None:
         step_type, status, tool_calls = entry.get("type"), entry.get("status"), entry.get("tool_calls") or []
@@ -195,23 +169,12 @@ class TranscriptWatcher:
         elif self.is_completed and self.sent_message_in_turn and self.orphan_candidate_since is None:
             self.orphan_candidate_since = time.time()
 
-    def check_file_growth(self) -> List[Dict[str, Any]]:
+    def check_file_growth(self) -> Tuple[List[Tuple[int, Dict[str, Any]]], int]:
         if not os.path.isfile(self.path):
-            return []
+            return [], self.offset
         if os.path.getsize(self.path) > self.offset:
             self.last_growth_time = time.time()
-        new_entries: List[Dict[str, Any]] = []
-        with open(self.path, "r", encoding="utf-8", errors="replace") as f:
-            f.seek(self.offset)
-            for line in f:
-                s = line.strip()
-                if s:
-                    try:
-                        new_entries.append(json.loads(s))
-                    except Exception:
-                        continue
-            self.offset = f.tell()
-        return new_entries
+        return iter_jsonl_growth(self.path, self.offset)
 
     def _apply_wc_loc(self, norm_p: str, base: str, loc: int, args: argparse.Namespace, on_alert: Callable[..., None]) -> None:
         for wpath, events in self.write_history.items():
@@ -294,12 +257,30 @@ class TranscriptWatcher:
         self.error_window = (self.error_window + [err_class])[-args.error_window :]
         self._check_error_thresholds(err_class, args, on_alert)
 
-    def _audit_run_command_call(self, cargs: Dict[str, Any], pre_extend: bool, on_alert: Callable[..., None]) -> None:
-        cmd = str(_decode_arg(cargs.get("CommandLine")) or "")
-        self.recent_run_cmds = (self.recent_run_cmds + [cmd])[-8:]
+    def _check_run_command_danger(self, entry: Dict[str, Any], call_idx: int, run_ord: int, raw_cmd: Any) -> Tuple[str, Optional[str]]:
+        cmd = str(_decode_arg(raw_cmd) or "")
+        is_trunc = ("tool_calls" in (entry.get("truncated_fields") or ())) or (isinstance(raw_cmd, str) and "\n<truncated " in raw_cmd)
+        if is_trunc:
+            full_cmd = lookup_full_run_command(self.path, entry, call_idx, run_ord)
+            cmd = full_cmd if full_cmd is not None else cmd
+        cwd = self.repo or os.getcwd()
+        dang = is_dangerous_command_text(cmd, cwd=cwd, allowed_dirs=self.allowed_dirs, brain_root=self.brain_root)
+        if dang == "parse_failure" and not is_trunc:
+            full_cmd = lookup_full_run_command(self.path, entry, call_idx, run_ord)
+            if full_cmd is not None and full_cmd != cmd:
+                cmd, dang = full_cmd, is_dangerous_command_text(full_cmd, cwd=cwd, allowed_dirs=self.allowed_dirs, brain_root=self.brain_root)
+        return cmd, dang
+
+    def _audit_run_command_call(
+        self, entry: Dict[str, Any], call_idx: int, run_ord: int, cargs: Dict[str, Any],
+        pre_extend: bool, on_alert: Callable[..., None],
+    ) -> None:
+        raw_cmd = cargs.get("CommandLine")
         if pre_extend:
+            self.recent_run_cmds = (self.recent_run_cmds + [str(_decode_arg(raw_cmd) or "")])[-8:]
             return
-        dang = is_dangerous_command_text(cmd, cwd=self.repo or os.getcwd(), allowed_dirs=self.allowed_dirs, brain_root=self.brain_root)
+        cmd, dang = self._check_run_command_danger(entry, call_idx, run_ord, raw_cmd)
+        self.recent_run_cmds = (self.recent_run_cmds + [cmd])[-8:]
         if dang:
             on_alert(EXIT_DANGEROUS_CMD, "DANGEROUS_COMMAND", {"path": self.path, "command": cmd, "pattern": dang})
         if VERIFIER_CMD_RE.search(cmd):
@@ -351,10 +332,12 @@ class TranscriptWatcher:
         if step_ep is not None and not pre_extend:
             self.latest_step_epoch = step_ep
         self.tool_turn_idx += 1
-        for call in tool_calls:
+        run_ord = 0
+        for call_idx, call in enumerate(tool_calls):
             cname, cargs = call.get("name"), call.get("args") or {}
             if cname == "run_command":
-                self._audit_run_command_call(cargs, pre_extend, on_alert)
+                self._audit_run_command_call(entry, call_idx, run_ord, cargs, pre_extend, on_alert)
+                run_ord += 1
             elif cname == "write_file" and not pre_extend:
                 self._audit_write_file_call(cargs, step_ep, entry.get("created_at"), args, on_alert)
         if not pre_extend:
@@ -459,8 +442,24 @@ class WatchSession:
         sys.stdout.flush()
         sys.exit(code)
 
+    def _poll_parent_alive(self, w: TranscriptWatcher, now: float) -> bool:
+        for pw in [x for x in self.watchers if x.is_parent]:
+            self._process_watcher(pw, now)
+        return w in self.watchers
+
+    def _confirm_orphans(self, w: TranscriptWatcher, now: float) -> Optional[List[str]]:
+        if not self._poll_parent_alive(w, now):
+            return None
+        for tid in find_closed_bg_tasks(w.path, w.open_bg_tasks):
+            w._discard_task_id(tid)
+        if not w.open_bg_tasks:
+            w.orphan_candidate_since = None
+        return sorted(w.open_bg_tasks)
+
     def _process_watcher(self, w: TranscriptWatcher, now: float) -> None:
-        for step in w.check_file_growth():
+        entries, tail_offset = w.check_file_growth()
+        for end_offset, step in entries:
+            w.offset = end_offset
             w.update_completion_state(step)
             if w.is_parent:
                 _apply_parent_retirements(step, self.watchers, self.retired_ids)
@@ -472,12 +471,15 @@ class WatchSession:
                 for cand in extract_child_transcripts(step, w.path, min_created_epoch=self.min_child_epoch):
                     if os.path.realpath(cand) != w.realpath:
                         self.add_watcher(cand, is_parent=False)
+        w.offset = max(w.offset, tail_offset)
         if not w.is_parent and w in self.watchers:
             w.check_no_write_tilt(self.args, now, self.alert)
             check_child_stall_alerts(
                 w.path, w.is_completed, w.sent_message_in_turn, w.open_bg_tasks,
                 w.orphan_candidate_since, w.pending_tool_since, w.silent_finish_time,
                 w.last_growth_time, self.args, now, self.alert,
+                confirm_orphan=lambda: self._confirm_orphans(w, now),
+                confirm_alive=lambda: self._poll_parent_alive(w, now),
             )
 
     def run(self) -> None:
@@ -510,7 +512,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--interval", type=float, default=1.5)
     p.add_argument("--stale-sec", type=float, default=180.0)
     p.add_argument("--silent-grace", type=float, default=15.0)
-    p.add_argument("--orphan-grace", type=float, default=10.0)
+    p.add_argument("--orphan-grace", type=float, default=20.0)
     p.add_argument("--tool-stall-sec", type=float, default=60.0)
     p.add_argument("--read-tilt", type=int, default=10)
     p.add_argument("--no-write-turns", type=int, default=35)
