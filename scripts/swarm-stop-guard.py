@@ -20,6 +20,7 @@ SCRIPTS_DIR = os.path.abspath(os.path.dirname(__file__))
 if SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, SCRIPTS_DIR)
 
+from stop_guard_checks import DONE_RE as _DONE_RE, has_dangling_question_promise  # noqa: E402
 from watch_helpers import extract_conv_id, is_read_only_role_entry, save_checkpoint  # noqa: E402
 
 DELEGATION_TOOLS: Set[str] = {"swarm", "swarm_wait", "post_message", "invoke_subagent", "run_workflow", "run_command"}
@@ -48,12 +49,6 @@ _LAUNCH_RE = re.compile(
     r"(?:\b(?:запускаю|передаю(?:\s+данные)?|направляю|отправляю|делегирую|поднимаю|стартую)\b|"
     r"\b(?:launching|spawning|handing\s+off|delegating(?:\s+to)?|dispatching)\b|"
     r"\bstarting\s+(?:wave|worker|agent|collector|analyst|verifier|critic|review|audit|collection|analysis)\b)",
-    re.IGNORECASE,
-)
-_DONE_RE = re.compile(
-    r"(?:\b(?:заверш[её]н[аоы]?|закончен[аоы]?|выполнен[аоы]?|готово|одобрен[ао]?)\b|"
-    r"\bverdict\s*:\s*approve\b|\ball\s+(?:done|completed?|finished)\b|"
-    r"\b(?:task|work|wave|analysis|rollout|fix|audit|review)\s+(?:is\s+)?(?:completed?|finished|done|approved)\b)",
     re.IGNORECASE,
 )
 _ONGOING_RE = re.compile(
@@ -452,11 +447,24 @@ def _evaluate_non_swarm(tfile: Path, conv_id: str) -> Dict[str, str]:
         return _allow()
     if not tools_in_turn and _is_post_watchdog_alert_turn(turn):
         stripped = _strip_for_intent(final_text)
-        if not _is_qa_exempt(stripped, -1) and not _DONE_RE.search(stripped) and _consume_retry(conv_id, "post_watch_alert", _turn_fingerprint(turn), max_retries=1):
+        if (
+            not _is_qa_exempt(stripped, -1)
+            and not _DONE_RE.search(stripped)
+            and _consume_retry(conv_id, "post_watch_alert", _turn_fingerprint(turn), max_retries=1)
+        ):
             return _continue(
                 "Stop Guard: Received an mpm-live-watch alert (exit 10..20) and stopped with 0 tool calls. "
                 "Inspect the alerted transcript/task state or deliver an explicit final/user-confirmation reply."
             )
+    if (
+        has_dangling_question_promise(final_text, tools_in_turn, _strip_for_intent, _NEG_PREFIX_RE, _CLAUSE_SPLIT_RE)
+        and _consume_retry(conv_id, "dangling_question", _turn_fingerprint(anchor_turn), max_retries=1)
+    ):
+        return _continue(
+            "Stop Guard: Your reply promised clarifying questions for the user to answer, but neither called "
+            "ask_question nor included any '?' question. Call ask_question now "
+            "(or, only if ask_question is unavailable, list concise numbered questions ending with '?')."
+        )
     return _allow()
 
 

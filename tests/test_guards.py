@@ -4147,8 +4147,12 @@ class TestSwarmStopGuard(unittest.TestCase):
                 self.assertEqual(handler.get("timeout"), 10, hooks_path)
 
     def test_swarm_stop_guard_stdlib_and_ast_budgets(self):
-        """Verify swarm-stop-guard.py uses stdlib-only imports and stays within LOC/CC/depth limits."""
-        _assert_script_ast_budget(self, STOP_GUARD_SCRIPT, {"watch_helpers"})
+        """Verify swarm-stop-guard.py and stop_guard_checks.py obey stdlib-only and AST budgets."""
+        _assert_script_ast_budget(self, STOP_GUARD_SCRIPT, {"watch_helpers", "stop_guard_checks"})
+        checks_path = os.path.join(REPO_DIR, "scripts", "stop_guard_checks.py")
+        _assert_script_ast_budget(self, checks_path, set())
+        with open(checks_path, "r", encoding="utf-8") as f:
+            self.assertLess(len(f.read().splitlines()), 150, checks_path)
 
     def test_fail_open_on_malformed_preconditions_and_corrupt_members(self):
         """Fail open cleanly on invalid JSON, non-NO_TOOL_CALL, busy tasks, continuationActive, or corrupt members."""
@@ -4777,6 +4781,201 @@ class TestSwarmStopGuard(unittest.TestCase):
                 ("Worker transcript", [{"type": "SYSTEM_MESSAGE", "step_index": 105, "content": "[Message] timestamp=2026-12-20T10:00:00Z sender=parent content=Do work"}, alert_msg2, {"type": "PLANNER_RESPONSE", "tool_calls": [], "content": "Noted."}]),
             ):
                 self.assertEqual(write_and_run(items).get("decision"), "allow", f"Expected allow for {label}")
+
+    def test_non_swarm_dangling_question_promise_and_exemptions(self):
+        """Non-/swarm: dangling EN/RU question promise triggers continue once per anchor turn; exemptions allow."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            state_dir = os.path.join(tmp_dir, "state")
+            env = dict(os.environ, AGY_MPM_STOP_GUARD_STATE_DIR=state_dir)
+            cid = "9cdaf285-7b2d-4992-8d5c-93cd34916168"
+            logs_dir = os.path.join(tmp_dir, ".gemini", "antigravity", "brain", cid, ".system_generated", "logs")
+            os.makedirs(logs_dir, exist_ok=True)
+            tpath = os.path.join(logs_dir, "transcript.jsonl")
+            ru_closing = (
+                "Чтобы корректно настроить **`/kit-bootstrap`** (проект сейчас пустой, без `.git`), а затем выдать "
+                "**глубокое исследование (с расчётом TAM/SAM/SOM и юнит-экономики через `business_calc.py` и проверкой "
+                "`business-critic`), архитектурный разбор, BRD и Project Plan**, ответьте, пожалуйста, на несколько ключевых вопросов."
+            )
+            sys_preamble = (
+                "The following is a <SYSTEM_MESSAGE> not actually sent by the user. "
+                "It is provided by the system as important information to pay attention to.\n\n"
+                "<SYSTEM_MESSAGE>\n"
+            )
+
+            def write_and_run(items):
+                with open(tpath, "w", encoding="utf-8") as f:
+                    for e in items:
+                        f.write(json.dumps(e) + "\n")
+                return self._run_stop(self._base_payload(cid, tpath), env=env)
+
+            # Exact RU closing paragraph from step 27 (even after earlier non-ask_question tools): continue once, retry -> allow
+            ru_items = [
+                {"type": "USER_INPUT", "step_index": 1, "created_at": "2026-12-20T20:00:00Z", "content": "/kit-bootstrap"},
+                {"type": "PLANNER_RESPONSE", "step_index": 2, "tool_calls": [{"name": "search_web", "args": {"query": "x"}}], "content": ""},
+                {"type": "PLANNER_RESPONSE", "step_index": 27, "tool_calls": [], "content": ru_closing},
+            ]
+            r1 = write_and_run(ru_items)
+            self.assertEqual(r1.get("decision"), "continue")
+            self.assertIn("ask_question", r1.get("reason", ""))
+            ru_retry = ru_items + [
+                {"type": "SYSTEM_MESSAGE", "step_index": 28, "content": sys_preamble + "Stop hook blocked termination: " + r1["reason"]},
+                {"type": "PLANNER_RESPONSE", "step_index": 29, "tool_calls": [], "content": ru_closing},
+            ]
+            self.assertEqual(write_and_run(ru_retry).get("decision"), "allow")
+
+            # Fresh USER_INPUT resets retry counter; EN variant triggers continue once then allow on retry
+            en_text = "Please answer a few key questions before I proceed."
+            en_items = [
+                {"type": "USER_INPUT", "step_index": 30, "created_at": "2026-12-20T20:05:00Z", "content": "Start project"},
+                {"type": "PLANNER_RESPONSE", "step_index": 31, "tool_calls": [], "content": en_text},
+            ]
+            e1 = write_and_run(en_items)
+            self.assertEqual(e1.get("decision"), "continue")
+            self.assertIn("ask_question", e1.get("reason", ""))
+            en_retry = en_items + [
+                {"type": "SYSTEM_MESSAGE", "step_index": 32, "content": "Stop hook blocked termination: " + e1["reason"]},
+                {"type": "PLANNER_RESPONSE", "step_index": 33, "tool_calls": [], "content": en_text},
+            ]
+            self.assertEqual(write_and_run(en_retry).get("decision"), "allow")
+
+            # Additional RU/EN patterns and URL/param '?' (must NOT exempt)
+            for idx, text in enumerate((
+                "Перед стартом задам несколько уточняющих вопросов.",
+                "I have a few clarifying questions before drafting the plan.",
+                "See https://example.com/?a=1 for context. Please answer a few key questions.",
+                "Before starting please answer a few key questions.",
+                "After reviewing answer a few quick questions.",
+                "После анализа ответьте на несколько вопросов.",
+                "До старта ответьте на пару вопросов.",
+                "Если хотите начать, ответьте на несколько вопросов.",
+                "When ready, please answer a few key questions.",
+                "Ответьте на несколько вопросов — и задача будет выполнена.",
+                "Ответьте на несколько вопросов, когда всё будет готово.",
+                "Ответьте на **несколько ключевых вопросов** ниже.",
+                "Please answer **a few key** questions.",
+                "нужно уточнить следующие параметры.",
+                "нужно уточнить следующие вопросы.",
+                "У меня есть несколько важных вопросов.",
+                "У меня к вам несколько вопросов.",
+                "Ответьте на вопросы ниже.",
+                "Let me ask you a few quick questions.",
+                "I have a couple of questions before we start.",
+                "Check foo?bar in config. Please answer a few key questions.",
+                "Sorry, I missed the questions above. Asking them now to lock down the scope.",
+                "Sending the questions right now before we start.",
+                "Ответьте на несколько вопросов, чтобы всё было выполнено.",
+                "Please answer a few questions and it will be done.",
+                "Please answer a few questions — and we'll be done.",
+                "Please answer a few questions and everything will be ready.",
+            )):
+                res = write_and_run([
+                    {"type": "USER_INPUT", "step_index": 40 + idx, "content": "Go"},
+                    {"type": "PLANNER_RESPONSE", "tool_calls": [], "content": text},
+                ])
+                self.assertEqual(res.get("decision"), "continue", f"Expected continue for: {text}")
+
+            # Exact 9cdaf285 step-29 follow-up failure: continue once, retry -> allow
+            ru_step29 = (
+                "Прошу прощения — в прошлом сообщении действительно не прикрепил сам блок вопросов. "
+                "Задаю их сейчас, чтобы сразу зафиксировать параметры /kit-bootstrap и ключевые развилки "
+                "для глубокого исследования, BRD и Project Plan."
+            )
+            s29_items = [
+                {"type": "USER_INPUT", "step_index": 80, "created_at": "2026-12-20T20:08:00Z", "content": "No questions?"},
+                {"type": "PLANNER_RESPONSE", "step_index": 29, "tool_calls": [], "content": ru_step29},
+            ]
+            s29_r1 = write_and_run(s29_items)
+            self.assertEqual(s29_r1.get("decision"), "continue")
+            self.assertIn("ask_question", s29_r1.get("reason", ""))
+            s29_retry = s29_items + [
+                {"type": "SYSTEM_MESSAGE", "step_index": 30, "content": sys_preamble + "Stop hook blocked termination: " + s29_r1["reason"]},
+                {"type": "PLANNER_RESPONSE", "step_index": 31, "tool_calls": [], "content": ru_step29},
+            ]
+            self.assertEqual(write_and_run(s29_retry).get("decision"), "allow")
+
+            # C-1 false-positive regression suite: ALL routine RU/EN prose must return allow
+            c1_allow_cases = (
+                "У меня есть несколько вопросов, которые мы закрыли на прошлом шаге.",
+                "В коде есть несколько ключевых вопросов по архитектуре, которые стоит учесть в будущем.",
+                "У пользователя есть несколько вопросов, которые описаны в тикете.",
+                "В разделе FAQ есть несколько ключевых вопросов без ответов.",
+                "По-прежнему есть ряд вопросов к поставщику облака.",
+                "К текущему контракту есть пара вопросов у юристов.",
+                "Подготовил список рисков. Также есть несколько уточняющих вопросов для следующей встречи.",
+                "Подготовил несколько ключевых вопросов для интервью с клиентами.",
+                "Мы подготовили ряд ключевых вопросов для клиента.",
+                "На следующем этапе задам несколько вопросов команде продаж.",
+                "Ответьте на несколько вопросов в форме регистрации — это стандартный шаг воронки.",
+                "Осталось несколько мелких деталей; нужно уточнить следующее в документации.",
+                "Вы ответили на несколько ключевых вопросов.",
+                "Дальше отвечу на вопросы.",
+                "We need to answer several key questions before Q3.",
+                "The team must answer the following questions during QBR.",
+                "The wizard asks customers to answer a few questions before checkout.",
+                "Our onboarding flow lets new users answer several clarifying questions.",
+                "This FAQ helps buyers answer a few quick questions.",
+                "I have a few questions that we already resolved earlier.",
+                "I have a few questions noted in TODO.md for the legal team.",
+                "Here are a few key questions from the customer interview transcript:",
+                "Here are a few questions to keep in mind for production.",
+                "Here are some key questions stakeholders typically ask about SaaS pricing.",
+                "You answered a few key questions earlier.",
+                "Generated the 3 follow-up emails and draft attachments. Sending them now.",
+                "Attached the release notes; sending them below.",
+                "Built the 4 PDFs. Sending them right now.",
+                "Prepared the patches — sending them below.",
+                "Contacted the vendors; asking them now.",
+                "I have several questions to prepare for the board meeting next week.",
+                "I have a few questions to confirm with legal before signing.",
+                "У меня есть несколько вопросов для подготовки к созвону.",
+            )
+            for idx, text in enumerate(c1_allow_cases):
+                res = write_and_run([
+                    {"type": "USER_INPUT", "step_index": 300 + idx, "content": "Report"},
+                    {"type": "PLANNER_RESPONSE", "tool_calls": [], "content": text},
+                ])
+                self.assertEqual(res.get("decision"), "allow", f"Expected C-1 allow for: {text}")
+
+            # Helper checks: markdown emphasis stripping preserves snake_case and avoids O(N^2); param '?' ignored
+            scripts_dir = os.path.join(REPO_DIR, "scripts")
+            if scripts_dir not in sys.path:
+                sys.path.insert(0, scripts_dir)
+            import stop_guard_checks
+            import time
+
+            self.assertEqual(
+                stop_guard_checks.strip_md_emphasis("Keep foo_bar_baz and **bold** __under__ *ital*."),
+                "Keep foo_bar_baz and bold under ital.",
+            )
+            self.assertEqual(stop_guard_checks.strip_md_emphasis("__a __b__"), "__a b")
+            t0 = time.monotonic()
+            stop_guard_checks.strip_md_emphasis("__a " * 10000)
+            self.assertLess(time.monotonic() - t0, 0.05, "_MD_UNDER_BOLD_RE regressed to superlinear time")
+            self.assertFalse(stop_guard_checks.has_real_question_mark("Check foo?bar in config."))
+            self.assertTrue(stop_guard_checks.has_real_question_mark("Ready?"))
+
+            # Exemptions (each with a fresh USER_INPUT step_index)
+            for label, items in (
+                ("ask_question called", [{"type": "USER_INPUT", "step_index": 100, "content": "Go"}, {"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "ask_question", "args": {}}], "content": ""}, {"type": "PLANNER_RESPONSE", "tool_calls": [], "content": en_text}]),
+                ("question mark in prose", [{"type": "USER_INPUT", "step_index": 101, "content": "Go"}, {"type": "PLANNER_RESPONSE", "tool_calls": [], "content": "Which stack do you prefer? Please answer a few key questions."}]),
+                ("fenced code block", [{"type": "USER_INPUT", "step_index": 102, "content": "Go"}, {"type": "PLANNER_RESPONSE", "tool_calls": [], "content": "Example:\n```md\n" + en_text + "\n```\nEnd."}]),
+                ("inline backtick", [{"type": "USER_INPUT", "step_index": 103, "content": "Go"}, {"type": "PLANNER_RESPONSE", "tool_calls": [], "content": "Avoid writing `" + en_text + "` without a tool call."}]),
+                ("negated clause", [{"type": "USER_INPUT", "step_index": 104, "content": "Go"}, {"type": "PLANNER_RESPONSE", "tool_calls": [], "content": "I won't ask you to answer a few key questions."}]),
+                ("negated RU clause", [{"type": "USER_INPUT", "step_index": 109, "content": "Go"}, {"type": "PLANNER_RESPONSE", "tool_calls": [], "content": "не нужно отвечать на несколько вопросов"}]),
+                ("negated RU step29", [{"type": "USER_INPUT", "step_index": 110, "content": "Go"}, {"type": "PLANNER_RESPONSE", "tool_calls": [], "content": "Не задаю их сейчас."}]),
+                ("child worker", [{"type": "SYSTEM_MESSAGE", "step_index": 105, "content": "[Message] timestamp=2026-12-20T20:00:00Z sender=parent content=Do work"}, {"type": "PLANNER_RESPONSE", "tool_calls": [], "content": en_text}]),
+                ("ordinary QA", [{"type": "USER_INPUT", "step_index": 106, "content": "Explain"}, {"type": "PLANNER_RESPONSE", "tool_calls": [], "content": "Here is how the stop guard evaluates turns."}]),
+                ("completed report", [{"type": "USER_INPUT", "step_index": 107, "content": "Report"}, {"type": "PLANNER_RESPONSE", "tool_calls": [], "content": "Задам несколько вопросов. В итоге всё выполнено и готово."}]),
+                ("earlier historical mention", [{"type": "USER_INPUT", "step_index": 108, "content": "Log"}, {"type": "PLANNER_RESPONSE", "tool_calls": [], "content": en_text + " " + ("Details. " * 90)}]),
+            ):
+                self.assertEqual(write_and_run(items).get("decision"), "allow", f"Expected allow for {label}")
+
+            # Fresh USER_INPUT resets retry counter even after prior exhaustion on step 1
+            re_ru = write_and_run([
+                {"type": "USER_INPUT", "step_index": 200, "created_at": "2026-12-20T20:10:00Z", "content": "Retry bootstrap"},
+                {"type": "PLANNER_RESPONSE", "step_index": 201, "tool_calls": [], "content": ru_closing},
+            ])
+            self.assertEqual(re_ru.get("decision"), "continue")
 
 
 
@@ -5998,6 +6197,59 @@ class TestV320BusinessSuiteContract(unittest.TestCase):
             dkb_path, dkb_src = self._read(*prefix, "skills", "kit-bootstrap", "references", "deep-kb-onboarding.md")
             for token in ("workspace_profile", "business-repo", "business_calc.py"):
                 self.assertIn(token, dkb_src, f"Missing '{token}' in {dkb_path}")
+
+    def test_greenfield_and_research_self_subagent_parity(self):
+        """Verify EN + RU parity for /kit-research TypeName='self' / model rule and /kit-bootstrap --migrate > --greenfield."""
+        for prefix, net_warn, inline_warn, q_phrase, empty_def, fallback_q in (
+            (
+                (),
+                "no network access",
+                "8–12 inline `search_web`",
+                "answer a few questions",
+                "0 source, manifest, or instruction/rule files and no `.git`",
+                "only if `ask_question` is unavailable",
+            ),
+            (
+                ("ru",),
+                "не имеет доступа к сети",
+                "8–12 инлайн-вызовов `search_web`",
+                "ответьте на несколько вопросов",
+                "0 исходных файлов, манифестов и файлов инструкций/правил и нет `.git`",
+                "только если `ask_question` недоступен",
+            ),
+        ):
+            res_path, res_src = self._read(*prefix, "skills", "kit-research", "SKILL.md")
+            for token in (
+                'TypeName="self"',
+                'TypeName="research"',
+                net_warn,
+                inline_warn,
+                'Model="flash"',
+                'Model="pro"',
+                "flash_lite|flash|pro|inherit",
+                "[ESTIMATED]",
+                "UNKNOWN — requires primary source verification",
+                "[VERIFIED]",
+            ):
+                self.assertIn(token, res_src, f"Missing '{token}' in {res_path}")
+
+            boot_path, boot_src = self._read(*prefix, "skills", "kit-bootstrap", "SKILL.md")
+            for token in (
+                "--greenfield",
+                'TypeName="self"',
+                'TypeName="research"',
+                'Model="flash"|"pro"',
+                "flash_lite|flash|pro|inherit",
+                "disable-model-invocation: true",
+                "ask_question",
+                q_phrase,
+                empty_def,
+                fallback_q,
+            ):
+                self.assertIn(token, boot_src, f"Missing '{token}' in {boot_path}")
+            # Verify --migrate precedes --greenfield in Mode Determination (Step 1.4)
+            step14 = boot_src.split("### 4.")[1].split("---")[0]
+            self.assertLess(step14.index("--migrate"), step14.index("--greenfield"), f"--migrate must precede --greenfield in {boot_path}")
 
     def test_v320_rule_caps_secret_scan_and_oss_sterility(self):
         """Verify <24,000 B across ALL EN & RU rules (01 <= 18,500 B), secret-scan PASS, and OSS sterility for v3.2.0."""

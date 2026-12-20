@@ -9,7 +9,7 @@ Turn open-ended market, pricing, competitor, and Voice-of-Customer (VoC) questio
 
 ## Mandatory Operating Guardrails (`🔴`)
 - **Rigor Rules Boot**: Honor `rules/30-domain-business-rigor.md` and `rules/03-analytical-forensics.md` (`### Visible Self-Check` + Hypothesis Ledger §6) on every deliverable.
-- **Provenance Tags**: Tag every material fact as **`[VERIFIED]`** (URL + date / raw export), **`[ESTIMATED]`** (formula + proxy), or **`[ASSUMED]`** (rationale + Bear/Base/Bull range). Zero invented market statistics or unverified snippet citations — open and read source bodies.
+- **Provenance Tags**: Tag every material fact as **`[VERIFIED]`** (URL + date / raw export), **`[ESTIMATED]`** (formula + proxy), or **`[ASSUMED]`** (rationale + Bear/Base/Bull range). Zero invented market statistics or unverified snippet citations — open and read source bodies. Search-result snippets without opening/reading the primary page body MUST be tagged **`[ESTIMATED]`** or **`UNKNOWN — requires primary source verification`**, NEVER **`[VERIFIED]`**.
 - **Deterministic Sizing**: Run `<mpm-scripts>/mpm-py <mpm-scripts>/business_calc.py tam-sam-som` for all market-sizing math — never do mental arithmetic.
 - **Confidentiality & OSS Sterility**: Honor `.agents/rules/11-*` if present; redact customer PII from VoC quotes; keep reusable templates free of secrets, personal paths, or client names.
 
@@ -34,7 +34,8 @@ Check existing ground truth first (`Read-Once`, `Grep-Before-Read`):
 - Inspect any user-provided CRM/billing/support exports, prior research docs, or internal win/loss notes before external queries.
 
 ### Phase 3: Parallel Discovery Tracks
-Split independent research tracks cleanly (via parallel `market-researcher` subagents at `<frontier-model> (Medium)` in `/swarm` or Mode 3 `invoke_subagent`; note `role_preset: "skills/kit-roles/references/market-researcher.md"`):
+Split independent research tracks cleanly (via parallel `market-researcher` subagents at `<frontier-model> (Medium)` in Mode 2 / `/swarm`, or `Model="flash"` for quick discovery / `Model="pro"` for deep synthesis in Mode 3 `invoke_subagent`, which only accepts `flash_lite|flash|pro|inherit`; note `role_preset: "skills/kit-roles/references/market-researcher.md"`):
+- **Mode 3 Subagent Type (`🔴`)**: For web, market, competitor, or VoC research via Mode 3 `invoke_subagent`, use **`TypeName="self"`** (inherits `search_web`!) — **NEVER `TypeName="research"`**, which runs in a read-only sandbox with **no network access**. Do **NOT** fall back to running 8–12 inline `search_web` calls in the Main Agent just because `research` is offline.
 
 | Track | Scope & Required Artifacts | Primary Tooling |
 |---|---|---|

@@ -1,9 +1,9 @@
 ---
 name: kit-bootstrap
-description: "Bootstrap, refresh, or migrate a repository's Antigravity Project Adapter (--lite for small libs/CLIs, --full for production/multi-service workspaces, --migrate for lossless cross-agent rule migration, --deep-kb for multi-agent Deep KB Onboarding with Adaptive Owner Confirmation Gate, Two-Round Fact + Cold-Start verification, and BRIEF.md + DEEP-DIVE.md deliverables) by scanning stack manifests, legacy rules, and git history."
+description: "Bootstrap, refresh, or migrate a repository's Antigravity Project Adapter (--lite for small libs/CLIs, --full for production/multi-service workspaces, --migrate for lossless cross-agent rule migration, --deep-kb for multi-agent Deep KB Onboarding with Adaptive Owner Confirmation Gate, Two-Round Fact + Cold-Start verification, and BRIEF.md + DEEP-DIVE.md deliverables, --greenfield for empty workspaces with 0 source, manifest, or instruction/rule files and no .git) by scanning stack manifests, legacy rules, and git history."
 ---
 
-# `/kit-bootstrap` — Project Adapter Scaffolder & Migrator (`--lite` | `--full` | `--migrate` | `--deep-kb`)
+# `/kit-bootstrap` — Project Adapter Scaffolder & Migrator (`--lite` | `--full` | `--migrate` | `--deep-kb` | `--greenfield`)
 
 Scaffold, smart-merge, or losslessly migrate into a thin **Tier-2 Project Adapter** (`GEMINI.md` or `AGENTS.md`, `.agents/rules/10-*`, `.agents/knowledge/*`) in ~90 seconds while leaving **Tier-1 Universal Core** rules inside the global `agy-mpm-core` plugin.
 
@@ -12,7 +12,10 @@ Scaffold, smart-merge, or losslessly migrate into a thin **Tier-2 Project Adapte
 - **`--full`**: Production service, multi-repo/monorepo, K8s/cloud infra, or confidential client/multi-tenant workload.
 - **`--migrate`**: Lossless discovery, triage, and consolidation of pre-existing rules and cross-agent instruction files.
 - **`--deep-kb`**: Multi-agent Deep KB Onboarding (alias `/kit-wiki-sync --init`) for large existing codebases, hybrid repos, or business/GTM/client-ops workspaces with zero prior AI docs/memory. Runs `--full`/`--migrate` scaffold first if missing, then executes [`./references/deep-kb-onboarding.md`](./references/deep-kb-onboarding.md) (Surveyor classifying `workspace_profile` -> parallel `Code` / domain `Researchers` logging `UNRESOLVED_AMBIGUITIES` -> **Phase 2.5 Adaptive Owner Gate** [silent skip at `>=90%` confidence; else 1 batched confirmation `<90%`, tagged `[Verified by Owner YYYY-MM-DD]`] -> `KB Editor` -> **Round 1 Fact Critic** [+ mandatory `<mpm-scripts>/mpm-py <mpm-scripts>/business_calc.py` & `business-critic` for `hybrid`/`business-repo`] + **Round 2 Blind Cold-Start Reader & Comprehension Assessor** -> **Post-APPROVE `.agents/knowledge/BRIEF.md` + `DEEP-DIVE.md`**).
-- **Auto-Switch Guard**: If any existing instruction or rule files (`GEMINI.md`, `CLAUDE.md`, `.cursorrules`, `.agents/rules/*.md`, etc.) are detected during discovery, `/kit-bootstrap` **automatically upgrades to `--migrate` mode** to prevent accidental overwrites or duplicate rule injection!
+- **`--greenfield`**: Empty workspace (0 source, manifest, or instruction/rule files and no `.git`). Distinguishes two sub-paths:
+  - *Pure adapter init*: scaffold a minimal `--lite` adapter and offer `git init` after 1 batched `ask_question`.
+  - *Product/project intro* asking for market research, architecture, BRD, or plan: launch **parallel Mode 3 `invoke_subagent(TypeName="self", Model="flash"|"pro")`** discovery tracks (`Model="flash"` for quick discovery / `Model="pro"` for deep synthesis; in Mode 2 use `<frontier-model> (Medium)` since Mode 3 only accepts `flash_lite|flash|pro|inherit`; note `TypeName="research"` runs offline with NO web access, and native `/swarm` requires explicit user `/swarm` due to `disable-model-invocation: true`) — do **NOT** run all web searches inline in the Main Agent.
+- **Auto-Switch Guard**: If any existing instruction or rule files (`GEMINI.md`, `CLAUDE.md`, `.cursorrules`, `.agents/rules/*.md`, etc.) are detected during discovery, `/kit-bootstrap` **automatically upgrades to `--migrate` mode first** to prevent accidental overwrites or duplicate rule injection! Otherwise, if `<workspace>` is empty (0 source, manifest, or instruction/rule files and no `.git`), auto-switch to **`--greenfield`**.
 
 ---
 
@@ -45,7 +48,8 @@ Scan for all instruction and agent rule files across the workspace:
 - **General Docs**: AI/agent instruction sections in `CONTRIBUTING.md`.
 
 ### 4. Mode Determination
-- If user explicitly specified `--migrate` OR if any files from Step 1.3 were found, proceed in **`--migrate` mode**.
+- If user explicitly specified `--migrate` OR if any instruction/rule files from Step 1.3 were found, proceed in **`--migrate` mode** (takes precedence over `--greenfield`).
+- Else if `<workspace>` is **empty (0 source, manifest, or instruction/rule files and no `.git`)**, auto-switch to **`--greenfield`** (minimal `--lite` + `git init` offer for pure adapter init; parallel Mode 3 `invoke_subagent(TypeName="self", Model="flash"|"pro")` tracks for product/project intros requesting market research, architecture, BRD, or plan — `Model="flash"` for quick discovery / `Model="pro"` for deep synthesis; `<frontier-model> (Medium)` in Mode 2; never `TypeName="research"`, which has no network access).
 - Otherwise, pick `--lite` (small app/library) or `--full` (multi-module, cluster, or cloud deployment).
 
 ---
@@ -85,6 +89,8 @@ Present a structured discovery summary and call `ask_question` **once** before t
    - `Team repo with existing .agents/rules/`: Warn about `realpath` cumulative rule injection; recommend keeping repo rules and toggling `[agy-mpm-core](customization://agy-mpm-core)` off for this workspace, never copying core files.
 3. **Include `11-project-confidentiality.md`?**: (`always_on` non-disclosure rules for private/client/cloud workloads).
 4. **Role -> Exact Model + Effort Matrix & Watchdog Controls**: Confirm preservation or definition of the Velocity-Optimized 5-Role Matrix (`Orchestrator`, `Researcher/Analyst`, `Developer/Tester`, `Reviewers of all kinds`, `Task Setter/Interviewer`) for `teamwork`/`swarm`, `S1`/`S2` sensitive-domain `<frontier-model> (High)` lock (`02` §4), Track 4–6 `/kit-orchestration` routing, deterministic 1–3 file routing away from `teamwork` (`Mode 3` / `/swarm`), `/swarm` + `open_board` preference when live UI worker visibility matters, Tool-First `/swarm` `open_board` sequencing (`swarm add/model/post_message` + `swarm_wait` BEFORE launch prose + `open_board`) + `swarm_pane` + `hooks.json` `Stop` guard (`swarm-stop-guard.py`) + `swarm_monitor` (`~15m` dormancy note) + `/swarm` rotation (`~150K` tokens / `~250–300` steps / post-compaction -> `/kit-handoff pause` or `/compact` + `pro High` coordinator), Pre-Execution Complexity Triage & `T0` Circuit-Breaker, single persistent mpm-live-watch (--checkpoint --follow-children, codes 10..20 incl. sliding ERROR_LOOP 12, hybrid NO_WRITE_TILT 19 --no-write-sec/--deliverable, WRITE_REWRITE_LOOP 20) + pre-sleep manage_task(list) check + JUSTIFICATION_CHECK drift protocol + 600s emergency fallback strictly in background orchestrators (0 timers on root Main Agent; note Antigravity default Queue Mode queues follow-ups while child runs—use Send Now Alt+M, Send Immediately in Settings, /btw, or Split View Cmd+D), subagent background task drain, proactive per-wave & `>= 10–15` threshold subagent reaping (excluding active `teamwork` `Sentinel`), strict zero-repo-write boundary for code-critic, milestone child & nested `teamwork` leaf links, and pre-wave snapshot controls when configuring multi-agent workflows.
+
+- **Red-Line Rule (`🔴`)**: **NEVER** end a turn promising clarifying questions (e.g., *"answer a few questions"*) without actually emitting the **`ask_question`** tool call (or, only if `ask_question` is unavailable, list numbered `?` questions directly).
 
 Wait for user response before writing any workspace files.
 
