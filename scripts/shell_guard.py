@@ -19,10 +19,11 @@ from mktemp_guard import (  # noqa: E402, F401
     apply_env_flag_to_tmpdir, extract_raw_words, has_outer_expansion, is_path_inside_allowed, is_raw_assign_word,
     maybe_update_tmpdir, resolve_sub_shell_tmpdir,
 )
+from shell_subst_guard import check_substitutions  # noqa: E402
 from shell_tokens import (  # noqa: E402, F401
     COMMENT_BOUNDARY_CHARS, HEREDOC_RE, ShellToken, advance_quote_state, extract_output_redir_targets, find_arith_close,
     parse_shell_statements, parse_shell_statements_with_ops, scan_ansi_c_quote, scan_atomic_expansion, scan_balanced_pair,
-    skip_redirection_at, split_shell_statements, strip_attached_redir, strip_attached_redir_at, strip_redirection_tokens, tokenize_shell_tokens,
+    skip_redirection_at, split_shell_statements, strip_attached_redir, strip_attached_redir_at, strip_redirection_tokens, tokenize_shell_tokens, tokenize_shell_tokens_with_state,
 )
 _find_arith_close, _parse_shell_statements_with_ops, _scan_balanced_pair = find_arith_close, parse_shell_statements_with_ops, scan_balanced_pair
 
@@ -474,19 +475,25 @@ _LEX_OPS = SimpleNamespace(
 def _eval_single_statement(
     stmt: str, heredoc_body: str, cwd: str, allowed_dirs: List[str],
     brain_root: Optional[str], state: MktempState, extra_stmt_check: Optional[StmtHookFn],
-    in_heredoc_pipe: bool = False, next_sep: str = "",
+    in_heredoc_pipe: bool = False, next_sep: str = "", _subst_depth: int = 0,
 ) -> Tuple[Optional[str], Optional[str], Optional[str], bool]:
     """Parse and evaluate one non-empty statement; return (dec, rk, added_var, failed)."""
     try:
-        tokens = tokenize_shell_tokens(stmt)
+        tokens, unclosed_exp = tokenize_shell_tokens_with_state(stmt)
     except Exception:
         state.reset_on_parse_error()
-        return (*evaluate_unparseable_statement(stmt, heredoc_body, cwd, allowed_dirs, brain_root), None, True)
+        dec, rk = evaluate_unparseable_statement(stmt, heredoc_body, cwd, allowed_dirs, brain_root)
+        if not dec:
+            dec, rk = check_substitutions(stmt, cwd, allowed_dirs, brain_root, extra_stmt_check, evaluate_command_line, _subst_depth, heredoc_body=heredoc_body)
+        return dec, rk, None, True
     if not tokens:
         return None, None, None, False
+    if unclosed_exp:
+        return "force_ask", "parse_failure", None, True
     added_var = _step_mktemp_state(stmt, tokens, cwd, allowed_dirs, brain_root, state, _LEX_OPS, next_sep)
+    child_tmp = state.effective_child_tmpdir()
     unwrapped, sub_cmd, sub_tmpdir, allow_sub_vars, fail_closed = _unwrap_command_core(
-        tokens, outer_tmpdir=state.chain_tmpdir, child_tmpdir=state.effective_child_tmpdir(),
+        tokens, outer_tmpdir=state.chain_tmpdir, child_tmpdir=child_tmp,
         dir_ctx=(cwd, allowed_dirs, brain_root), allow_safe_vars=state.allow_safe_vars, raw_stmt=stmt,
         tmpdir_readonly=state.tmpdir_readonly,
     )
@@ -494,10 +501,13 @@ def _eval_single_statement(
         return "force_ask", "parse_failure", None, True
     if sub_cmd is not None:
         exp_flag = None if sub_tmpdir is None else True
-        return (*evaluate_command_line(sub_cmd, cwd, allowed_dirs, brain_root, extra_stmt_check, sub_tmpdir, exp_flag, allow_sub_vars), added_var, False)
-    eff_vars: Set[str] = _MktempVarSet(state.safe_vars, state.subpath_vars) if allow_sub_vars else set()
-    res = _eval_unwrapped_command(stmt, heredoc_body, tokens, unwrapped, cwd, allowed_dirs, brain_root, eff_vars, extra_stmt_check, in_heredoc_pipe)
-    return (*res, added_var, False)
+        dec, rk = evaluate_command_line(sub_cmd, cwd, allowed_dirs, brain_root, extra_stmt_check, sub_tmpdir, exp_flag, allow_sub_vars, _subst_depth=_subst_depth)
+    else:
+        eff_vars: Set[str] = _MktempVarSet(state.safe_vars, state.subpath_vars) if allow_sub_vars else set()
+        dec, rk = _eval_unwrapped_command(stmt, heredoc_body, tokens, unwrapped, cwd, allowed_dirs, brain_root, eff_vars, extra_stmt_check, in_heredoc_pipe)
+    if not dec:
+        dec, rk = check_substitutions(stmt, cwd, allowed_dirs, brain_root, extra_stmt_check, evaluate_command_line, _subst_depth, child_tmp, None if child_tmp is None else True, heredoc_body=heredoc_body)
+    return dec, rk, added_var, False
 
 
 def _step_heredoc_pipe(stmt: str, sep: str, pipe_hd: bool, grp_hd: List[bool], last_grp_hd: bool) -> Tuple[bool, bool]:
@@ -519,6 +529,7 @@ def evaluate_command_line(
     cmd_str: str, cwd: str, allowed_dirs: List[str], brain_root: Optional[str] = None,
     extra_stmt_check: Optional[StmtHookFn] = None, initial_tmpdir: Optional[str] = None,
     initial_tmpdir_exported: Optional[bool] = None, allow_mktemp_safe_vars: bool = True,
+    _subst_depth: int = 0,
 ) -> Tuple[Optional[str], Optional[str]]:
     """Evaluate whole command line sequentially while tracking safe mktemp -d vars."""
     state = MktempState(initial_tmpdir, initial_tmpdir_exported, allow_mktemp_safe_vars)
@@ -528,7 +539,7 @@ def evaluate_command_line(
         added_var, failed = None, False
         if stmt:
             next_sep = stmts[idx + 1][2] if (not sep and idx + 1 < len(stmts) and not stmts[idx + 1][0]) else sep
-            dec, rk, added_var, failed = _eval_single_statement(stmt, heredoc_body, cwd, allowed_dirs, brain_root, state, extra_stmt_check, pipe_hd, next_sep)
+            dec, rk, added_var, failed = _eval_single_statement(stmt, heredoc_body, cwd, allowed_dirs, brain_root, state, extra_stmt_check, pipe_hd, next_sep, _subst_depth)
             if dec:
                 return dec, rk
         pipe_hd, last_grp_hd = _step_heredoc_pipe(stmt, sep, pipe_hd, grp_hd, last_grp_hd)

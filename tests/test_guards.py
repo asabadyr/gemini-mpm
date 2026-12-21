@@ -2011,12 +2011,386 @@ class TestDestructiveCmdGuard(unittest.TestCase):
             res = self.run_guard(cmd, cwd="/opt/repo", env=evil_env)
             self.assertEqual(res.get("decision"), "allow", f"Expected allow for: {cmd}, got: {res}")
 
+    def test_in_dq_atomic_expansion_and_subst_rollout_patterns_allow(self):
+        """Verify sanitized double-quoted $(...) rollout patterns pass guard and live-watch."""
+        scripts_dir = os.path.join(REPO_DIR, "scripts")
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        from guard_common import is_dangerous_command_text
+        from shell_guard import evaluate_command_line
+
+        cmd_gw_rollout = (
+            "bash -c '\n"
+            "set -euo pipefail\n"
+            "PROJECT_ID=\"$(gcloud config get-value project 2>/dev/null | tr -d \"[:space:]\")\"\n"
+            "REGION=\"region-a\"\n"
+            "REGISTRY=\"${REGION}-docker.example/${PROJECT_ID}/app\"\n"
+            "kubectl -n app-ns set image deployment/app-gw \"gw=${REGISTRY}/app-gw:0.1.0\"\n"
+            "kubectl -n app-ns get deploy app-gw -o json | python3 -c '\\''\n"
+            "import json, sys\n"
+            "item = json.load(sys.stdin)\n"
+            "c = item[\"spec\"][\"template\"][\"spec\"][\"containers\"][0]\n"
+            "print(c[\"name\"], len(c.get(\"env\", [])))\n"
+            "'\\''\n"
+            "POD=\"$(kubectl -n app-ns get pods -l app=app-gw -o jsonpath=\"{.items[0].metadata.name}\")\"\n"
+            "LOGS=\"$(kubectl -n app-ns logs \"${POD}\" --tail=200)\"\n"
+            "LINE_COUNT=\"$(printf \"%s\\n\" \"${LOGS}\" | wc -l | tr -d \" \")\"\n"
+            "BAD_COUNT=\"$(printf \"%s\\n\" \"${LOGS}\" | grep -cE \"\\b(ERROR|PANIC|FATAL)\\b|PARITY_DRIFT|panicked at\" || true)\"\n"
+            "if [[ \"${BAD_COUNT}\" -gt 0 ]]; then\n"
+            "  printf \"%s\\n\" \"${LOGS}\" | grep -E \"\\b(ERROR|PANIC|FATAL)\\b|PARITY_DRIFT|panicked at\" | head -n 30\n"
+            "fi\n"
+            "echo \"${LINE_COUNT} ${BAD_COUNT}\"\n"
+            "'"
+        )
+        cmd_gw_selector = (
+            "bash -c '\n"
+            "set -euo pipefail\n"
+            "SEL=\"$(kubectl -n app-ns get deploy app-gw -o json | python3 -c \"import json,sys; "
+            "m=json.load(sys.stdin)[\\\"spec\\\"][\\\"selector\\\"][\\\"matchLabels\\\"]; "
+            "print(\\\",\\\".join(f\\\"{k}={v}\\\" for k,v in m.items()))\")\"\n"
+            "POD=\"$(kubectl -n app-ns get pods -l \"${SEL}\" -o jsonpath=\"{.items[0].metadata.name}\")\"\n"
+            "LOGS=\"$(kubectl -n app-ns logs \"${POD}\" --tail=200)\"\n"
+            "BAD_COUNT=\"$(printf \"%s\\n\" \"${LOGS}\" | grep -cE \"\\b(ERROR|PANIC|FATAL)\\b|PARITY_DRIFT|panicked at\" || true)\"\n"
+            "if [[ \"${BAD_COUNT}\" -gt 0 ]]; then echo \"bad=${BAD_COUNT}\"; fi\n"
+            "'"
+        )
+        cmd_web_rollout = (
+            "bash -c '\n"
+            "set -euo pipefail\n"
+            "PROJECT_ID=\"$(gcloud config get-value project 2>/dev/null | tr -d \"[:space:]\")\"\n"
+            "REGION=\"region-a\"\n"
+            "REGISTRY=\"${REGION}-docker.example/${PROJECT_ID}/app\"\n"
+            "kubectl -n app-ns set image deployment/app-web \"web=${REGISTRY}/app-web:0.1.0\"\n"
+            "SEL=\"$(kubectl -n app-ns get deploy app-web -o json | python3 -c \"import json,sys; "
+            "m=json.load(sys.stdin)[\\\"spec\\\"][\\\"selector\\\"][\\\"matchLabels\\\"]; "
+            "print(\\\",\\\".join(f\\\"{k}={v}\\\" for k,v in m.items()))\")\"\n"
+            "POD=\"$(kubectl -n app-ns get pods -l \"${SEL}\" -o jsonpath=\"{.items[0].metadata.name}\")\"\n"
+            "kubectl -n app-ns exec \"${POD}\" -- sh -c \"grep -l \\\"a,b,c\\\" /usr/share/nginx/html/assets/*.js\"\n"
+            "'"
+        )
+        cmd_final_scan = (
+            "bash -c '\n"
+            "set -euo pipefail\n"
+            "kubectl -n app-ns get pods --no-headers | grep -E \"^(app-gw|app-web)\"\n"
+            "GW_POD=\"$(kubectl -n app-ns get pods -l app.kubernetes.io/name=app-gw -o jsonpath=\"{.items[0].metadata.name}\")\"\n"
+            "LOGS=\"$(kubectl -n app-ns logs \"${GW_POD}\" --tail=500)\"\n"
+            "BAD_COUNT=\"$(printf \"%s\\n\" \"${LOGS}\" | grep -cE \"\\b(ERROR|PANIC|FATAL)\\b|PARITY_DRIFT|panicked at\" || true)\"\n"
+            "if [[ \"${BAD_COUNT}\" -gt 0 ]]; then echo \"bad=${BAD_COUNT}\"; fi\n"
+            "test ! -e /tmp/app-0.1.0.tar.gz && echo \"ABSENT=true\" || echo \"ABSENT=false\"\n"
+            "'"
+        )
+        for idx, cmd in enumerate((cmd_gw_rollout, cmd_gw_selector, cmd_web_rollout, cmd_final_scan), 1):
+            self.assertEqual(evaluate_command_line(cmd, "/opt/repo", ["/tmp"]), (None, None), f"pattern {idx}")
+            self.assertIsNone(is_dangerous_command_text(cmd, "/opt/repo", ["/tmp"]), f"live-watch pattern {idx}")
+            self.assertEqual(self.run_guard(cmd, cwd="/opt/repo").get("decision"), "allow", f"hook pattern {idx}")
+
+    def test_command_substitution_blocks_destructive_payloads(self):
+        """Verify recursive command-substitution inspection catches nested, backtick, param, arith, and proc substitutions."""
+        scripts_dir = os.path.join(REPO_DIR, "scripts")
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        from guard_common import is_dangerous_command_text
+        from shell_guard import evaluate_command_line
+
+        cases = [
+            ('X="$(rm -rf /)"', "deny", "rm_catastrophic"),
+            ('echo "$(rm -rf /)"', "deny", "rm_catastrophic"),
+            ('X="$(echo "a|b" && rm -rf /)"', "deny", "rm_catastrophic"),
+            ('X="$(git clean -fd)"', "deny", "git_clean"),
+            ('X="$(echo $(rm -rf /))"', "deny", "rm_catastrophic"),
+            ('X="`rm -rf /`"', "deny", "rm_catastrophic"),
+            ('echo "`git reset --hard`"', "deny", "git_reset"),
+            ("diff <(rm -rf /) <(ls)", "deny", "rm_catastrophic"),
+            ('X="${FOO:-$(rm -rf /)}"', "deny", "rm_catastrophic"),
+            ('X="$(( $(rm -rf /) + 1 ))"', "deny", "rm_catastrophic"),
+            ('bash -c "echo ok" "$(rm -rf /)"', "deny", "rm_catastrophic"),
+            ('X="${FOO:-\'$(rm -rf /)\'}"', "deny", "rm_catastrophic"),
+            ('echo "$\'$(rm -rf /)\'"', "deny", "rm_catastrophic"),
+            ("echo foo#$(rm -rf /)", "deny", "rm_catastrophic"),
+            ('echo "$((echo a); (rm -rf /))"', "deny", "rm_catastrophic"),
+            ('X="`\\`rm -rf /\\``"', "deny", "rm_catastrophic"),
+            ('X="`echo \\"$(rm -rf /)\\"`"', "deny", "rm_catastrophic"),
+            ('echo ok # $(safe)\necho "$(git clean -fd)"', "deny", "git_clean"),
+            ('X="$(echo $(echo $(echo $(echo $(echo $(echo hi))))))"', "force_ask", "parse_failure"),
+        ]
+        for cmd, exp_dec, exp_rk in cases:
+            with self.subTest(cmd=cmd):
+                self.assertEqual(evaluate_command_line(cmd, "/opt/repo", ["/tmp"]), (exp_dec, exp_rk))
+                self.assertEqual(is_dangerous_command_text(cmd, "/opt/repo", ["/tmp"]), exp_rk)
+                self.assertEqual(self.run_guard(cmd, cwd="/opt/repo").get("decision"), exp_dec)
+
+    def test_command_substitution_allows_benign_and_literal_cases(self):
+        """Verify quoted literals, comments, pure param/arith expansions, and benign substitutions stay allowed."""
+        scripts_dir = os.path.join(REPO_DIR, "scripts")
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        from guard_common import is_dangerous_command_text
+        from shell_guard import evaluate_command_line
+        from shell_subst_guard import extract_command_substitutions
+
+        safe_cmds = [
+            'X="$(echo "a|b" | cat)"',
+            'BAD_COUNT="$(grep -cE "ERROR|PANIC|FATAL" file || true)"',
+            "echo '$(rm -rf /)'",
+            'echo "\\$(rm -rf /)"',
+            "echo '\\`rm -rf /\\`'",
+            'echo "\\`rm -rf /\\`"',
+            "echo $'$(rm -rf /)'",
+            "echo ok # $(rm -rf /)",
+            'X="${LOGS}"',
+            'X="$((1 + 2))"',
+            'echo "$(echo hi)"',
+            'TMPD=$(mktemp -d) && echo "$TMPD"',
+            'echo "<(rm -rf /)"',
+            "echo ${FOO:-'$(rm -rf /)'}",
+        ]
+        for cmd in safe_cmds:
+            with self.subTest(cmd=cmd):
+                self.assertEqual(evaluate_command_line(cmd, "/opt/repo", ["/tmp"]), (None, None))
+                self.assertIsNone(is_dangerous_command_text(cmd, "/opt/repo", ["/tmp"]))
+                self.assertEqual(self.run_guard(cmd, cwd="/opt/repo").get("decision"), "allow")
+
+        self.assertEqual(extract_command_substitutions("echo '$(rm -rf /)'"), [])
+        self.assertEqual(extract_command_substitutions("echo $'$(rm -rf /)'"), [])
+        self.assertEqual(extract_command_substitutions("echo ok # $(rm -rf /)"), [])
+        self.assertEqual(extract_command_substitutions('echo "$(echo hi)"'), ["echo hi"])
+
     def test_guard_modules_stdlib_and_ast_budgets(self):
-        """Verify guard_common.py, tmpdir_guard.py, mktemp_guard.py, and shell_guard.py stay <550 LOC and within AST limits."""
-        local_deps = {"shell_tokens", "tmpdir_guard", "mktemp_guard", "shell_guard", "guard_common"}
-        for name in ("tmpdir_guard.py", "mktemp_guard.py", "shell_guard.py"):
+        """Verify guard modules stay within LOC (<550; shell_subst_guard <150) and AST limits."""
+        local_deps = {"shell_scan_ops", "shell_tokens", "shell_subst_guard", "tmpdir_guard", "mktemp_guard", "shell_guard", "guard_common"}
+        for name in ("shell_scan_ops.py", "shell_tokens.py", "tmpdir_guard.py", "mktemp_guard.py", "shell_guard.py", "shell_subst_guard.py"):
             _assert_script_ast_budget(self, os.path.join(REPO_DIR, "scripts", name), local_deps)
+        subst_path = os.path.join(REPO_DIR, "scripts", "shell_subst_guard.py")
+        with open(subst_path, "r", encoding="utf-8") as f:
+            self.assertLess(len(f.read().splitlines()), 150, subst_path)
         _assert_script_ast_budget(self, os.path.join(REPO_DIR, "scripts", "guard_common.py"), local_deps | {"watch_helpers"})
+
+    def test_subst_guard_c1_c2_param_comments_and_sticky_dq(self):
+        """Verify C-1 (${...} never skips # comments) and C-2 (inner quotes inside \"${...}\" stay dq-sticky)."""
+        scripts_dir = os.path.join(REPO_DIR, "scripts")
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        from guard_common import is_dangerous_command_text
+        from shell_guard import evaluate_command_line
+
+        blocked = [
+            "echo ${FOO:- #$(rm -rf /)}",
+            'echo "${FOO:-" #$(rm -rf /)"}"',
+            "echo ${FOO:-\t#$(rm -rf /)}",
+            "echo ${FOO:-\n#$(rm -rf /)}",
+            "echo ${FOO:-'a' #$(rm -rf /)}",
+            "FOO=1; echo ${FOO:+ #$(rm -rf /)}",
+            'FOO=1; echo "${FOO:+" #$(rm -rf /)"}"',
+            "FOO=a; echo ${FOO/#a/ #$(rm -rf /)}",
+            'echo "$(( 1 + ${FOO:-" #$(rm -rf /)"} ))"',
+            'echo "${FOO:-"\'$(rm -rf /)\'"}"',
+            'echo "${FOO:-"x\'$(rm -rf /)\'y"}"',
+            'echo "${FOO:-"\'`rm -rf /`\'"}"',
+            'echo "${FOO:-"a" "\'$(rm -rf /)\'"}"',
+            'echo "${FOO:-"`echo \\"\'$(rm -rf /)\'\\"`"}"',
+            'echo "${FOO:-${BAR:-"\'$(rm -rf /)\'"}}"',
+            'echo ${FOO:-"${BAR:-"\'$(rm -rf /)\'"}"}',
+        ]
+        for cmd in blocked:
+            with self.subTest(cmd=cmd):
+                dec, rk = evaluate_command_line(cmd, "/opt/repo", ["/tmp"])
+                self.assertIn(dec, ("deny", "force_ask"), f"Expected block for {cmd!r}, got {(dec, rk)}")
+                self.assertIsNotNone(is_dangerous_command_text(cmd, "/opt/repo", ["/tmp"]))
+                self.assertIn(self.run_guard(cmd, cwd="/opt/repo").get("decision"), ("deny", "force_ask"))
+
+        allowed = [
+            'echo "${FOO:-"a\'b"}"',
+            'echo "${FOO:-"a"}"',
+            "echo ${FOO:-'$(rm -rf /)'}",
+        ]
+        for cmd in allowed:
+            with self.subTest(cmd=cmd):
+                self.assertEqual(evaluate_command_line(cmd, "/opt/repo", ["/tmp"]), (None, None))
+                self.assertIsNone(is_dangerous_command_text(cmd, "/opt/repo", ["/tmp"]))
+                self.assertEqual(self.run_guard(cmd, cwd="/opt/repo").get("decision"), "allow")
+
+    def test_subst_guard_c3_c4_c5_c7_comments_heredoc_case_unclosed(self):
+        """Verify C-3 (comments in $()), C-4 (unquoted heredoc bodies), C-5 (case in $()), and C-7 (unclosed)."""
+        scripts_dir = os.path.join(REPO_DIR, "scripts")
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        from guard_common import is_dangerous_command_text
+        from shell_guard import evaluate_command_line
+
+        blocked = [
+            ('echo "$(echo ok # )\nrm -rf /\n)"', "deny", "rm_catastrophic"),
+            ('echo "$(echo ok # )\ngit clean -fd\n)"', "deny", "git_clean"),
+            ('echo "$(echo ok # )\nrm -rf /)"', "deny", "rm_catastrophic"),
+            ('echo "$(cat <<EOF\n$(rm -rf /)\nEOF\n)"', "deny", "rm_catastrophic"),
+            ('echo "$(cat <<EOF\n`rm -rf /`\nEOF\n)"', "deny", "rm_catastrophic"),
+            ("cat <<EOF\n$(rm -rf /)\nEOF", "deny", "rm_catastrophic"),
+            ("cat <<EOF\n'$(rm -rf /)'\nEOF", "deny", "rm_catastrophic"),
+            ("cat <<EOF\n#$(rm -rf /)\nEOF", "deny", "rm_catastrophic"),
+            ("cat <<-EOF\n\t`rm -rf /`\n\tEOF", "deny", "rm_catastrophic"),
+            ('echo "$(case a in a) rm -rf / ;; esac)"', "deny", "rm_catastrophic"),
+            ('echo "$(case a in (a|b) rm -rf / ;; esac)"', "deny", "rm_catastrophic"),
+            ('echo "$(case a in a) case b in b) rm -rf / ;; esac ;; esac)"', "deny", "rm_catastrophic"),
+            ('echo "$(case a in a) rm -rf /)"', "force_ask", "parse_failure"),
+            ('echo "$(echo ok # )"', "force_ask", "parse_failure"),
+            ('X="$(echo hi', "force_ask", "parse_failure"),
+        ]
+        for cmd, exp_dec, exp_rk in blocked:
+            with self.subTest(cmd=cmd):
+                self.assertEqual(evaluate_command_line(cmd, "/opt/repo", ["/tmp"]), (exp_dec, exp_rk))
+                self.assertEqual(is_dangerous_command_text(cmd, "/opt/repo", ["/tmp"]), exp_rk)
+                self.assertEqual(self.run_guard(cmd, cwd="/opt/repo").get("decision"), exp_dec)
+
+        allowed = [
+            'echo "$(cat <<\'EOF\'\n$(rm -rf /)\nEOF\n)"',
+            "cat <<'EOF'\n$(rm -rf /)\nEOF",
+            'cat <<"EOF"\n$(rm -rf /)\nEOF',
+            "cat <<\\EOF\n$(rm -rf /)\nEOF",
+            "cat <<E\\OF\n$(rm -rf /)\nEOF",
+            "cat <<EOF\ndon't fail \"world\nEOF",
+            'echo "$(case a in a) echo ok ;; esac)"',
+            'echo "$(case a in (a|b) echo ok ;; *) echo hi ;; esac)"',
+            'echo "$(echo case; echo esac)"',
+        ]
+        for cmd in allowed:
+            with self.subTest(cmd=cmd):
+                self.assertEqual(evaluate_command_line(cmd, "/opt/repo", ["/tmp"]), (None, None))
+                self.assertIsNone(is_dangerous_command_text(cmd, "/opt/repo", ["/tmp"]))
+                self.assertEqual(self.run_guard(cmd, cwd="/opt/repo").get("decision"), "allow")
+
+    def test_subst_guard_c6_linear_time_on_unclosed_expansions(self):
+        """Verify C-6: repeated unclosed expansions finish in linear time and fail closed."""
+        import time
+
+        scripts_dir = os.path.join(REPO_DIR, "scripts")
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        from shell_guard import evaluate_command_line
+
+        probes = [
+            ('"' + "${a:-" * 1000 + '"', 0.05),
+            ('"' + "${a:-" * 3000 + '"', 0.05),
+            ('"' + "$(a" * 3000 + '"', 0.05),
+            ('"' + "${a:-" * 6600 + '"', 0.10),
+            ('"' + "$(a" * 13000 + '"', 0.10),
+            ("<(" * 20000, 0.10),
+            ('"' + "$((1+" * 8000 + '"', 0.10),
+            ('"' + "$((1)" * 8000 + '"', 0.10),
+            ("a@(" * 13334, 0.05),
+            ("a*(" * 13334, 0.05),
+            ("a?(" * 13334, 0.05),
+            ("a+(" * 13334, 0.05),
+        ]
+        for payload, limit_s in probes:
+            with self.subTest(size=len(payload), head=payload[:16]):
+                t0 = time.monotonic()
+                dec, rk = evaluate_command_line(payload, "/opt/repo", ["/tmp"])
+                elapsed = time.monotonic() - t0
+                self.assertLess(elapsed, limit_s, f"Slow scan ({elapsed:.3f}s >= {limit_s}s) for len={len(payload)}")
+                self.assertEqual((dec, rk), ("force_ask", "parse_failure"))
+        t0 = time.monotonic()
+        evaluate_command_line("(( " * 13000, "/opt/repo", ["/tmp"])
+        self.assertLess(time.monotonic() - t0, 0.10)
+
+    def test_subst_guard_iter3_c1_c2_c3_c4_bypasses(self):
+        """Verify iter3 fixes for case prefixes, heredocs in $(), heredoc delims/unclosed, and arith # comments."""
+        scripts_dir = os.path.join(REPO_DIR, "scripts")
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        from guard_common import is_dangerous_command_text
+        from shell_guard import evaluate_command_line
+
+        blocked = [
+            # C-1: !, time, coproc prefix words before case
+            ('echo "$(! case a in a) rm -rf / ;; esac)"', "deny", "rm_catastrophic"),
+            ('echo "$(time case a in a) rm -rf / ;; esac)"', "deny", "rm_catastrophic"),
+            ('echo "$(coproc case a in a) rm -rf / ;; esac)"', "deny", "rm_catastrophic"),
+            ("echo $(time case a in a) rm -rf / ;; esac)", "deny", "rm_catastrophic"),
+            ("echo $(! case a in a) rm -rf / ;; esac)", "deny", "rm_catastrophic"),
+            ('echo "$(case a in a) ! case b in b) rm -rf / ;; esac ;; esac)"', "deny", "rm_catastrophic"),
+            # C-2: heredocs inside $(...) containing ')' and comment after <<'EOF'
+            ("echo \"$(cat <<'EOF'\n)\nEOF\nrm -rf /\n)\"", "deny", "rm_catastrophic"),
+            ('echo "$(cat <<EOF\nhello ) world\nEOF\nrm -rf /\n)"', "deny", "rm_catastrophic"),
+            ("echo \"$(cat <<'END'\n$(echo ) )\nEND\nrm -rf /\n)\"", "deny", "rm_catastrophic"),
+            ("echo \"$(cat <<'EOF' # comment\n)\nEOF\nrm -rf /\n)\"", "deny", "rm_catastrophic"),
+            ('echo "$(cat <<EOF\n$(rm -rf /)\nEOF\n)"', "deny", "rm_catastrophic"),
+            ('echo "$(cat <<EOF\n`rm -rf /`\nEOF\n)"', "deny", "rm_catastrophic"),
+            # C-3: broader heredoc delimiter chars and unclosed heredocs
+            ("cat <<EOF:1\n'$(rm -rf /)'\nEOF:1", "deny", "rm_catastrophic"),
+            ('echo "$(cat <<EOF:1\n\'$(rm -rf /)\'\nEOF:1\n)"', "deny", "rm_catastrophic"),
+            ("cat <<END/1\n'$(rm -rf /)'\nEND/1", "deny", "rm_catastrophic"),
+            ("cat <<EOF!\n'$(rm -rf /)'\nEOF!", "deny", "rm_catastrophic"),
+            ("cat <<a+b\n'$(rm -rf /)'\na+b", "deny", "rm_catastrophic"),
+            ("cat <<@END\n'$(rm -rf /)'\n@END", "deny", "rm_catastrophic"),
+            ("cat <<EOF\n'$(rm -rf /)'", "deny", "rm_catastrophic"),
+            ('echo "$(cat <<EOF\n\'$(rm -rf /)\'\n)"', "force_ask", "parse_failure"),
+            # C-4: # comment inside $(( ... ))
+            ('echo "$((echo ok # ))\nrm -rf /\n))"', "deny", "rm_catastrophic"),
+            ('echo "$((# ))\nrm -rf /\n))"', "deny", "rm_catastrophic"),
+        ]
+        for cmd, exp_dec, exp_rk in blocked:
+            with self.subTest(cmd=cmd):
+                self.assertEqual(evaluate_command_line(cmd, "/opt/repo", ["/tmp"]), (exp_dec, exp_rk))
+                self.assertEqual(is_dangerous_command_text(cmd, "/opt/repo", ["/tmp"]), exp_rk)
+                self.assertEqual(self.run_guard(cmd, cwd="/opt/repo").get("decision"), exp_dec)
+
+        allowed = [
+            'echo "$(! case a in a) echo ok ;; esac)"',
+            'echo "$(time case a in a) echo ok ;; esac)"',
+            'echo "$(echo a != b)"',
+            'echo "$(!(foo) bar)"',
+            "echo \"$(cat <<'EOF'\n$(rm -rf /)\nEOF\n)\"",
+            'echo "$((16#ff + 1))"',
+            "cat <<'EOF:1'\n$(rm -rf /)\nEOF:1",
+        ]
+        for cmd in allowed:
+            with self.subTest(cmd=cmd):
+                self.assertEqual(evaluate_command_line(cmd, "/opt/repo", ["/tmp"]), (None, None))
+                self.assertIsNone(is_dangerous_command_text(cmd, "/opt/repo", ["/tmp"]))
+                self.assertEqual(self.run_guard(cmd, cwd="/opt/repo").get("decision"), "allow")
+
+    def test_subst_guard_iter4_line_cont_prefixes_and_zsh_hardening(self):
+        """Verify iter4 fixes: line continuations, time -p / coproc NAME case, leading redirs, and arith backticks."""
+        scripts_dir = os.path.join(REPO_DIR, "scripts")
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        from guard_common import is_dangerous_command_text
+        from shell_guard import evaluate_command_line
+
+        blocked = [
+            # C-1: POSIX line continuations outside single/$'...' quotes
+            ("cat <<EOF\n$\\\n(rm -rf /)\nEOF", "deny", "rm_catastrophic"),
+            ('echo "$(cat <<EOF\n$\\\n(rm -rf /)\nEOF\n)"', "deny", "rm_catastrophic"),
+            ("cat <<EOF\n${FOO:-$\\\n(rm -rf /)}\nEOF", "deny", "rm_catastrophic"),
+            ('echo "${FOO:-$\\\n(rm -rf /)}"', "deny", "rm_catastrophic"),
+            ('echo "$(ca\\\nse a in a) rm -rf / ;; esac)"', "deny", "rm_catastrophic"),
+            # C-2: time -p and coproc NAME before case
+            ('echo "$(time -p case a in a) rm -rf / ;; esac)"', "deny", "rm_catastrophic"),
+            ('echo "$(time -p ! case a in a) rm -rf / ;; esac)"', "deny", "rm_catastrophic"),
+            ('echo "$(if true; then time -p case a in a) rm -rf / ;; esac; fi)"', "deny", "rm_catastrophic"),
+            ('echo "$(coproc MYP case a in a) rm -rf / ;; esac)"', "deny", "rm_catastrophic"),
+            ('echo "$({ time -p case a in a) rm -rf / ;; esac; })"', "deny", "rm_catastrophic"),
+            # C-3: leading redirections before case and backticks inside $(( ... ))
+            ('echo "$(< /dev/null case a in a) rm -rf / ;; esac)"', "deny", "rm_catastrophic"),
+            ('echo "$(2>/dev/null case a in a) rm -rf / ;; esac)"', "deny", "rm_catastrophic"),
+            ('echo "$(( `echo "))"` ; rm -rf / ))"', "deny", "rm_catastrophic"),
+        ]
+        for cmd, exp_dec, exp_rk in blocked:
+            with self.subTest(cmd=cmd):
+                self.assertEqual(evaluate_command_line(cmd, "/opt/repo", ["/tmp"]), (exp_dec, exp_rk))
+                self.assertEqual(is_dangerous_command_text(cmd, "/opt/repo", ["/tmp"]), exp_rk)
+                self.assertEqual(self.run_guard(cmd, cwd="/opt/repo").get("decision"), exp_dec)
+
+        allowed = [
+            "cat <<EOF\n$\\\\\n(rm -rf /)\nEOF",
+            "echo '$\\\n(rm -rf /)'",
+            'echo "$(time echo case)"',
+            'echo "$((16#ff + 1))"',
+        ]
+        for cmd in allowed:
+            with self.subTest(cmd=cmd):
+                self.assertEqual(evaluate_command_line(cmd, "/opt/repo", ["/tmp"]), (None, None))
+                self.assertIsNone(is_dangerous_command_text(cmd, "/opt/repo", ["/tmp"]))
+                self.assertEqual(self.run_guard(cmd, cwd="/opt/repo").get("decision"), "allow")
 
 
 class TestMpmGitGuard(unittest.TestCase):
@@ -3708,7 +4082,9 @@ class TestInstallerCli(unittest.TestCase):
             os.makedirs(os.path.join(mock_repo, "scripts"), exist_ok=True)
             shutil.copy(INSTALL_SCRIPT, os.path.join(mock_repo, "install.sh"))
             shutil.copy(MPM_PY_SCRIPT, os.path.join(mock_repo, "scripts", "mpm-py"))
+            shutil.copy(os.path.join(REPO_DIR, "scripts", "shell_scan_ops.py"), os.path.join(mock_repo, "scripts", "shell_scan_ops.py"))
             shutil.copy(os.path.join(REPO_DIR, "scripts", "shell_tokens.py"), os.path.join(mock_repo, "scripts", "shell_tokens.py"))
+            shutil.copy(os.path.join(REPO_DIR, "scripts", "shell_subst_guard.py"), os.path.join(mock_repo, "scripts", "shell_subst_guard.py"))
             shutil.copy(os.path.join(REPO_DIR, "scripts", "tmpdir_guard.py"), os.path.join(mock_repo, "scripts", "tmpdir_guard.py"))
             shutil.copy(os.path.join(REPO_DIR, "scripts", "mktemp_guard.py"), os.path.join(mock_repo, "scripts", "mktemp_guard.py"))
             shutil.copy(os.path.join(REPO_DIR, "scripts", "shell_guard.py"), os.path.join(mock_repo, "scripts", "shell_guard.py"))
