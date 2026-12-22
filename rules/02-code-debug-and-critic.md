@@ -60,6 +60,7 @@ Effort: Low | Medium | High
 task: "<one-sentence objective>"
 scope_allowlist: ["exact/path/file1.ts", "exact/path/file1.test.ts"]
 knowledge_refs: ["GEMINI.md", ".agents/knowledge/00-INDEX.md", ".agents/knowledge/memories.md"]
+external_contracts_verified: ["<service/sdk: live endpoint or official docs URL @ version (YYYY-MM-DD)>"] # optional; required when touching external APIs/SDKs
 read_anchors: ["exact/path/file1.ts:120-185 (Class.method -> ref)"] # optional exact line/symbol anchors
 file_contracts: # Per-File Acceptance Checklist (touchpoints, boundary specs, schema keys)
   - path: "exact/path/file1.ts"
@@ -84,7 +85,7 @@ Before reporting completion or handing off to Checker, Maker **MUST** run:
 2. **Anti-Facade Check**: Check that zero hardcoded verdicts, mock numbers, or placeholder metrics exist in report/summary generators or deliverables.
 3. **Frozen Gate Execution**: Execute all `acceptance_checks` verbatim (confirming test count `> 0`, zero silent skips on target code, and passing lint/typecheck). Maker **MUST NEVER** weaken, rewrite, or bypass frozen `acceptance_checks`!
 4. **Background Task Drain (`🔴`) & `JUSTIFICATION_CHECK`**: Before sending the final `send_message` report or handing off to Checker, Maker **MUST** call `manage_task(Action="list")` and `kill` every leftover non-daemon background task so the subagent never blocks in `state: "waiting_for_dependents"`. If Orchestrator sends a `JUSTIFICATION_CHECK`, reply in `<=5` lines via `send_message` ONLY (`0` extra reads/writes/commands). Before yielding after Mode 3 / `PROMOTE_MAKER` dispatch, Orchestrator MUST verify `manage_task(list)` holds a live `--checkpoint` watchdog.
-5. **Dependency, Lockfile & Negative-Contract Pre-Check**: Whenever adding/bumping dependencies or changing public APIs, verify manifest-to-lockfile hash/version parity, typosquatting & install-hook safety, ecosystem vulnerability audit (`pip-audit` / `npm audit` / `cargo audit` / `govulncheck` if installed), and the `rules/20` Negative API Contract Matrix (`400/422`, `401/403`, `404`, `409`, bounded timeout/rate-limit with zero partial state mutation) before Checker handoff.
+5. **External API Live-Contract, Dependency & Negative-Contract Pre-Check**: Before designing, implementing, or modifying code touching an external HTTP/WS/RPC/chain API, webhook, auth/signing schema, or newly added/bumped SDK, verify **(a)** live API version/schema endpoint (if reachable, e.g., `/version`, OpenAPI/GraphQL, official status), **(b)** latest official SDK repo/release/changelog (protocol version, signing/auth payloads, deprecations, breaking migrations — **never** trust training memory!), and **(c)** pinned manifest/lockfile version vs upstream changelog, recording `[Verified Live YYYY-MM-DD]` in `external_contracts_verified` (offline `TypeName="research"` emits `LIVE_CHECK_REQUIRED`; unverified claims tagged `UNKNOWN`). Also verify manifest-to-lockfile hash/version parity, typosquatting & install-hook safety, ecosystem vulnerability audit (`pip-audit` / `npm audit` / `cargo audit` / `govulncheck` if installed), and the `rules/20` Negative API Contract Matrix (`400/422`, `401/403`, `404`, `409`, bounded timeout/rate-limit with zero partial state mutation) before Checker handoff.
 
 ## 3. 5-Phase Systematic Debugging Gate (`🔴`)
 Never guess-and-patch. Walk all 5 phases sequentially:

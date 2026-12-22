@@ -1,6 +1,6 @@
 # `agy-mpm-core-ru` — Нативная русскоязычная редакция `agy-mpm-kit`
 
-Каталог `ru/` содержит полную нативную русскоязычную редакцию плагина **`AGY MPM Core Kit (RU)` (`v3.2.0`)** для **Google Antigravity** (IDE, Antigravity 2.0 App и `agy` CLI): все универсальные, предметные и бизнес-правила (`rules/`), слэш-скиллы и шаблоны (`skills/`), контекстно-изолированные read-only субагенты-проверяющие (`agents/code-critic.md`, `incident-verifier.md`, `security-auditor.md`, `business-critic.md`), хуки жизненного цикла (`hooks.json` `PreToolUse` + `Stop`), симлинк на скрипты (`scripts/ -> ../scripts`) и фоллбэк-плейбуки (`extras/manual-rules-fallback/`).
+Каталог `ru/` содержит полную нативную русскоязычную редакцию плагина **`AGY MPM Core Kit (RU)` (`v3.3.0`)** для **Google Antigravity** (IDE, Antigravity 2.0 App и `agy` CLI): все универсальные, предметные и бизнес-правила (`rules/`), слэш-скиллы и шаблоны (`skills/`), контекстно-изолированные read-only субагенты-проверяющие (`agents/code-critic.md`, `incident-verifier.md`, `security-auditor.md`, `business-critic.md`), хуки жизненного цикла (`hooks.json` `PreToolUse` + `Stop`), симлинк на скрипты (`scripts/ -> ../scripts`) и фоллбэк-плейбуки (`extras/manual-rules-fallback/`).
 
 - 📖 **[Полная документация на русском](../README.ru.md)**
 - 🌐 **[English Documentation](../README.md)**
@@ -136,7 +136,7 @@ agy plugin validate ru --strict     # Валидация RU-манифеста, 
 
 ## Состав русскоязычного пакета (`ru/`)
 
-- **`plugin.json` + `assets/logo.svg`** — манифест (`agy-mpm-core-ru`, `v3.2.0`, `$schema` Marketplace v1, `license: MIT`, `keywords`, описание `<=450` символов, `3` промпта; проходит `agy plugin validate ru --strict`) и иконка плагина.
+- **`plugin.json` + `assets/logo.svg`** — манифест (`agy-mpm-core-ru`, `v3.3.0`, `$schema` Marketplace v1, `license: MIT`, `keywords`, описание `<=450` символов, `3` промпта; проходит `agy plugin validate ru --strict`) и иконка плагина.
 - **`hooks.json`** — нативные хуки жизненного цикла (`./scripts/mpm-py`):
   - `PreToolUse` (`scripts/destructive-cmd-guard.py --lang ru`): Deletion Shield и гард `shell_heredoc_write` на `run_command` (фиксы `v2.3.1` против ложных `parse_failure` на `#`, `\`, `<<EOF`, bash-массивах, безопасных glob `/tmp/prefix_*` и недеструктивных командах; блокировка шелл-записи через heredoc в `v2.6.0`; поддержка `${TMPDIR:-/tmp}` для `mktemp -d` и паритет кавычек heredoc в `v2.11.1`; сохранение инлайн-самоприсваиваний `VAR="$VAR"`, поддержка литеральных подкаталогов системного `/tmp` с блокировкой удаления корня temp и усиление правил проб/очистки в `v2.12.1`).
   - `Stop` (`scripts/swarm-stop-guard.py`, `v2.12.0`): детерминированная защита корневого координатора `/swarm` от пропущенных вызовов `swarm(add)`/`swarm_wait` (`0` токенов на чистых ходах; fail-open на Q&A, финальных итогах и воркерах).

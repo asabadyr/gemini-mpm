@@ -15,7 +15,13 @@ Zero invented market sizes, competitor prices, growth rates, or conversion bench
 | **`[ASSUMED]`** | Written rationale + **Bear / Base / Bull** sensitivity range | Forward projections, target conversion/churn, launch timelines, pricing elasticity |
 
 - If a figure lacks a source, formula, or explicit Bear/Base/Bull assumption, label it `UNKNOWN — requires validation` and stop treating it as fact.
-- Flag stale data explicitly (`>12 months` for SaaS pricing/benchmarks; `>24 months` for macro/market reports).
+- Enforce volatility-based freshness windows (flag older data explicitly as stale):
+
+| Data Volatility Tier | Window | Applies To & Required Check |
+|---|---|---|
+| **Live / `<=3m`** | `<=3m` | External APIs, SDKs, platform policies/DRM, pricing pages, current product feature sets & changelogs (always check live/latest release notes, shutdowns, rebrands, migrations; flag `>3m` unverified stale) |
+| **`<=6–12m`** | `<=6–12m` | Statistical benchmarks, SaaS/conversion/churn metrics, regulatory updates (flag `>12m` stale) |
+| **`<=24m`** | `<=24m` | Macro / multi-year industry reports (flag `>24m` stale; check for newer editions) |
 
 ## 2. Deterministic Math & Analytical Self-Check (`🔴`)
 Never perform mental arithmetic for financial models, unit economics, pricing tiers, or market sizing.
@@ -31,6 +37,7 @@ Never perform mental arithmetic for financial models, unit economics, pricing ti
 ## 3. Cross-Source Synthesis & Contradiction Tracking (`🟡`)
 - **Read Bodies, Not Headlines**: Never cite search snippets, SEO roundups, or press-release summaries without opening the primary source page, pricing doc, filing, or raw export.
 - **Explicit Conflict Table**: When two credible sources disagree (e.g., top-down analyst TAM vs bottom-up calculation `>25%` delta, or conflicting competitor pricing), publish both figures with dates, methodology differences, and confidence — never average silently.
+- **Product Evolution & Changelog Check**: When analyzing any product, competitor, or platform, check recent changelogs/releases, major version migrations (e.g., API v1→v2), deprecations, pricing shifts, acquisitions, or shutdowns — never describe a product as it existed in training weights (tag live checks `[Verified Live YYYY-MM-DD]`; offline `TypeName="research"` emits `LIVE_CHECK_REQUIRED`; unverified tagged `UNKNOWN`).
 - **Hypothesis Ledger (`03` §6)**: Track multi-step market/GTM/pricing hypotheses (`H1..Hn`: Prediction, Evidence, Status `CONFIRMED | FALSIFIED | INCONCLUSIVE`). Obey the **Non-Resurrection Rule**: never revive a `FALSIFIED` hypothesis without citing new disconfirming evidence.
 
 ## 4. Confidentiality, PII & Legal/SLA Guard (`🔴`)

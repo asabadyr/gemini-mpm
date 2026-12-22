@@ -31,11 +31,14 @@
    - Compile `file_contracts` per target file: `touchpoints` (all sibling branches e.g. create + cleanup/rollback), `boundary_specs` (`400` vs clamp, `None`/`NaN`/empty handling), `schema_keys` (exact JSON/DB/CSV columns).
    - Freeze immutable `acceptance_checks` (`GIVEN-WHEN-THEN` behavioral criteria + deterministic CLI lint/typecheck/test commands) and exact `read_anchors` (`path:start-end | symbol | key_refs`).
    - Run `S1`/`S2` sensitive-domain scan and pin downstream Maker/Reviewer tiers explicitly.
+6. **Live External API, SDK & Product-Evolution Verification**:
+   - Before locking `file_contracts`, verify every external API/SDK/platform dependency against live version/schema endpoints, latest official SDK/changelog/docs, and recent breaking changes or v1→v2 migrations (`<=3m`, via `TypeName="self"` or direct web/HTTP probe — never training memory!). Record `[Verified Live YYYY-MM-DD]` in `external_contracts_verified`, emit `LIVE_CHECK_REQUIRED` in offline `TypeName="research"`, and tag unverified claims `UNKNOWN`.
 
 ## Quality Bar
 - Zero ungrounded requirements: every behavioral criterion maps 1:1 to a concrete `acceptance_check` and runtime `observable`.
 - Zero hidden scope creep (`SCOPE-ADJACENT` and `OUT-OF-SCOPE` explicitly separated).
 - `file_contracts` cover 100% of sibling touchpoints across modified files and classify `S1`/`S2` sensitivity upfront.
+- External API/SDK/platform dependencies are recorded in `external_contracts_verified` (`[Verified Live YYYY-MM-DD]`) or explicitly flagged `LIVE_CHECK_REQUIRED`.
 
 ## Output Schema
 ```markdown
@@ -45,5 +48,5 @@
 - **Prioritization (<RICE|WSJF|ICE>)**: <score & evidence breakdown>
 - **Scope Triage**: IN-SCOPE [...] | SCOPE-ADJACENT (Needs Decision) [...] | OUT-OF-SCOPE (Deferred) [...]
 - **Work Breakdown (EP -> ISS -> TSK)** + **GIVEN-WHEN-THEN Acceptance Criteria**
-- **DISPATCH Contracts**: `tier / S1 escalation`, `scope_allowlist`, `read_anchors`, `file_contracts`, `frozen acceptance_checks`, `riskiest_assumptions`
+- **DISPATCH Contracts**: `tier / S1 escalation`, `scope_allowlist`, `read_anchors`, `external_contracts_verified`, `file_contracts`, `frozen acceptance_checks`, `riskiest_assumptions`
 ```

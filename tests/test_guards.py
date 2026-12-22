@@ -7,6 +7,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -5359,10 +5360,10 @@ class TestDeepKbOnboardingContract(unittest.TestCase):
     """Verify v3.2.0 metadata, installer compatibility, and Deep KB Onboarding EN + RU contracts."""
 
     def test_v300_version_metadata_and_installer_compatibility(self):
-        """(1) plugin.json, ru/plugin.json, pyproject.toml, and install.sh align on 3.2.0 without breaking legacy repos."""
+        """(1) plugin.json, ru/plugin.json, pyproject.toml, and install.sh align on 3.3.0 without breaking legacy repos."""
         with open(os.path.join(REPO_DIR, "plugin.json"), "r", encoding="utf-8") as f:
             plugin_data = json.load(f)
-        self.assertEqual(plugin_data.get("version"), "3.2.0")
+        self.assertEqual(plugin_data.get("version"), "3.3.0")
         desc = plugin_data.get("description", "")
         self.assertLessEqual(len(desc), 450)
         for token in ("--deep-kb", "/kit-wiki-sync --init", "Cold-Start", "Adaptive Domain-Owner", "Phase 2.5", "<90%", "BRIEF.md", "DEEP-DIVE.md", "/kit-brainstorm", "/kit-research", "/kit-strategy", "/kit-gtm", "/kit-clients", "Track 7", "15 presets", "business-critic"):
@@ -5370,11 +5371,11 @@ class TestDeepKbOnboardingContract(unittest.TestCase):
 
         with open(os.path.join(REPO_DIR, "pyproject.toml"), "r", encoding="utf-8") as f:
             pyproject_src = f.read()
-        self.assertIn('version = "3.2.0"', pyproject_src)
+        self.assertIn('version = "3.3.0"', pyproject_src)
 
         with open(INSTALL_SCRIPT, "r", encoding="utf-8") as f:
             install_src = f.read()
-        self.assertIn("v3.2.0", install_src)
+        self.assertIn("v3.3.0", install_src)
         self.assertNotIn("2.15.0", install_src)
 
         with tempfile.TemporaryDirectory() as tmp_dir:
@@ -5382,13 +5383,15 @@ class TestDeepKbOnboardingContract(unittest.TestCase):
             repo_v214 = os.path.join(tmp_dir, "legacy_v214")
             repo_v300 = os.path.join(tmp_dir, "legacy_v300")
             repo_v310 = os.path.join(tmp_dir, "legacy_v310")
-            repo_v320 = os.path.join(tmp_dir, "fresh_v320")
+            repo_v320 = os.path.join(tmp_dir, "legacy_v320")
+            repo_v330 = os.path.join(tmp_dir, "fresh_v330")
             for rdir, ver in (
                 (repo_v212, "v2.12.2"),
                 (repo_v214, "v2.14.0"),
                 (repo_v300, "v3.0.0"),
                 (repo_v310, "v3.1.0"),
                 (repo_v320, "v3.2.0"),
+                (repo_v330, "v3.3.0"),
             ):
                 os.makedirs(rdir, exist_ok=True)
                 with open(os.path.join(rdir, ".gitignore"), "w", encoding="utf-8") as f:
@@ -5397,23 +5400,24 @@ class TestDeepKbOnboardingContract(unittest.TestCase):
                     f.write(f"# Sample Project Adapter (`agy-mpm-core {ver}`)\n")
 
             p = subprocess.run(
-                [INSTALL_SCRIPT, "--check-projects", repo_v212, repo_v214, repo_v300, repo_v310, repo_v320],
+                [INSTALL_SCRIPT, "--check-projects", repo_v212, repo_v214, repo_v300, repo_v310, repo_v320, repo_v330],
                 capture_output=True,
                 text=True,
             )
             self.assertEqual(p.returncode, 0, p.stderr)
-            self.assertIn("Checking Projects for Antigravity v3.2.0 Compatibility", p.stdout)
+            self.assertIn("Checking Projects for Antigravity v3.3.0 Compatibility", p.stdout)
             self.assertIn(f"[OK]    {repo_v212}", p.stdout)
             self.assertIn(f"[OK]    {repo_v214}", p.stdout)
             self.assertIn(f"[OK]    {repo_v300}", p.stdout)
             self.assertIn(f"[OK]    {repo_v310}", p.stdout)
             self.assertIn(f"[OK]    {repo_v320}", p.stdout)
+            self.assertIn(f"[OK]    {repo_v330}", p.stdout)
             self.assertIn("All inspected projects are up to date.", p.stdout)
             self.assertNotIn("[STALE]", p.stdout)
         with open(os.path.join(REPO_DIR, "ru", "plugin.json"), "r", encoding="utf-8") as f:
             ru_plugin = json.load(f)
         self.assertEqual(plugin_data["version"], ru_plugin["version"])
-        self.assertEqual(ru_plugin["version"], "3.2.0")
+        self.assertEqual(ru_plugin["version"], "3.3.0")
         ru_desc = ru_plugin.get("description", "")
         self.assertLessEqual(len(ru_desc), 450)
         for token in ("/kit-brainstorm", "/kit-research", "/kit-strategy", "/kit-gtm", "/kit-clients", "Трек 7", "15 пресетов", "business-critic"):
@@ -5552,7 +5556,7 @@ class TestDeepKbOnboardingContract(unittest.TestCase):
         ru_plugin_path = os.path.join(ru_dir, "plugin.json")
         with open(ru_plugin_path, "r", encoding="utf-8") as f:
             ru_plugin = json.load(f)
-        self.assertEqual(ru_plugin.get("version"), "3.2.0")
+        self.assertEqual(ru_plugin.get("version"), "3.3.0")
         ru_desc = ru_plugin.get("description", "")
         for token in ("--deep-kb", "/kit-wiki-sync --init", "Cold-Start", "Phase 2.5", "<90%", "BRIEF.md", "DEEP-DIVE.md"):
             self.assertIn(token, ru_desc)
@@ -6501,6 +6505,13 @@ class TestV310BusinessSuiteContract(unittest.TestCase):
 class TestV320BusinessSuiteContract(unittest.TestCase):
     """Verify EN + RU v3.2.0 /kit-gtm, /kit-clients, Track 7, 15 /kit-roles presets, business --deep-kb, rule caps, secret-scan & OSS sterility."""
 
+    OSS_LEAK_PATTERNS = (
+        re.compile(r"/(?:Users|home)/[A-Za-z0-9._-]+"),
+        re.compile(r"[A-Za-z]:\\Users\\[A-Za-z0-9._-]+"),
+        re.compile(r"(?:gcr\.io/[a-z0-9-]+|\d{12}\.dkr\.ecr)"),
+        re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"),
+    )
+
     def _read(self, *parts):
         path = os.path.join(REPO_DIR, *parts)
         self.assertTrue(os.path.isfile(path), f"Missing expected file: {path}")
@@ -6671,18 +6682,91 @@ class TestV320BusinessSuiteContract(unittest.TestCase):
         )
         self.assertEqual(scan_proc.returncode, 0, f"secret-scan failed: {scan_proc.stdout}\n{scan_proc.stderr}")
 
-        leak_patterns = (
-            re.compile(r"/(?:Users|home)/[A-Za-z0-9._-]+"),
-            re.compile(r"[A-Za-z]:\\Users\\[A-Za-z0-9._-]+"),
-            re.compile(r"(?:gcr\.io/[a-z0-9-]+|\d{12}\.dkr\.ecr)"),
-            re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"),
-        )
         for doc_path in v320_files:
             with open(doc_path, "r", encoding="utf-8") as f:
                 doc_text = f.read()
-            for pat in leak_patterns:
+            for pat in self.OSS_LEAK_PATTERNS:
                 m = pat.search(doc_text)
                 self.assertIsNone(m, f"Potential OSS leakage '{m.group(0) if m else ''}' in {doc_path}")
+
+
+class TestLiveSourceFreshnessGateContract(unittest.TestCase):
+    """Verify EN + RU parity for the Live-Source & Freshness Gate across all 12 rule, agent, and skill files."""
+
+    def _read(self, *parts):
+        path = os.path.join(REPO_DIR, *parts)
+        self.assertTrue(os.path.isfile(path), f"Missing expected file: {path}")
+        with open(path, "r", encoding="utf-8") as f:
+            return path, f.read()
+
+    def test_live_source_freshness_gate_en_ru_parity(self):
+        """Assert universal tokens across EN + RU, exact EN/RU anchors, stale-wording removal, and OSS sterility across all 12 pairs."""
+        universal_specs = [
+            (("rules", "00-core-guardrails.md"), ("Verified Live YYYY-MM-DD", "LIVE_CHECK_REQUIRED", 'TypeName="research"', "UNKNOWN"), ()),
+            (("rules", "02-code-debug-and-critic.md"), ("external_contracts_verified", "Verified Live YYYY-MM-DD", "/version", 'TypeName="research"', "LIVE_CHECK_REQUIRED", "UNKNOWN"), ()),
+            (("rules", "30-domain-business-rigor.md"), ("<=3m", ">3m", ">12m", ">24m", "Verified Live YYYY-MM-DD", 'TypeName="research"', "LIVE_CHECK_REQUIRED", "UNKNOWN"), (r"v1\s*(?:→|->)\s*v2",)),
+            (("agents", "code-critic.md"), ("external_contracts_verified", "Verified Live YYYY-MM-DD", "S1", "HIGH", "BLOCK", "MEDIUM", "WARN"), ()),
+            (("agents", "business-critic.md"), (">3m", ">12m", ">24m", "Verified Live YYYY-MM-DD"), (r"v1\s*(?:→|->)\s*v2",)),
+            (("skills", "kit-roles", "references", "spec-architect.md"), ("external_contracts_verified", "<=3m", "Verified Live YYYY-MM-DD", "LIVE_CHECK_REQUIRED", "UNKNOWN", 'TypeName="self"', 'TypeName="research"'), (r"v1\s*(?:→|->)\s*v2",)),
+            (("skills", "kit-roles", "references", "code-researcher.md"), ("LIVE_CHECK_REQUIRED", 'TypeName="research"', "Verified Live YYYY-MM-DD", "UNKNOWN"), ()),
+            (("skills", "kit-roles", "references", "market-researcher.md"), ("<=3m", ">3m", ">12m", ">24m", "Verified Live YYYY-MM-DD", "LIVE_CHECK_REQUIRED", "UNKNOWN", 'TypeName="self"', 'TypeName="research"'), (r"v1\s*(?:→|->)\s*v2",)),
+            (("skills", "kit-roles", "references", "business-critic.md"), (">3m", ">12m", ">24m"), ()),
+            (("skills", "kit-research", "SKILL.md"), ("<=3m", "12m", "24m", "Verified Live YYYY-MM-DD", "LIVE_CHECK_REQUIRED", "UNKNOWN", 'TypeName="self"', 'TypeName="research"'), (r"v1\s*(?:→|->)\s*v2",)),
+            (("skills", "kit-research", "references", "competitive-and-voc.md"), (">3m", ">12m", ">24m"), (r"v1\s*(?:→|->)\s*v2",)),
+            (("skills", "kit-brainstorm", "SKILL.md"), ("<=3m", 'TypeName="self"', 'TypeName="research"', "LIVE_CHECK_REQUIRED", "UNKNOWN"), ()),
+        ]
+        en_exact_specs = [
+            (("rules", "00-core-guardrails.md"), ("Live Source Over Training Memory",)),
+            (("rules", "02-code-debug-and-critic.md"), ("External API Live-Contract, Dependency & Negative-Contract Pre-Check", "# optional; required when touching external APIs/SDKs")),
+            (("rules", "30-domain-business-rigor.md"), ("Product Evolution & Changelog Check",)),
+            (("agents", "code-critic.md"), ("External API/SDK Freshness Audit", "missing live-contract verification on `S1` external API diffs")),
+            (("agents", "business-critic.md"), ("product-evolution / changelog", "training-weight snapshots")),
+            (("skills", "kit-roles", "references", "spec-architect.md"), ("Live External API, SDK & Product-Evolution Verification",)),
+            (("skills", "kit-roles", "references", "code-researcher.md"), ("instead of filling gaps from training memory",)),
+            (("skills", "kit-roles", "references", "market-researcher.md"), ("Product Evolution & Changelog Check",)),
+            (("skills", "kit-roles", "references", "business-critic.md"), ("product-evolution/changelog",)),
+            (("skills", "kit-research", "SKILL.md"), ("3-Tier Freshness & Changelog Check", "Product Evolution & Changelog check")),
+            (("skills", "kit-research", "references", "competitive-and-voc.md"), ("3-tier freshness", "changelog/product-evolution check")),
+            (("skills", "kit-brainstorm", "SKILL.md"), ("verify live external API/SDK/platform constraints",)),
+        ]
+        ru_exact_specs = [
+            (("rules", "02-code-debug-and-critic.md"), ("# опционально; обязательно при работе с внешними API/SDK",)),
+        ]
+        banned_client_re = re.compile(
+            r"\b(?:polymarket|deepview|stakan|chatguard|baileys|symmetry|attestor|sigma|gil-cg|voicetraining|tonlivo)\b",
+            re.IGNORECASE,
+        )
+        old_stale_patterns = (
+            re.compile(r">12m`?\s*SaaS pricing/features", re.IGNORECASE),
+            re.compile(r">12\s*мес\.`?\s*для цен и фич SaaS", re.IGNORECASE),
+        )
+
+        for rel_parts, tokens, regexes in universal_specs:
+            for prefix in ((), ("ru",)):
+                fpath, src = self._read(*prefix, *rel_parts)
+                for tok in tokens:
+                    self.assertIn(tok, src, f"Missing '{tok}' in {fpath}")
+                for pat in regexes:
+                    self.assertRegex(src, pat, f"Missing pattern /{pat}/ in {fpath}")
+                self.assertIsNone(banned_client_re.search(src), f"OSS sterility violation in {fpath}")
+                for pat in TestV320BusinessSuiteContract.OSS_LEAK_PATTERNS:
+                    m = pat.search(src)
+                    self.assertIsNone(m, f"Potential OSS leakage '{m.group(0) if m else ''}' in {fpath}")
+
+        for rel_parts, tokens in en_exact_specs:
+            fpath, src = self._read(*rel_parts)
+            for tok in tokens:
+                self.assertIn(tok, src, f"Missing EN anchor '{tok}' in {fpath}")
+
+        for rel_parts, tokens in ru_exact_specs:
+            fpath, src = self._read("ru", *rel_parts)
+            for tok in tokens:
+                self.assertIn(tok, src, f"Missing RU anchor '{tok}' in {fpath}")
+
+        for prefix in ((), ("ru",)):
+            fpath, src = self._read(*prefix, "skills", "kit-research", "references", "competitive-and-voc.md")
+            for pat in old_stale_patterns:
+                self.assertIsNone(pat.search(src), f"Obsolete freshness rule /{pat.pattern}/ still present in {fpath}")
 
 
 if __name__ == "__main__":

@@ -20,7 +20,7 @@ Include direct rivals, indirect substitutes, and the **status quo** (spreadsheet
 | **Win / Loss Trigger** | Why buyers pick / leave | ... | ... | ... |
 | **Source URL & Date** | `<primary URL> (YYYY-MM-DD)` | ... | ... | Internal spec |
 
-*Rules*: Flag secondary summaries (G2/review roundups) as secondary; verify pricing and technical limits on official docs/pricing pages. Mark stale sources (`>12m` SaaS pricing/features).
+*Rules*: Flag secondary summaries (G2/review roundups) as secondary; verify pricing and technical limits on official docs/pricing pages and run a changelog/product-evolution check (releases, API v1→v2 migrations, rebrands, shutdowns). Mark stale sources by 3-tier freshness (`>3m` live pricing/features/APIs, `>12m` benchmarks/SaaS stats, `>24m` macro).
 
 ---
 

@@ -9,7 +9,8 @@ Turn open-ended market, pricing, competitor, and Voice-of-Customer (VoC) questio
 
 ## Mandatory Operating Guardrails (`🔴`)
 - **Rigor Rules Boot**: Honor `rules/30-domain-business-rigor.md` and `rules/03-analytical-forensics.md` (`### Visible Self-Check` + Hypothesis Ledger §6) on every deliverable.
-- **Provenance Tags**: Tag every material fact as **`[VERIFIED]`** (URL + date / raw export), **`[ESTIMATED]`** (formula + proxy), or **`[ASSUMED]`** (rationale + Bear/Base/Bull range). Zero invented market statistics or unverified snippet citations — open and read source bodies. Search-result snippets without opening/reading the primary page body MUST be tagged **`[ESTIMATED]`** or **`UNKNOWN — requires primary source verification`**, NEVER **`[VERIFIED]`**.
+- **Provenance Tags**: Tag every material fact as **`[VERIFIED]`** (URL + date / raw export; live check `[Verified Live YYYY-MM-DD]`), **`[ESTIMATED]`** (formula + proxy), or **`[ASSUMED]`** (rationale + Bear/Base/Bull range). Zero invented market statistics or unverified snippet citations — open and read source bodies (offline `TypeName="research"` emits `LIVE_CHECK_REQUIRED`). Search-result snippets without opening/reading the primary page body MUST be tagged **`[ESTIMATED]`** or **`UNKNOWN — requires primary source verification`**, NEVER **`[VERIFIED]`**.
+- **3-Tier Freshness & Changelog Check (`30` §1)**: Live/product/API/pricing state `<=3m` (check recent changelogs, API v1→v2 migrations, acquisitions, shutdowns); stats/benchmarks/regs `<=6–12m` (`>12m` stale); macro reports `<=24m` (`>24m` stale).
 - **Deterministic Sizing**: Run `<mpm-scripts>/mpm-py <mpm-scripts>/business_calc.py tam-sam-som` for all market-sizing math — never do mental arithmetic.
 - **Confidentiality & OSS Sterility**: Honor `.agents/rules/11-*` if present; redact customer PII from VoC quotes; keep reusable templates free of secrets, personal paths, or client names.
 
@@ -40,9 +41,9 @@ Split independent research tracks cleanly (via parallel `market-researcher` suba
 | Track | Scope & Required Artifacts | Primary Tooling |
 |---|---|---|
 | **T1 — Market & Sizing** | Define account universe + ACV; run `business_calc.py tam-sam-som`; pull `1–2` credible top-down benchmarks to cross-check delta | `search_web` + `business_calc.py` |
-| **T2 — Competitors & Pricing** | Direct/indirect/status-quo alternatives; Pricing Teardown table (value metric, tiers, gates, annual discount, hidden fees) | `search_web` + primary pricing pages |
+| **T2 — Competitors & Pricing** | Direct/indirect/status-quo alternatives; Product Evolution & Changelog check (`<=3m`: releases, API v1→v2 migrations, rebrands, shutdowns); Pricing Teardown table (value metric, tiers, gates, annual discount, hidden fees) | `search_web` + primary pricing pages |
 | **T3 — VoC & Win/Loss** | Recency-tagged reviews, forums, support tickets, sales notes; PII-redacted quotes clustered by JTBD & switching trigger | `search_web` + local exports |
-| **T4 — Macro / Regulatory** | Category tailwinds, compliance barriers, platform/API lock-in risk, buyer budget cycles (`>24m` data flagged stale) | Primary filings / official docs |
+| **T4 — Macro / Regulatory** | Category tailwinds, compliance barriers (`<=6–12m`), platform/API lock-in & breaking-change risk (`<=3m`), buyer budget cycles (`<=24m`; `>24m` data flagged stale) | Primary filings / official docs |
 
 *(Cap web sweeps per track; read primary bodies rather than SEO listicle headlines.)*
 

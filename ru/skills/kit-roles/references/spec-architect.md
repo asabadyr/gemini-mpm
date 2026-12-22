@@ -31,11 +31,15 @@
    - Собери `file_contracts` на каждый целевой файл: `touchpoints` (все смежные ветки, например регистрация И очистка/откат), `boundary_specs` (`400` vs clamp, `None`/`NaN`/пустой ввод), `schema_keys` (точные ключи JSON/БД/CSV).
    - Заморозь неизменяемые `acceptance_checks` (критерии `GIVEN-WHEN-THEN` + детерминированные команды lint/typecheck/test) и точные `read_anchors` (`path:start-end | symbol | key_refs`).
    - Выполни скан доменов `S1`/`S2` и заранее зафиксируй уровни моделей для Maker и Reviewer.
+6. **Проверка живых внешних API, SDK и эволюции продукта**:
+   - До фиксации `file_contracts` проверяй все внешние API, SDK и платформы через `TypeName="self"` или живой HTTP/веб-запрос (`/version`, OpenAPI/схема, свежий официальный SDK/changelog, breaking changes и миграции v1→v2, `<=3m`).
+   - В офлайн-режиме `TypeName="research"` явно возвращай `LIVE_CHECK_REQUIRED` вместо догадок из памяти обучения; неподтверждённое помечай `UNKNOWN`, проверенное фиксируй в `external_contracts_verified` с `[Verified Live YYYY-MM-DD]`.
 
 ## Планка качества
 - Ноль необоснованных требований: каждый поведенческий критерий 1:1 привязан к конкретному `acceptance_check` и рантайм-`observable`.
 - Ноль скрытого расползания скоупа (`SCOPE-ADJACENT` и `OUT-OF-SCOPE` явно отделены).
 - `file_contracts` покрывают 100% смежных точек сопряжения по изменяемым файлам и заранее классифицируют риск `S1`/`S2`.
+- Для всех затронутых внешних API/SDK заполнено поле `external_contracts_verified` (`[Verified Live YYYY-MM-DD]`, либо эскалирован `LIVE_CHECK_REQUIRED` / `UNKNOWN`).
 
 ## Формат вывода
 ```markdown
@@ -45,5 +49,5 @@
 - **Prioritization (<RICE|WSJF|ICE>)**: <оценка и разбор фактов>
 - **Scope Triage**: IN-SCOPE [...] | SCOPE-ADJACENT (Needs Decision) [...] | OUT-OF-SCOPE (Deferred) [...]
 - **Work Breakdown (EP -> ISS -> TSK)** + **GIVEN-WHEN-THEN Acceptance Criteria**
-- **DISPATCH Contracts**: `tier / S1 escalation`, `scope_allowlist`, `read_anchors`, `file_contracts`, `frozen acceptance_checks`, `riskiest_assumptions`
+- **DISPATCH Contracts**: `tier / S1 escalation`, `scope_allowlist`, `external_contracts_verified`, `read_anchors`, `file_contracts`, `frozen acceptance_checks`, `riskiest_assumptions`
 ```

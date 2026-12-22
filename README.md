@@ -6,7 +6,7 @@
 
 **[🇬🇧 English](README.md) | [🇷🇺 Русский](README.ru.md)**
 
-`v3.2.0` · **MIT License** · **Native PreToolUse + Stop Hooks & 0 Daemon Overhead** · **`~7.5K` Startup Tokens (`~37.4%` Budget)** · **EN + RU Editions**
+`v3.3.0` · **MIT License** · **Native PreToolUse + Stop Hooks & 0 Daemon Overhead** · **`~7.5K` Startup Tokens (`~37.4%` Budget)** · **EN + RU Editions**
 
 ---
 
@@ -950,6 +950,11 @@ gemini-mpm/
 ## 10. Changelog
 
 > **Changelog Policy**: This Changelog records **MAJOR (`X.0.0`)** and **MINOR (`x.Y.0`)** milestones from tagged releases only. Single bugfixes and **PATCH (`x.y.Z`, `Z > 0`)** releases are excluded.
+
+### `v3.3.0` — Live Source & Freshness Gate, Greenfield Bootstrap & Hardened Shell/Stop Guards
+- **Live Source & Freshness Gate (`rules/{00,02,30}`, `agents/{code-critic,business-critic}`, `kit-roles`, `kit-research`, `kit-brainstorm`)**: Bans relying on training memory or outdated vendored copies for external API contracts, SDK versions, pricing, market stats, or product state. Adds `external_contracts_verified` (`[Verified Live YYYY-MM-DD]`) to HSDF / `spec-architect` / `code-critic` (`HIGH` `BLOCK` on unverified `S1` external APIs), `LIVE_CHECK_REQUIRED` for offline `TypeName="research"` subagents, a 3-tier volatility freshness table (`<=3m` live APIs/SDKs/pricing/features, `<=6–12m` benchmarks/regs, `<=24m` macro), and mandatory **Product Evolution & Changelog Checks** (`v1→v2`, shutdowns, rebrands) across EN + RU.
+- **Greenfield `/kit-bootstrap --greenfield` & `TypeName="self"` Research Routing**: Empty non-git folders with no instruction files auto-switch to `--greenfield` (`--migrate` takes precedence), routing web/market discovery to network-capable `TypeName="self"` workers instead of offline `TypeName="research"` and banning `[VERIFIED]` on raw search snippets.
+- **Hardened `Stop` Hook, Watchdog & Shell Substitution Guard (`178` tests)**: Adds non-`/swarm` `dangling_question` Stop guard (`stop_guard_checks.py`, linear-time regexes) and `raw_dump`/post-alert stall guards; adds per-line JSONL offsets, `transcript_full.jsonl` lookup before `exit 11`, and parent-retirement pre-checks (`watch_transcript_io.py`); handles nested `$(...)`/`${...}` in double quotes (`shell_tokens.py`) and recursively audits command substitutions & unquoted heredocs in linear time (`shell_scan_ops.py`, `shell_subst_guard.py`).
 
 ### `v3.2.0` — Go-To-Market, Client Success, Track 7 Orchestration & Business `--deep-kb`
 - **On-Demand `/kit-gtm` & `/kit-clients` Skills (`skills/kit-{gtm,clients}/`)**: Adds auto-triggered and manual 4-phase commercial workflows — `/kit-gtm` (ICP/Anti-ICP tiering, Messaging Pyramid, `ICE`/`RICE` experiments, `business_calc.py` GM-adjusted payback, `MEDDPICC`/`BANT` pipeline, 4-week launch + optional Zoho CRM/Bigin/HubSpot/Canva/Docs/Sheets bridges) and `/kit-clients` (30/60/90 `TTFV` onboarding, `Green`/`Yellow`/`Red` Health Score, Churn Save Play, Value QBR, `Scope-Guard`/Change Order, `business_calc.py` `NDR`, `.agents/rules/11-*` PII guard + optional Zoho CRM/Bigin/Atlassian/Any.do/Docs/Sheets bridges), both gated by `business-critic` (`VERDICT: APPROVE`).

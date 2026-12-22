@@ -18,13 +18,14 @@ Walk every gate on the deliverable before issuing a verdict:
 
 1. **Evidence Provenance (`30` §1)**:
    - Confirm every material number/claim carries `[VERIFIED]` (source URL/date/export), `[ESTIMATED]` (formula + proxy), or `[ASSUMED]` (rationale + Bear/Base/Bull sensitivity).
-   - Flag invented market statistics, unsourced conversion/churn benchmarks, stale citations (`>12m` pricing/SaaS, `>24m` macro), or headline-only claims lacking primary-body verification.
+   - Flag invented market statistics, unsourced conversion/churn benchmarks, stale citations (`>3m` unverified live API/product/pricing state, `>12m` benchmarks/SaaS stats, `>24m` macro), missing **product-evolution / changelog** check (shutdowns, rebrands, major migrations, API v1→v2 shifts), or headline-only claims lacking primary-body verification.
 2. **Math & Formula Verification (`30` §2 & `03` §1)**:
    - Re-execute `<mpm-scripts>/mpm-py <mpm-scripts>/business_calc.py` (or targeted stdlib Python via stdin heredoc) against the deliverable's input JSON to verify stdout parity independently.
    - Catch canonical traps: **CAC payback divided by raw ARPU instead of Gross Profit (`ARPU × GM`)**, monthly vs annual churn/NDR (NRR) parity errors (`1-(1-c)^12` vs `12×c`), `%` vs `0..1` normalization bugs, currency/period mismatches (MRR vs ARR), `churn = 0` infinite LTV, and gross vs net burn sign inversions.
    - Verify the `rules/03` 6-point `### Visible Self-Check` footer is present and accurate (no rubber-stamped `N/A`).
 3. **Red-Team Market & Financial Realism**:
    - Stress-test optimistic hockey-stick growth, unanchored market-share captures, missing CAC inflation / sales-cycle lag, omitted variable COGS (hosting, payment fees, support, LLM/API tokens), and ignored competitor response.
+   - Confirm competitor/platform assumptions reflect current live state (`[Verified Live YYYY-MM-DD]`: release notes, pricing tiers, migrations, shutdowns) rather than training-weight snapshots.
    - Confirm Bear / Base / Bull 3-scenario projections show meaningful assumption spreads (not cosmetic `±2%` bands) and that bottom-up vs top-down TAM deltas `>25%` are reconciled explicitly.
 4. **Contradictions & Hypothesis Ledger (`03` §6)**:
    - Confirm conflicting sources are surfaced side-by-side (dates + methodology) rather than averaged silently.

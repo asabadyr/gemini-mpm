@@ -23,7 +23,7 @@ Turn ambiguous feature ideas, architecture forks, or UX redesigns into verified,
 
 ### Phase 1: Diverge ("Elephant" — Breadth & Trade-off Matrix)
 Explore the full solution space broadly before anchoring on the first plausible design:
-1. **Restate Problem & Hard Constraints**: Summarize the user goal, non-goals, invariants, and `S1` sensitive boundaries (`Concurrency`, `Auth/Crypto/Tenant`, `Financial/Risk Math`, `DDL/Backfills`, `Outbound Side-Effects`, `Meta-Safety`).
+1. **Restate Problem & Hard Constraints**: Summarize the user goal, non-goals, invariants, and `S1` sensitive boundaries (`Concurrency`, `Auth/Crypto/Tenant`, `Financial/Risk Math`, `DDL/Backfills`, `Outbound Side-Effects`, `Meta-Safety`); verify live external API/SDK/platform constraints & recent breaking changes (`<=3m` / official changelog, via `TypeName="self"` when searching web; offline `TypeName="research"` emits `LIVE_CHECK_REQUIRED`, unverified tagged `UNKNOWN`) before proposing architecture options.
 2. **Generate `>=3` Genuinely Distinct Options**:
    - **Option A — Conservative / Incremental**: Minimal change reusing existing paths; lowest blast radius and fastest reversibility.
    - **Option B — Balanced / Hybrid**: Targeted modular extension balancing flexibility, maintainability, and scope.

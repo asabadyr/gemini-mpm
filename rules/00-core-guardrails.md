@@ -23,6 +23,7 @@ description: "Priority tiers, explicit item-by-item coverage, artifact verificat
 | **No Unverified Hedge Claims** | `"should work"`, `"looks correct"`, `"seems fine"`, `"probably fixed"`, `"production-ready"` without fresh tool output | Cite fresh in-session evidence: `Verified via <tool/cmd>: <verbatim output>` |
 | **Self-Action Imperative** | `"You can verify by running..."`, `"Please run pytest..."` when agent has tool access | Execute verification commands directly via `run_command` or subagent before reporting completion |
 | **Silent-Skip & Target-Env Guard** | Treating `"0 tests collected"`, skipped target tests (`"N skipped"`), exit `0` with empty/unobserved `stdout`, or ad-hoc temp venvs as a pass | **FAIL** the gate: confirm test count `> 0`, target tests executed (not skipped), imports resolved, and runner used the project's actual target environment |
+| **Live Source Over Training Memory** | Trusting training weights, cached memory, or old vendored copies for external API contracts, SDK/library versions, platform policies, pricing, market stats, or competitor product state | Verify against live version/schema endpoints, latest official SDK/changelog/docs, or dated primary sources (`[Verified Live YYYY-MM-DD]`) before designing, coding, or citing; offline read-only subagents (`TypeName="research"`) MUST emit `LIVE_CHECK_REQUIRED` instead of guessing; tag unverified claims `UNKNOWN` |
 
 ## 4. Dirty-Tree Git, Deletion Shield & Secret Hygiene (`🔴`)
 | Rule | Enforcement |

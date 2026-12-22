@@ -51,6 +51,7 @@ Effort: Low | Medium | High
 task: "<цель в 1 предложение>"
 scope_allowlist: ["exact/path/file1.ts", "exact/path/file1.test.ts"]
 knowledge_refs: ["exact/path/GEMINI.md", ".agents/knowledge/00-INDEX.md", ".agents/knowledge/memories.md"]
+external_contracts_verified: ["<сервис/sdk: живой endpoint или URL официальной доки @ версия (YYYY-MM-DD)>"] # опционально; обязательно при работе с внешними API/SDK
 read_anchors: ["exact/path/file1.ts:120-180 | Symbol | callers/callees"]
 file_contracts:
   - path: "exact/path/file1.ts"
@@ -74,7 +75,7 @@ context: |
 2. **Anti-Facade Check**: 0 захардкоженных вердиктов или бутафорских метрик в отчётах и скриптах.
 3. **Frozen Gate Execution**: дословно прогнать `acceptance_checks` (`>0` тестов, 0 тихих skip, lint/typecheck PASS; запрещено ослаблять проверки).
 4. **Background Task Drain и `JUSTIFICATION_CHECK` (`🔴`)**: до `send_message` вызвать `manage_task(Action="list")` и `kill` для всех оставшихся не-демон задач во избежание `waiting_for_dependents`. При `JUSTIFICATION_CHECK` ответь `<=5` строк через `send_message` (**0 новых чтений/правок/команд**); до сна в Mode 3 / `PROMOTE_MAKER` Оркестратор проверяет живой `--checkpoint`-вотчдог в `manage_task(list)`.
-5. **Предпроверка зависимостей, lock-файлов и негативных контрактов**: при добавлении/обновлении зависимостей или изменении публичных API до передачи Checker проверь паритет хэшей/версий манифеста и lock-файла, защиту от тайпсквоттинга и опасных install-хуков, аудит уязвимостей (`pip-audit` / `npm audit` / `cargo audit` / `govulncheck` при наличии) и Матрицу негативных API-контрактов из `rules/20` (`400/422`, `401/403`, `404`, `409`, ограниченный таймаут/rate-limit с нулевой частичной мутацией состояния).
+5. **Проверка живых контрактов внешних API (`Live-Contract`), зависимостей, lock-файлов и негативных контрактов**: до ТЗ, реализации или правки клиента внешнего HTTP/WS/RPC/блокчейн-API, webhook, схемы auth/подписи или нового/обновлённого SDK проверь **(a)** живой endpoint версии/схемы (если доступен: `/version`, OpenAPI/GraphQL, официальный статус), **(b)** свежий официальный SDK/релиз/changelog (версия протокола, формат подписи/auth, депрекации, breaking changes — никогда не память обучения!), **(c)** соответствие lockfile и актуального upstream changelog, зафиксировав `[Verified Live YYYY-MM-DD]` в `external_contracts_verified` (офлайн-`TypeName="research"` выдаёт `LIVE_CHECK_REQUIRED`, неподтверждённое — `UNKNOWN`). При добавлении/обновлении зависимостей или изменении публичных API до передачи Checker проверь паритет хэшей/версий манифеста и lock-файла, защиту от тайпсквоттинга и опасных install-хуков, аудит уязвимостей (`pip-audit` / `npm audit` / `cargo audit` / `govulncheck` при наличии) и Матрицу негативных API-контрактов из `rules/20` (`400/422`, `401/403`, `404`, `409`, ограниченный таймаут/rate-limit с нулевой частичной мутацией состояния).
 
 ## 3. Систематический 5-фазный шлюз отладки (`🔴`)
 | Фаза | Обязательное действие | Запрещённый анти-паттерн |

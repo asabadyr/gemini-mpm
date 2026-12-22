@@ -6,7 +6,7 @@
 
 **[🇬🇧 English](README.md) | [🇷🇺 Русский](README.ru.md)**
 
-`v3.2.0` · **Лицензия MIT** · **Нативные PreToolUse + Stop хуки и 0 строк внешних CLI-обёрток** · **Стартовый бюджет `~7.5K` токенов Ур. 1 (`~37.4%` лимита `20K`)** · **Редакции EN + RU**
+`v3.3.0` · **Лицензия MIT** · **Нативные PreToolUse + Stop хуки и 0 строк внешних CLI-обёрток** · **Стартовый бюджет `~7.5K` токенов Ур. 1 (`~37.4%` лимита `20K`)** · **Редакции EN + RU**
 
 ---
 
@@ -950,6 +950,11 @@ gemini-mpm/
 ## 10. История изменений (Changelog)
 
 > **Политика Changelog**: в истории изменений фиксируются только **MAJOR (`X.0.0`)** и **MINOR (`x.Y.0`)** вехи по реальным git-тегам. Единичные багфиксы и **PATCH-релизы (`x.y.Z`, `Z > 0`)** в список не включаются.
+
+### `v3.3.0` — Шлюз живых источников (Live Source & Freshness Gate), `--greenfield` и усиленные гарды шелла/`Stop`/вотчдога
+- **Шлюз живых источников (`rules/{00,02,30}`, `agents/{code-critic,business-critic}`, `kit-roles`, `kit-research`, `kit-brainstorm`)**: запрет опираться на память обучения и старые вендорные копии для внешних API, версий SDK, цен, статистики и состояния продуктов. Добавлены `external_contracts_verified` (`[Verified Live YYYY-MM-DD]`) в HSDF / `spec-architect` / `code-critic` (`HIGH` `BLOCK` для непроверенных `S1` внешних API), сигнал `LIVE_CHECK_REQUIRED` для офлайн-субагентов `TypeName="research"`, 3-уровневая матрица свежести (`<=3m` API/SDK/цены/фичи, `<=6–12m` бенчмарки/регуляторика, `<=24m` макро) и обязательная проверка эволюции продукта/changelog (`v1→v2`, закрытия, ребрендинги) в EN и RU.
+- **Режим `/kit-bootstrap --greenfield` и маршрутизация `TypeName="self"`**: пустые папки без `.git` и файлов инструкций авто-переключаются в `--greenfield` (при приоритете `--migrate`), направляя веб-исследования в сетевых субагентов `TypeName="self"` вместо офлайн-`TypeName="research"` и запрещая тег `[VERIFIED]` по сырым сниппетам.
+- **Усиление `Stop`-хука, вотчдога и парсера шелла (`178` тестов)**: добавлены non-`/swarm` гарды `dangling_question` (`stop_guard_checks.py`, линейные regex) и `raw_dump`/post-alert; построчные смещения JSONL, дочитывание `transcript_full.jsonl` до `exit 11` и пред-проверка завершённых детей (`watch_transcript_io.py`); атомарный разбор вложенных `$(...)`/`${...}` в двойных кавычках (`shell_tokens.py`) и линейная рекурсивная проверка подстановок и unquoted heredoc (`shell_scan_ops.py`, `shell_subst_guard.py`).
 
 ### `v3.2.0` — Go-To-Market, Клиентский успех, оркестрация Трека 7 и бизнес-`--deep-kb`
 - **Скиллы `/kit-gtm` и `/kit-clients` (`skills/kit-{gtm,clients}/`)**: авто-активируемые и ручные 4-фазные коммерческие воркфлоу — `/kit-gtm` (ICP/Anti-ICP, пирамида сообщений, эксперименты `ICE`/`RICE`, GM-окупаемость CAC в `business_calc.py`, воронка `MEDDPICC`/`BANT`, 4-недельный запуск + опциональные мосты Zoho CRM/Bigin/HubSpot/Canva/Docs/Sheets) и `/kit-clients` (онбординг 30/60/90 с `TTFV`, `Account Health Score` `Green`/`Yellow`/`Red`, `Save-Play`, QBR, `Scope-Guard`/Change Order, расчёт `NDR` через `business_calc.py`, защита `.agents/rules/11-*` и ПДн + опциональные мосты Zoho CRM/Bigin/Atlassian/Any.do/Docs/Sheets) со шлюзом `business-critic` (`VERDICT: APPROVE`).

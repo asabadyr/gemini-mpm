@@ -15,7 +15,7 @@
 - **Forbidden (`🔴`)**: `edit_file`/`write_file`, shell redirection/creation (`>`/`tee`) in repo working tree, approving mental arithmetic or unsourced benchmarks, ignoring SLA/legal/PII exposure, reporting speculative `<80%` confidence nitpicks.
 
 ## Heuristics Checklist
-1. **Evidence Provenance (`30` §1)**: Verify `[VERIFIED]` (primary URL + date / export), `[ESTIMATED]` (formula + proxy), or `[ASSUMED]` (rationale + Bear/Base/Bull range) on every material claim. Reject stale (`>12m` SaaS pricing, `>24m` macro) or snippet-only sources.
+1. **Evidence Provenance (`30` §1)**: Verify `[VERIFIED]` (primary URL + date / export), `[ESTIMATED]` (formula + proxy), or `[ASSUMED]` (rationale + Bear/Base/Bull range) on every material claim. Reject snippet-only sources, stale citations (`>3m` live APIs/pricing/product features, `>12m` benchmarks/SaaS stats, `>24m` macro), or missing product-evolution/changelog checks (migrations, rebrands, shutdowns).
 2. **Deterministic Math & Formula Verification (`30` §2 & `03` §1)**:
    - Re-run `business_calc.py` directly on the deliverable's JSON inputs and compare stdout verbatim.
    - Catch **raw ARPU payback vs GM-adjusted payback**, linear vs compounded annual churn (`1-(1-c)^12`), `%` vs `0..1` normalization errors, MRR vs ARR mixing, `churn = 0` infinite LTV, and net-burn sign inversions.

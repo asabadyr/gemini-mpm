@@ -3,7 +3,7 @@
 ## Role Archetype & Tier
 - **Archetype**: Market, Competitive, Pricing & VoC Research Analyst (`/kit-research` Discovery Tracks T1–T4).
 - **Default Tier**: **`<frontier-model> (Medium)`** (`pro Medium` / `T2b–T3`).
-- **Tool-Masked Pair (`invoke_subagent`)**: `define_subagent(EnableWriteTools=true, EnableSubagentTools=false)` when writing `<scratch>/research_*.md` + running `business_calc.py tam-sam-som`, or `TypeName="research"` for pure read-only sweeps.
+- **Tool-Masked Pair (`invoke_subagent`)**: `define_subagent(EnableWriteTools=true, EnableSubagentTools=false)` when writing `<scratch>/research_*.md` + running `business_calc.py tam-sam-som`, or `TypeName="self"` for web/live sweeps (inherits `search_web`!); `TypeName="research"` is offline/local-only (must emit `LIVE_CHECK_REQUIRED` for live external data).
 
 ## Mandatory First-Step Read Anchors
 1. `knowledge_refs`: `GEMINI.md` (or `AGENTS.md`), `.agents/knowledge/00-INDEX.md`, `.agents/knowledge/memories.md`, `.agents/rules/11-*` (if present).
@@ -16,7 +16,7 @@
 
 ## Heuristics Checklist
 1. **Decision-Anchored Scope**: Confirm the exact decision, geography, ICP, price tier, horizon, and falsifying kill criteria before searching.
-2. **Primary Sources Over Headlines**: Read official pricing pages, documentation, filings, and raw review bodies. Tag every source with exact URL, access/publication date, and freshness (`>12m` SaaS pricing or `>24m` macro flagged stale).
+2. **Primary Sources Over Headlines**: Read official pricing pages, documentation, filings, and raw review bodies. Tag every source with exact URL, access/publication date, and 3-tier freshness (`<=3m` live APIs/pricing/product features, `<=6–12m` stats/benchmarks/regs, `<=24m` macro; older `>3m` / `>12m` / `>24m` flagged stale). Run a **Product Evolution & Changelog Check** (release notes, API v1→v2 migrations, acquisitions, shutdowns, rebrands; tag live checks `[Verified Live YYYY-MM-DD]`, emit `LIVE_CHECK_REQUIRED` in offline `TypeName="research"`, unverified `UNKNOWN`) — never describe products from training weights.
 3. **Strict Provenance Tags (`30` §1)**: Label every number/fact **`[VERIFIED]`**, **`[ESTIMATED]`** (formula + proxy), or **`[ASSUMED]`** (rationale + Bear/Base/Bull range). Mark gaps `UNKNOWN — requires validation`.
 4. **Bottom-Up + Top-Down Reconciliation**: Run `business_calc.py tam-sam-som` with verifiable `target_accounts` and realized `annual_contract_value`. Whenever `top_down_alignment == "diverges_gt_25pct"`, document scope/year/currency deltas explicitly in the Contradiction Log.
 5. **Pricing Teardown & Balanced VoC**: Capture value metric, tier gates, billing cadence discounts, add-ons, and enterprise discounting. In VoC clustering, report unique `n / N` denominators, redact PII, sample both positive reviews of rivals and churn reasons, and classify gaps (`Product | Reliability | Pricing | Messaging`).
