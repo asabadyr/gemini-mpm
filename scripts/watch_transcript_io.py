@@ -30,6 +30,45 @@ BG_GENERIC_CLOSED_PATTERNS = (
 )
 _FULL_TAIL_BYTES = 2 * 1024 * 1024
 _TRUNCATED_SUFFIX_RE = re.compile(r"\n<truncated \d+ bytes>$")
+_MAX_PROGRESS_MSG_LEN = 240
+_FINAL_VERDICT_RE = re.compile(
+    r"(?:^|[^A-Za-z0-9])(?:DONE|APPROV(?:E|ED)|BLOCK(?:ED)?|WARN(?:ING)?|"
+    r"COMPLET(?:E|ED)|FINISHED|FINAL(?:\s+REPORT)?|PASS(?:ED)?|FAIL(?:ED)?|ERRORS?|"
+    r"LGTM|READY\s+(?:TO\s+MERGE|FOR\s+REVIEW)|SHIP\s+IT|WRAPPED\s+UP|"
+    r"ALL\s+CHECKS\s+GREEN|ZERO\s+DEFECTS)(?:$|[^A-Za-z0-9])"
+    r"|(?:^|[^A-Za-z0-9])VERDICT\s*:",
+    re.IGNORECASE,
+)
+_BENIGN_PROGRESS_PHRASE_RE = re.compile(
+    r"\b(?:0\s+errors?|error\s+handling|phase\s+\d+\s+complete|done\s+uploading)\b",
+    re.IGNORECASE,
+)
+_PROGRESS_MARKER_RE = re.compile(
+    r"^(?:[\s#*\[`_>]+)?(?:"
+    r"(?:TARBALL_UPLOADED|BUILD_STARTED|IN_PROGRESS|WAITING_FOR_TASK)(?![A-Za-z0-9_])"
+    r"|STATUS:\s*(?:PROGRESS|RUNNING)(?![A-Za-z0-9_])"
+    r"|MILESTONE:|PROGRESS:|CHECKPOINT:"
+    r")",
+    re.IGNORECASE,
+)
+
+
+def is_progress_only_message(raw_msg: Any) -> bool:
+    """Return True for a concise single-line progress marker with no final verdict."""
+    if isinstance(raw_msg, str) and "\n<truncated " in raw_msg:
+        return False
+    msg = str(decode_tool_arg(raw_msg) or "").strip()
+    if not msg or len(msg) > _MAX_PROGRESS_MSG_LEN or "\n" in msg or "\r" in msg:
+        return False
+    if not _PROGRESS_MARKER_RE.match(msg):
+        return False
+    return not _FINAL_VERDICT_RE.search(_BENIGN_PROGRESS_PHRASE_RE.sub("", msg))
+
+
+def count_read_file_only_calls(tool_calls: List[Dict[str, Any]]) -> int:
+    """Return read_file count when all non-update_focus calls in a turn are read_file, else 0."""
+    non_focus = [c.get("name") for c in tool_calls if c.get("name") != "update_focus"]
+    return len(non_focus) if non_focus and all(name == "read_file" for name in non_focus) else 0
 
 
 def decode_tool_arg(val: Any) -> Any:

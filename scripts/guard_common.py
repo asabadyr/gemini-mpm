@@ -9,7 +9,7 @@ import re
 import subprocess
 import sys
 import tempfile
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 _SCRIPTS_DIR = os.path.abspath(os.path.dirname(__file__))
 if _SCRIPTS_DIR not in sys.path:
@@ -196,35 +196,74 @@ def _resolve_wrapper_long_opt(wrapper: str, opt_name: str) -> Optional[Tuple[str
     return (matches[0], table[matches[0]]) if len(matches) == 1 else None
 
 
-def _discard_var_name(raw_name: str, safe_vars: Set[str], chain_tmpdir: Optional[str], empty_tmpdir: bool = False) -> Optional[str]:
+def _taint_trap_watches(watches: List[Tuple[str, Set[str]]], tainted: Set[str], name: Optional[str] = None) -> None:
+    """Mark watched trap variable dependencies tainted for name (or all watches if None)."""
+    for _, deps in watches:
+        if name is None:
+            tainted.update(deps)
+        elif name in deps:
+            tainted.add(name)
+
+
+def _clear_safe_target(safe_vars: Set[str], on_clear: Optional[Callable[[], None]]) -> None:
+    """Clear safe_vars via on_clear callback when supplied so watched trap deps get tainted."""
+    if on_clear is not None:
+        on_clear()
+    else:
+        safe_vars.clear()
+
+
+def _discard_var_name(
+    raw_name: str, safe_vars: Set[str], chain_tmpdir: Optional[str], empty_tmpdir: bool = False,
+    on_clear: Optional[Callable[[], None]] = None, on_discard: Optional[Callable[[str], None]] = None,
+) -> Optional[str]:
     """Discard variable name (stripping [idx]/=/redirections) or clear/taint on $/backtick/locale/IFS."""
     if _has_unsafe_var_token(raw_name):
-        safe_vars.clear()
+        _clear_safe_target(safe_vars, on_clear)
         return ""
     m = _DISCARD_VAR_RE.match(raw_name)
     vname = m.group(1) if m else ""
     if vname == "IFS":
-        safe_vars.clear()
+        _clear_safe_target(safe_vars, on_clear)
         return ""
     if vname:
-        safe_vars.discard(vname)
+        on_discard(vname) if on_discard is not None else safe_vars.discard(vname)
     return ("" if empty_tmpdir else _UNSET_TMPDIR) if vname == "TMPDIR" else chain_tmpdir
 
 
-def _apply_printf_v(rest: List[str], safe_vars: Set[str], chain_tmpdir: Optional[str]) -> Optional[str]:
+def _apply_printf_v(
+    rest: List[str], safe_vars: Set[str], chain_tmpdir: Optional[str],
+    on_clear: Optional[Callable[[], None]] = None, on_discard: Optional[Callable[[str], None]] = None,
+) -> Optional[str]:
     """Discard variable names targeted by printf -v."""
     for k, arg in enumerate(rest):
         if arg == "--":
             break
         tgt = rest[k + 1] if (arg == "-v" and k + 1 < len(rest)) else (arg[2:] if arg.startswith("-v") and len(arg) > 2 else None)
         if tgt is not None:
-            chain_tmpdir = _discard_var_name(tgt, safe_vars, chain_tmpdir, empty_tmpdir=True)
+            chain_tmpdir = _discard_var_name(tgt, safe_vars, chain_tmpdir, True, on_clear, on_discard)
     return chain_tmpdir
 
 
 def _is_decl_ro_flag(cmd_word: str, arg: str) -> bool:
     """Return True when arg is a -r flag on declare/typeset/local."""
     return cmd_word in ("declare", "typeset", "local") and arg.startswith("-") and not arg.startswith("--") and "r" in arg[1:]
+
+
+def _is_decl_nameref_flag(cmd_word: str, arg: str) -> bool:
+    """Return True when arg is a -n nameref flag on declare/typeset/local (never export -n)."""
+    return cmd_word in ("declare", "typeset", "local") and arg.startswith("-") and not arg.startswith("--") and "n" in arg[1:]
+
+
+def _apply_ro_and_nameref_flags(ctx: Dict[str, Any], tok: str, raw_w: Optional[str], state: Any) -> None:
+    """Update readonly flags and fail closed on declare/typeset/local -n nameref flags."""
+    if _is_decl_ro_flag(ctx["decl_kw"], tok):
+        ctx["ro"] = True
+    if _is_decl_nameref_flag(ctx["decl_kw"], tok):
+        state.clear_safe_vars()
+        state.chain_tmpdir = ""
+    if ctx["ro"] and (raw_w != tok or not tok.startswith("-") or (tok != "--" and (len(tok) < 2 or bool(set(tok[1:]) - {"p"})))):
+        ctx["ro_bad"] = True
 
 
 def _is_ro_tmpdir_target(arg: str) -> bool:
@@ -296,8 +335,19 @@ def _step_wrapper_tmpdir(
     return nxt, new_work, bad, st[0], bool(st[1]), fail_closed
 
 
+def _step_list_flag(
+    cmd_word: str, arg: str, ro_mode: bool, safe_vars: Set[str], on_clear: Optional[Callable[[], None]],
+) -> Tuple[bool, bool]:
+    """Process one leading flag on a list/declaration builtin; return (ro_mode, cleared)."""
+    if _is_decl_nameref_flag(cmd_word, arg):
+        _clear_safe_target(safe_vars, on_clear)
+        return ro_mode, True
+    return ro_mode or _is_decl_ro_flag(cmd_word, arg), False
+
+
 def _apply_list_builtin(
     cmd_word: str, rest: List[str], safe_vars: Set[str], chain_tmpdir: Optional[str], allow_unset_tmpdir: bool = True,
+    on_clear: Optional[Callable[[], None]] = None, on_discard: Optional[Callable[[str], None]] = None,
 ) -> Tuple[Optional[str], bool]:
     """Invalidate targets of unset/read/mapfile/readarray and declaration builtins; return (tmpdir, ro_hit)."""
     empty_tmp = (cmd_word != "unset") or not (allow_unset_tmpdir and _is_valid_unset_args(rest))
@@ -306,30 +356,34 @@ def _apply_list_builtin(
         if not after_dd and arg == "--":
             after_dd = True
         elif not after_dd and (arg.startswith("-") or (is_decl and arg.startswith("+"))):
-            ro_mode = ro_mode or _is_decl_ro_flag(cmd_word, arg)
+            ro_mode, cleared = _step_list_flag(cmd_word, arg, ro_mode, safe_vars, on_clear)
+            if cleared:
+                chain_tmpdir = ""
         else:
             ro_hit = ro_hit or (ro_mode and _is_ro_tmpdir_target(arg))
-            chain_tmpdir = _discard_var_name(arg, safe_vars, chain_tmpdir, empty_tmpdir=empty_tmp)
+            chain_tmpdir = _discard_var_name(arg, safe_vars, chain_tmpdir, empty_tmp, on_clear, on_discard)
     return chain_tmpdir, ro_hit
 
 
 def _apply_builtin_mutation(
-    cmd_word: str, rest: List[str], stmt: str, safe_vars: Set[str], chain_tmpdir: Optional[str], allow_unset_tmpdir: bool = True,
+    cmd_word: str, rest: List[str], stmt: str, safe_vars: Set[str], chain_tmpdir: Optional[str],
+    allow_unset_tmpdir: bool = True, on_clear: Optional[Callable[[], None]] = None,
+    on_discard: Optional[Callable[[str], None]] = None,
 ) -> Tuple[Optional[str], bool]:
     """Invalidate safe_vars/chain_tmpdir for mutating shell builtins; return (tmpdir, ro_hit)."""
     if cmd_word in ("eval", "source", "."):
-        safe_vars.clear()
+        _clear_safe_target(safe_vars, on_clear)
         return "", True
     if cmd_word in ("unset", "read", "mapfile", "readarray") or cmd_word in _DECL_KEYWORDS:
-        return _apply_list_builtin(cmd_word, rest, safe_vars, chain_tmpdir, allow_unset_tmpdir)
+        return _apply_list_builtin(cmd_word, rest, safe_vars, chain_tmpdir, allow_unset_tmpdir, on_clear, on_discard)
     if cmd_word == "printf":
-        return _apply_printf_v(rest, safe_vars, chain_tmpdir), False
+        return _apply_printf_v(rest, safe_vars, chain_tmpdir, on_clear, on_discard), False
     if cmd_word == "let":
         for ident in re.findall(r"\b[A-Za-z_][A-Za-z0-9_]*\b", stmt):
-            chain_tmpdir = _discard_var_name(ident, safe_vars, chain_tmpdir, empty_tmpdir=True)
+            chain_tmpdir = _discard_var_name(ident, safe_vars, chain_tmpdir, True, on_clear, on_discard)
         return chain_tmpdir, False
     pos_idx = (rest.index("-p") + 1) if (cmd_word == "wait" and "-p" in rest) else _POS_BUILTIN_IDX.get(cmd_word, -1)
-    res = _discard_var_name(rest[pos_idx], safe_vars, chain_tmpdir, empty_tmpdir=True) if 0 <= pos_idx < len(rest) else chain_tmpdir
+    res = _discard_var_name(rest[pos_idx], safe_vars, chain_tmpdir, True, on_clear, on_discard) if 0 <= pos_idx < len(rest) else chain_tmpdir
     return res, False
 
 

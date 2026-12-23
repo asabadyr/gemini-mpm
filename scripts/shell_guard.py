@@ -14,22 +14,27 @@ if _SCRIPTS_DIR not in sys.path:
 from guard_common import _INVALID_WRAPPER_FLAG, _WRAPPER_LONG_OPTS, _resolve_wrapper_long_opt, _step_wrapper_tmpdir, _wrapper_env_policy, resolve_allowed_dirs  # noqa: E402, F401
 from mktemp_guard import (  # noqa: E402, F401
     DirCtx, WRAPPERS, MktempState, _ENV_ASSIGN_RE, _FLOW_KEYWORDS, _MktempVarSet, _UNSET_TMPDIR,
-    _check_mktemp_cmd_safe, _discard_var_name, _is_dir_inside_allowed,
+    _check_mktemp_cmd_safe, _discard_var_name, _is_dir_inside_allowed, _parse_trap_action,
     _is_safe_mktemp_root, _is_safe_mktemp_var_target, _slice_token, _step_mktemp_state, _unwrap_cmd_sub,
     apply_env_flag_to_tmpdir, extract_raw_words, has_outer_expansion, is_path_inside_allowed, is_raw_assign_word,
     maybe_update_tmpdir, resolve_sub_shell_tmpdir,
 )
-from shell_subst_guard import check_substitutions  # noqa: E402
+from python_inline_guard import (  # noqa: E402, F401
+    DANGEROUS_PYTHON, UNPARSEABLE_PYTHON_RE, check_python_inline, check_python_unparseable,
+)
+from shell_subst_guard import MAX_SUBST_DEPTH, check_substitutions  # noqa: E402
 from shell_tokens import (  # noqa: E402, F401
-    COMMENT_BOUNDARY_CHARS, HEREDOC_RE, ShellToken, advance_quote_state, extract_output_redir_targets, find_arith_close,
-    parse_shell_statements, parse_shell_statements_with_ops, scan_ansi_c_quote, scan_atomic_expansion, scan_balanced_pair,
-    skip_redirection_at, split_shell_statements, strip_attached_redir, strip_attached_redir_at, strip_redirection_tokens, tokenize_shell_tokens, tokenize_shell_tokens_with_state,
+    COMMENT_BOUNDARY_CHARS, HEREDOC_RE, ShellToken, _skip_redirs_loop, advance_quote_state, extract_arith_regions,
+    extract_output_redir_targets, find_arith_close, has_real_heredoc, parse_shell_statements,
+    parse_shell_statements_with_ops, scan_ansi_c_quote, scan_atomic_expansion, scan_balanced_pair,
+    skip_redirection_at, split_shell_statements, strip_attached_redir, strip_attached_redir_at,
+    strip_redirection_tokens, tokenize_shell_tokens, tokenize_shell_tokens_with_state,
 )
 _find_arith_close, _parse_shell_statements_with_ops, _scan_balanced_pair = find_arith_close, parse_shell_statements_with_ops, scan_balanced_pair
 
 SHELL_WRAPPERS = {"sh", "bash", "zsh"}
 _ALL_WRAPPERS = WRAPPERS | {"env"}
-DANGEROUS_PYTHON = ("os.remove", "os.unlink", "shutil.rmtree", ".unlink(")
+_TRAP_VAR_REF_RE = re.compile(r"\$(?:\{([A-Za-z_][A-Za-z0-9_]*)|([A-Za-z_][A-Za-z0-9_]*))")
 UNPARSEABLE_DESTRUCTIVE_GIT_RE = re.compile(
     r"(?:^|[\s;|&(])git(?:\s+-[^\s]+|\s+--[^\s=]+(?:=\S+)?)*\s+"
     r"(?:clean(?:\s|$)|reset\s+[^\n]*(?:--hard|--merge)|"
@@ -38,7 +43,6 @@ UNPARSEABLE_DESTRUCTIVE_GIT_RE = re.compile(
 )
 UNPARSEABLE_RM_RE = re.compile(r"(?:^|[\s;|&(])(?:rm|rmdir|unlink|shred)(?:\s|$)")
 UNPARSEABLE_FIND_DELETE_RE = re.compile(r"(?:^|[\s;|&(])find\b[^\n]*\s-delete(?:\s|$)")
-UNPARSEABLE_PYTHON_RE = re.compile(r"(?:^|[\s;|&(/])python[0-9.]*(?:\s|$)")
 _SHELL_VAL_FLAGS = {"-o", "+o", "-O", "+O", "--rcfile", "--init-file"}
 _GIT_VAL_FLAGS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env"}
 _WRAPPER_SHORT_VAL_FLAGS: Dict[str, Set[str]] = {
@@ -47,21 +51,6 @@ _WRAPPER_SHORT_VAL_FLAGS: Dict[str, Set[str]] = {
     "exec": set("a"),
 }
 StmtHookFn = Callable[..., Tuple[Optional[str], Optional[str]]]
-
-
-def has_real_heredoc(stmt: str) -> bool:
-    """Return True if stmt contains a real << / <<- heredoc (excluding <<< here-strings)."""
-    return any((m.start() == 0 or stmt[m.start() - 1] != "<") and not stmt.startswith("<<<", m.start()) for m in HEREDOC_RE.finditer(stmt))
-
-
-def _skip_redirs_loop(tokens: List[str], idx: int) -> int:
-    """Advance idx past zero or more consecutive unquoted redirections."""
-    while idx < len(tokens):
-        nxt = skip_redirection_at(tokens, idx)
-        if nxt == idx:
-            break
-        idx = nxt
-    return idx
 
 
 def _consume_short_flag_val(tokens: List[str], clean_tok: str, after_redir: int, short_vals: Set[str]) -> Tuple[int, Optional[str], Optional[str]]:
@@ -109,52 +98,6 @@ def _consume_wrapper_flag(tokens: List[str], idx: int, short_vals: Set[str], wra
         nxt, matched, val = _consume_short_flag_val(tokens, clean_tok, after_redir, short_vals)
         return nxt, matched, val, False
     return after_redir, None, None, False
-
-
-def _step_open_arith(stmt: str, idx: int, in_dq: bool, regions: List[str]) -> Tuple[Optional[int], bool]:
-    """Scan an opened (( or $(( at idx; return (next_idx_or_None_if_unclosed, next_active)."""
-    end, closed = find_arith_close(stmt, idx + 2)
-    if closed is not False:
-        regions.append(stmt[idx + 2 : end])
-    if closed is None:
-        return None, not in_dq
-    return (end + 2 if closed else idx + 1), False
-
-
-def _consume_active_arith(stmt: str, regions: List[str]) -> Optional[int]:
-    """Consume active unclosed arithmetic span from stmt start; return next idx or None."""
-    end, closed = find_arith_close(stmt, 0)
-    if closed is not False:
-        regions.append(stmt[:end])
-    return None if closed is None else end + (2 if closed else 1)
-
-
-def _is_arith_open_at(stmt: str, idx: int, in_sq: bool, in_dq: bool) -> bool:
-    """Return True when stmt[idx:] starts an active (( or $(( arithmetic span."""
-    return not in_sq and stmt.startswith("((", idx) and (not in_dq or (idx > 0 and stmt[idx - 1] == "$"))
-
-
-def extract_arith_regions(stmt: str, active_arith: bool) -> Tuple[List[str], bool]:
-    """Extract arithmetic (( ... )) / $(( ... )) substrings and next unclosed (( state."""
-    regions, length = [], len(stmt)
-    idx = _consume_active_arith(stmt, regions) if active_arith else 0
-    if idx is None:
-        return regions, True
-    in_sq = in_dq = escaped = False
-    while idx < length:
-        if not (escaped or in_sq or in_dq) and stmt.startswith("$'", idx):
-            end = scan_ansi_c_quote(stmt, idx)
-            idx = length if end is None else end
-            continue
-        consumed, in_sq, in_dq, escaped = advance_quote_state(stmt[idx], in_sq, in_dq, escaped)
-        if not consumed and _is_arith_open_at(stmt, idx, in_sq, in_dq):
-            nxt, next_active = _step_open_arith(stmt, idx, in_dq, regions)
-            if nxt is None:
-                return regions, next_active
-            idx = nxt
-            continue
-        idx += 1
-    return regions, False
 
 
 def _try_expand_env_split(work: List[str], idx: int, after: int, val: str, depth: int) -> Tuple[Optional[List[str]], Optional[str]]:
@@ -411,11 +354,52 @@ def check_rm_targets(args: List[str], cwd: str, allowed_dirs: List[str], brain_r
     return None, None
 
 
-def check_python_inline(tokens: List[str], raw_stmt: str, heredoc_body: str = "") -> Tuple[Optional[str], Optional[str]]:
-    """Audit python inline scripts and heredocs for deletion methods."""
-    combined = f"{raw_stmt}\n{heredoc_body}" if heredoc_body else raw_stmt
-    if os.path.basename(tokens[0]).startswith("python") and any(d in combined for d in DANGEROUS_PYTHON):
-        return "force_ask", "python_deletion"
+def _eval_in_state(
+    action: str, cwd: str, allowed_dirs: List[str], brain_root: Optional[str],
+    extra_stmt_check: Optional[StmtHookFn], state: MktempState, depth: int,
+    safe_vars: Set[str], subpath_vars: Set[str],
+) -> Tuple[Optional[str], Optional[str]]:
+    """Evaluate a trap action inside current shell TMPDIR and supplied safe var sets."""
+    return evaluate_command_line(
+        action, cwd, allowed_dirs, brain_root, extra_stmt_check, state.chain_tmpdir,
+        state.tmpdir_exported, state.allow_safe_vars, depth + 1, safe_vars, subpath_vars,
+    )
+
+
+def _eval_trap_command(
+    args: List[str], cwd: str, allowed_dirs: List[str], brain_root: Optional[str],
+    safe_vars: Set[str], extra_stmt_check: Optional[StmtHookFn], state: MktempState, depth: int,
+) -> Tuple[Optional[str], Optional[str]]:
+    """Audit trap action string with current safe bindings and watch referenced vars for TOCTOU."""
+    action, bad_flag = _parse_trap_action(args)
+    if bad_flag or (action is not None and depth >= MAX_SUBST_DEPTH):
+        return "force_ask", "parse_failure"
+    if action is None:
+        return None, None
+    init_safe, init_sub = set(safe_vars), set(getattr(safe_vars, "subpath_vars", ()))
+    dec, rk = _eval_in_state(action, cwd, allowed_dirs, brain_root, extra_stmt_check, state, depth, init_safe, init_sub)
+    if not dec and (deps := {m.group(1) or m.group(2) for m in _TRAP_VAR_REF_RE.finditer(action)} & init_safe):
+        state.trap_watches.append((action, deps))
+    return dec, rk
+
+
+def _check_tainted_traps(
+    state: MktempState, before_safe: Set[str], cwd: str, allowed_dirs: List[str],
+    brain_root: Optional[str], extra_stmt_check: Optional[StmtHookFn], depth: int,
+) -> Tuple[Optional[str], Optional[str]]:
+    """Re-evaluate registered traps if any referenced safe var was reassigned, unset, or cleared."""
+    removed = before_safe - state.safe_vars
+    if not state.trap_watches or not (removed or state.tainted_trap_vars):
+        return None, None
+    state.tainted_trap_vars |= removed
+    for action, deps in state.trap_watches:
+        if deps & state.tainted_trap_vars:
+            dec, rk = _eval_in_state(
+                action, cwd, allowed_dirs, brain_root, extra_stmt_check, state, depth,
+                state.safe_vars - state.tainted_trap_vars, state.subpath_vars - state.tainted_trap_vars,
+            )
+            if dec:
+                return dec, rk
     return None, None
 
 
@@ -434,16 +418,14 @@ def evaluate_unparseable_statement(stmt: str, heredoc_body: str = "", cwd: str =
         return "force_ask", "parse_failure"
     if UNPARSEABLE_FIND_DELETE_RE.search(stmt):
         return "force_ask", "rm_find_delete"
-    combined = f"{stmt}\n{heredoc_body}" if heredoc_body else stmt
-    if UNPARSEABLE_PYTHON_RE.search(stmt) and any(d in combined for d in DANGEROUS_PYTHON):
-        return "force_ask", "python_deletion"
-    return _check_unparseable_heredoc(stmt, cwd, allowed_dirs, brain_root)
+    dec, rk = check_python_unparseable(stmt, heredoc_body)
+    return (dec, rk) if dec else _check_unparseable_heredoc(stmt, cwd, allowed_dirs, brain_root)
 
 
 def _eval_unwrapped_command(
     stmt: str, heredoc_body: str, tokens: List[str], unwrapped: List[str], cwd: str,
     allowed_dirs: List[str], brain_root: Optional[str], safe_vars: Set[str], extra_stmt_check: Optional[StmtHookFn],
-    in_heredoc_pipe: bool = False,
+    in_heredoc_pipe: bool = False, state: Optional[MktempState] = None, _subst_depth: int = 0,
 ) -> Tuple[Optional[str], Optional[str]]:
     """Run extra hooks and command-specific safety checks on an unwrapped command."""
     base_cmd = os.path.basename(unwrapped[0]) if unwrapped else ""
@@ -461,6 +443,8 @@ def _eval_unwrapped_command(
         return check_rm_targets(unwrapped[1:], cwd, allowed_dirs, brain_root, safe_vars, raw_stmt=stmt)
     if base_cmd == "find" and any(strip_attached_redir(a) == "-delete" for a in unwrapped[1:]):
         return "force_ask", "rm_find_delete"
+    if base_cmd == "trap" and state is not None:
+        return _eval_trap_command(unwrapped[1:], cwd, allowed_dirs, brain_root, safe_vars, extra_stmt_check, state, _subst_depth)
     return check_python_inline(unwrapped, stmt, heredoc_body)
 
 
@@ -478,10 +462,14 @@ def _eval_single_statement(
     in_heredoc_pipe: bool = False, next_sep: str = "", _subst_depth: int = 0,
 ) -> Tuple[Optional[str], Optional[str], Optional[str], bool]:
     """Parse and evaluate one non-empty statement; return (dec, rk, added_var, failed)."""
+    before_safe = set(state.safe_vars)
     try:
         tokens, unclosed_exp = tokenize_shell_tokens_with_state(stmt)
     except Exception:
+        had_traps = bool(state.trap_watches)
         state.reset_on_parse_error()
+        if had_traps:
+            return "force_ask", "parse_failure", None, True
         dec, rk = evaluate_unparseable_statement(stmt, heredoc_body, cwd, allowed_dirs, brain_root)
         if not dec:
             dec, rk = check_substitutions(stmt, cwd, allowed_dirs, brain_root, extra_stmt_check, evaluate_command_line, _subst_depth, heredoc_body=heredoc_body)
@@ -491,6 +479,9 @@ def _eval_single_statement(
     if unclosed_exp:
         return "force_ask", "parse_failure", None, True
     added_var = _step_mktemp_state(stmt, tokens, cwd, allowed_dirs, brain_root, state, _LEX_OPS, next_sep)
+    dec, rk = _check_tainted_traps(state, before_safe, cwd, allowed_dirs, brain_root, extra_stmt_check, _subst_depth)
+    if dec:
+        return dec, rk, added_var, False
     child_tmp = state.effective_child_tmpdir()
     unwrapped, sub_cmd, sub_tmpdir, allow_sub_vars, fail_closed = _unwrap_command_core(
         tokens, outer_tmpdir=state.chain_tmpdir, child_tmpdir=child_tmp,
@@ -504,7 +495,7 @@ def _eval_single_statement(
         dec, rk = evaluate_command_line(sub_cmd, cwd, allowed_dirs, brain_root, extra_stmt_check, sub_tmpdir, exp_flag, allow_sub_vars, _subst_depth=_subst_depth)
     else:
         eff_vars: Set[str] = _MktempVarSet(state.safe_vars, state.subpath_vars) if allow_sub_vars else set()
-        dec, rk = _eval_unwrapped_command(stmt, heredoc_body, tokens, unwrapped, cwd, allowed_dirs, brain_root, eff_vars, extra_stmt_check, in_heredoc_pipe)
+        dec, rk = _eval_unwrapped_command(stmt, heredoc_body, tokens, unwrapped, cwd, allowed_dirs, brain_root, eff_vars, extra_stmt_check, in_heredoc_pipe, state, _subst_depth)
     if not dec:
         dec, rk = check_substitutions(stmt, cwd, allowed_dirs, brain_root, extra_stmt_check, evaluate_command_line, _subst_depth, child_tmp, None if child_tmp is None else True, heredoc_body=heredoc_body)
     return dec, rk, added_var, False
@@ -529,10 +520,15 @@ def evaluate_command_line(
     cmd_str: str, cwd: str, allowed_dirs: List[str], brain_root: Optional[str] = None,
     extra_stmt_check: Optional[StmtHookFn] = None, initial_tmpdir: Optional[str] = None,
     initial_tmpdir_exported: Optional[bool] = None, allow_mktemp_safe_vars: bool = True,
-    _subst_depth: int = 0,
+    _subst_depth: int = 0, initial_safe_vars: Optional[Set[str]] = None,
+    initial_subpath_vars: Optional[Set[str]] = None,
 ) -> Tuple[Optional[str], Optional[str]]:
     """Evaluate whole command line sequentially while tracking safe mktemp -d vars."""
     state = MktempState(initial_tmpdir, initial_tmpdir_exported, allow_mktemp_safe_vars)
+    if initial_safe_vars:
+        state.safe_vars.update(initial_safe_vars)
+    if initial_subpath_vars:
+        state.subpath_vars.update(initial_subpath_vars)
     prev_sep, pipe_hd, grp_hd, last_grp_hd = "", False, [], False
     stmts = parse_shell_statements_with_ops(cmd_str)
     for idx, (stmt, heredoc_body, sep) in enumerate(stmts):

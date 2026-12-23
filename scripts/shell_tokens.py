@@ -487,3 +487,63 @@ def extract_output_redir_targets(tokens: List[str]) -> List[str]:
             if tgt and tgt != "/dev/null" and not (bad_amp if op == ">&" else (op not in _OUTPUT_REDIR_CORES or tgt.startswith(("&", ">&")))):
                 targets.append(tgt)
     return targets
+
+
+def _step_open_arith(stmt: str, idx: int, in_dq: bool, regions: List[str]) -> Tuple[Optional[int], bool]:
+    """Scan an opened (( or $(( at idx; return (next_idx_or_None_if_unclosed, next_active)."""
+    end, closed = find_arith_close(stmt, idx + 2)
+    if closed is not False:
+        regions.append(stmt[idx + 2 : end])
+    if closed is None:
+        return None, not in_dq
+    return (end + 2 if closed else idx + 1), False
+
+
+def _consume_active_arith(stmt: str, regions: List[str]) -> Optional[int]:
+    """Consume active unclosed arithmetic span from stmt start; return next idx or None."""
+    end, closed = find_arith_close(stmt, 0)
+    if closed is not False:
+        regions.append(stmt[:end])
+    return None if closed is None else end + (2 if closed else 1)
+
+
+def _is_arith_open_at(stmt: str, idx: int, in_sq: bool, in_dq: bool) -> bool:
+    """Return True when stmt[idx:] starts an active (( or $(( arithmetic span."""
+    return not in_sq and stmt.startswith("((", idx) and (not in_dq or (idx > 0 and stmt[idx - 1] == "$"))
+
+def extract_arith_regions(stmt: str, active_arith: bool) -> Tuple[List[str], bool]:
+    """Extract arithmetic (( ... )) / $(( ... )) substrings and next unclosed (( state."""
+    regions, length = [], len(stmt)
+    idx = _consume_active_arith(stmt, regions) if active_arith else 0
+    if idx is None:
+        return regions, True
+    in_sq = in_dq = escaped = False
+    while idx < length:
+        if not (escaped or in_sq or in_dq) and stmt.startswith("$'", idx):
+            end = scan_ansi_c_quote(stmt, idx)
+            idx = length if end is None else end
+            continue
+        consumed, in_sq, in_dq, escaped = advance_quote_state(stmt[idx], in_sq, in_dq, escaped)
+        if not consumed and _is_arith_open_at(stmt, idx, in_sq, in_dq):
+            nxt, next_active = _step_open_arith(stmt, idx, in_dq, regions)
+            if nxt is None:
+                return regions, next_active
+            idx = nxt
+            continue
+        idx += 1
+    return regions, False
+
+
+def has_real_heredoc(stmt: str) -> bool:
+    """Return True if stmt contains a real << / <<- heredoc (excluding <<< here-strings)."""
+    return any((m.start() == 0 or stmt[m.start() - 1] != "<") and not stmt.startswith("<<<", m.start()) for m in HEREDOC_RE.finditer(stmt))
+
+
+def _skip_redirs_loop(tokens: List[str], idx: int) -> int:
+    """Advance idx past zero or more consecutive unquoted redirections."""
+    while idx < len(tokens):
+        nxt = skip_redirection_at(tokens, idx)
+        if nxt == idx:
+            break
+        idx = nxt
+    return idx

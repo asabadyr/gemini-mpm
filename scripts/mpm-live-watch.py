@@ -25,17 +25,19 @@ from guard_common import (  # noqa: E402
     parse_porcelain_status, resolve_allowed_dirs,
 )
 from watch_helpers import (  # noqa: E402
-    VERIFIER_CMD_RE, WC_LINE_RE, check_child_stall_alerts, classify_error,
-    compute_no_write_elapsed, detect_rewrite_loop, extract_child_transcripts,
-    extract_conv_id, extract_retired_subagents, filter_rewrite_window,
-    init_watch_checkpoint, is_foreign_task_id, is_no_write_tilt,
-    is_read_only_role_entry, is_trivial_focus_ok, load_baseline_modified,
-    match_verifier_write_targets, matches_deliverable, measure_write_size,
-    parse_iso_epoch, save_checkpoint, watcher_matches_retired,
+    MAX_SEEN_SOFT_ALERTS, VERIFIER_CMD_RE, WC_LINE_RE, build_watch_parser,
+    check_child_stall_alerts, classify_error, compute_no_write_elapsed,
+    detect_rewrite_loop, extract_child_transcripts, extract_conv_id,
+    extract_retired_subagents, filter_rewrite_window, init_watch_checkpoint,
+    is_foreign_task_id, is_no_write_tilt, is_read_only_role_entry,
+    is_trivial_focus_ok, load_baseline_modified, match_verifier_write_targets,
+    matches_deliverable, measure_write_size, parse_iso_epoch, save_checkpoint,
+    should_emit_danger_alert, watcher_matches_retired,
 )
 from watch_transcript_io import (  # noqa: E402
-    BG_TASK_START_RE, IGNORE_BG_PREFIXES, decode_tool_arg as _decode_arg,
-    extract_closed_bg_task_ids, find_closed_bg_tasks, iter_jsonl_growth,
+    BG_TASK_START_RE, IGNORE_BG_PREFIXES, count_read_file_only_calls,
+    decode_tool_arg as _decode_arg, extract_closed_bg_task_ids,
+    find_closed_bg_tasks, is_progress_only_message, iter_jsonl_growth,
     lookup_full_run_command, read_new_full_writes, strip_transcript_headers,
     task_id_matches,
 )
@@ -49,23 +51,27 @@ EXIT_NO_WRITE_TILT, EXIT_WRITE_REWRITE_LOOP = 19, 20
 class TranscriptWatcher:
     """Tracks byte offset and anomaly metrics for a single transcript.jsonl file."""
 
-    def __init__(self, path: str, is_parent: bool = False, repo: Optional[str] = None, deliverables: Optional[List[str]] = None, after_epoch: Optional[float] = None):
+    def __init__(self, path: str, is_parent: bool = False, repo: Optional[str] = None, deliverables: Optional[List[str]] = None, after_epoch: Optional[float] = None, seen_soft_alerts: Optional[List[str]] = None):
         self.path = os.path.abspath(path)
         self.realpath = os.path.realpath(self.path)
         self.is_parent = is_parent
         self.repo = os.path.abspath(repo) if repo else None
         self.conv_id = extract_conv_id(self.path)
         self.deliverables, self.after_epoch = list(deliverables or []), after_epoch
+        self.seen_soft_alerts: List[str] = seen_soft_alerts if seen_soft_alerts is not None else []
         self.allowed_dirs, self.brain_root = resolve_allowed_dirs({"transcriptPath": self.path})
         self.offset = self.full_offset = self.tool_turn_idx = 0
         self.last_growth_time = time.time()
-        self.consecutive_errors = self.consecutive_reads = self.no_write_turns = 0
+        self.consecutive_errors = self.consecutive_same_errors = self.consecutive_reads = self.no_write_turns = 0
+        self.last_error_class: Optional[str] = None
         self.error_window: List[Optional[str]] = []
         self.no_write_step_start = self.no_write_wall_start = self.latest_step_epoch = None
-        self.deliverable_written = self.is_read_only_role = self.checked_role = self.is_completed = self.sent_message_in_turn = False
+        self.deliverable_written = self.is_read_only_role = self.checked_role = self.is_completed = self.sent_message_in_turn = self.sent_progress_only = False
         self.silent_finish_time = self.pending_tool_since = self.orphan_candidate_since = None
         self.open_bg_tasks: Set[str] = set()
-        self.pending_daemon_launches = self.pending_verifier_runs = self.pending_wc_runs = 0
+        self.pending_daemon_launches = self.pending_verifier_runs = self.pending_wc_runs = self.pending_read_file_count = 0
+        self._silent_bg_sig: Optional[Tuple[Any, ...]] = None
+        self._silent_bg_checked_at = 0.0
         self.recent_run_cmds: List[str] = []
         self.write_history: Dict[str, List[Dict[str, Any]]] = {}
         self.write_failures: Dict[str, List[Tuple[int, float]]] = {}
@@ -76,8 +82,9 @@ class TranscriptWatcher:
             "offset": self.offset, "full_offset": self.full_offset, "is_parent": self.is_parent,
             "conv_id": self.conv_id, "checked_role": self.checked_role, "is_read_only_role": self.is_read_only_role,
             "deliverable_written": self.deliverable_written, "open_bg_tasks": sorted(self.open_bg_tasks),
-            "sent_message_in_turn": self.sent_message_in_turn, "is_completed": self.is_completed,
-            "pending_daemon_launches": self.pending_daemon_launches,
+            "sent_message_in_turn": self.sent_message_in_turn, "sent_progress_only": self.sent_progress_only,
+            "is_completed": self.is_completed, "pending_daemon_launches": self.pending_daemon_launches,
+            "pending_read_file_count": self.pending_read_file_count,
             "orphan_candidate_since": self.orphan_candidate_since, "silent_finish_time": self.silent_finish_time,
         }
 
@@ -89,9 +96,11 @@ class TranscriptWatcher:
         self.deliverable_written = bool(sf.get("deliverable_written", False))
         self.open_bg_tasks = set(sf.get("open_bg_tasks") or [])
         self.sent_message_in_turn = bool(sf.get("sent_message_in_turn", False))
+        self.sent_progress_only = bool(sf.get("sent_progress_only", False))
         self.is_completed = bool(sf.get("is_completed", False))
         self.pending_daemon_launches = int(sf.get("pending_daemon_launches", 0))
-        if self.is_completed and self.sent_message_in_turn and self.open_bg_tasks:
+        self.pending_read_file_count = int(sf.get("pending_read_file_count", 0))
+        if self.is_completed and self.sent_message_in_turn and not self.sent_progress_only and self.open_bg_tasks:
             self.orphan_candidate_since = sf.get("orphan_candidate_since") or now
         elif self.is_completed and not self.sent_message_in_turn:
             self.silent_finish_time = sf.get("silent_finish_time") or now
@@ -116,6 +125,8 @@ class TranscriptWatcher:
     def _handle_completion_tool_call(self, call: Dict[str, Any]) -> None:
         cname, cargs = call.get("name"), call.get("args") or {}
         if cname == "send_message":
+            is_prog = is_progress_only_message(cargs.get("Message"))
+            self.sent_progress_only = is_prog if not self.sent_message_in_turn else (self.sent_progress_only and is_prog)
             self.sent_message_in_turn = True
             return
         if cname == "run_command" and str(_decode_arg(cargs.get("IsDaemon"))).lower() == "true":
@@ -130,6 +141,7 @@ class TranscriptWatcher:
             self._discard_task_id(tid)
 
     def _apply_tool_calls_state(self, tool_calls: List[Dict[str, Any]], step_type: Any, status: Any) -> None:
+        self.pending_read_file_count = count_read_file_only_calls(tool_calls)
         for call in tool_calls:
             self._handle_completion_tool_call(call)
         self.is_completed = False
@@ -154,7 +166,8 @@ class TranscriptWatcher:
     def update_completion_state(self, entry: Dict[str, Any]) -> None:
         step_type, status, tool_calls = entry.get("type"), entry.get("status"), entry.get("tool_calls") or []
         if step_type in ("USER_INPUT", "SYSTEM_MESSAGE"):
-            self.is_completed = self.sent_message_in_turn = False
+            self.is_completed = self.sent_message_in_turn = self.sent_progress_only = False
+            self.pending_read_file_count = 0
             self.silent_finish_time = self.pending_tool_since = self.orphan_candidate_since = None
         elif tool_calls:
             self._apply_tool_calls_state(tool_calls, step_type, status)
@@ -164,7 +177,7 @@ class TranscriptWatcher:
         elif step_type == "GENERIC":
             self.pending_tool_since = None
         self._update_bg_tasks_from_content(str(entry.get("content", "")), step_type, status)
-        if not self.open_bg_tasks:
+        if not self.open_bg_tasks or self.sent_progress_only:
             self.orphan_candidate_since = None
         elif self.is_completed and self.sent_message_in_turn and self.orphan_candidate_since is None:
             self.orphan_candidate_since = time.time()
@@ -218,10 +231,17 @@ class TranscriptWatcher:
             self.write_failures.setdefault(wp, []).append((self.tool_turn_idx, step_ep))
             self._check_write_rewrite_loop(wp, args, on_alert)
 
+    def _consume_read_file_tool(self, step_type: Any, entry: Dict[str, Any]) -> Optional[str]:
+        if step_type == "GENERIC" and not is_trivial_focus_ok(entry) and self.pending_read_file_count > 0:
+            self.pending_read_file_count -= 1
+            return "read_file"
+        return None
+
     def _record_non_error_step(self, step_type: Any, entry: Dict[str, Any], args: argparse.Namespace) -> None:
         if step_type in ("PLANNER_RESPONSE", "SYSTEM_MESSAGE", "USER_INPUT") or is_trivial_focus_ok(entry):
             return
-        self.consecutive_errors = 0
+        self.consecutive_errors = self.consecutive_same_errors = 0
+        self.last_error_class = None
         self.error_window = (self.error_window + [None])[-args.error_window :]
         if step_type == "GENERIC":
             self.pending_verifier_runs = max(0, self.pending_verifier_runs - 1)
@@ -234,6 +254,7 @@ class TranscriptWatcher:
         if self.consecutive_errors >= args.max_errors or hit_same or hit_any:
             on_alert(EXIT_ERROR_LOOP, "ERROR_LOOP", {
                 "path": self.path, "error_class": err_class, "consecutive_errors": self.consecutive_errors,
+                "consecutive_same_errors": self.consecutive_same_errors,
                 "same_error_count": same_cnt, "window_error_count": any_cnt, "window_size": len(self.error_window),
             })
 
@@ -244,7 +265,7 @@ class TranscriptWatcher:
         if step_type == "GENERIC" and self.pending_wc_runs > 0:
             self.pending_wc_runs -= 1
             self._record_wc_outputs(content, args, on_alert)
-        err_class = classify_error(entry, content, thinking, self.recent_run_cmds)
+        err_class = classify_error(entry, content, thinking, self.recent_run_cmds, last_tool=self._consume_read_file_tool(step_type, entry))
         if err_class is None:
             self._record_non_error_step(step_type, entry, args)
             return
@@ -254,6 +275,8 @@ class TranscriptWatcher:
         if is_ver_err:
             self._link_verifier_failure(err_class, content, parse_iso_epoch(entry.get("created_at")) or time.time(), args, on_alert)
         self.consecutive_errors += 1
+        self.consecutive_same_errors = (self.consecutive_same_errors + 1) if err_class == self.last_error_class else 1
+        self.last_error_class = err_class
         self.error_window = (self.error_window + [err_class])[-args.error_window :]
         self._check_error_thresholds(err_class, args, on_alert)
 
@@ -281,7 +304,7 @@ class TranscriptWatcher:
             return
         cmd, dang = self._check_run_command_danger(entry, call_idx, run_ord, raw_cmd)
         self.recent_run_cmds = (self.recent_run_cmds + [cmd])[-8:]
-        if dang:
+        if dang and should_emit_danger_alert(self.seen_soft_alerts, self.conv_id or self.realpath, dang, cmd):
             on_alert(EXIT_DANGEROUS_CMD, "DANGEROUS_COMMAND", {"path": self.path, "command": cmd, "pattern": dang})
         if VERIFIER_CMD_RE.search(cmd):
             self.pending_verifier_runs += 1
@@ -393,6 +416,7 @@ class WatchSession:
     def __init__(self, args: argparse.Namespace) -> None:
         self.args, self.start_time = args, time.time()
         self.ckpt, self.retired_ids, self.saved_files = init_watch_checkpoint(args, self.start_time)
+        self.seen_soft_alerts: List[str] = list(self.ckpt.get("seen_soft_alerts") or [])
         self.watchers: List[TranscriptWatcher] = []
         self.watched_realpaths: Set[str] = set()
         self.repo_abs = os.path.abspath(args.repo) if args.repo else None
@@ -416,7 +440,10 @@ class WatchSession:
         rp = os.path.realpath(abs_p)
         if rp in self.watched_realpaths:
             return
-        w = TranscriptWatcher(abs_p, is_parent=is_parent, repo=self.repo_abs, deliverables=self.args.deliverables, after_epoch=self.args.after_epoch)
+        w = TranscriptWatcher(
+            abs_p, is_parent=is_parent, repo=self.repo_abs, deliverables=self.args.deliverables,
+            after_epoch=self.args.after_epoch, seen_soft_alerts=self.seen_soft_alerts,
+        )
         if not is_parent and watcher_matches_retired(w.path, w.realpath, w.conv_id, self.retired_ids):
             return
         sf = self.saved_files.get(rp) or self.saved_files.get(abs_p)
@@ -434,6 +461,7 @@ class WatchSession:
         self.ckpt["files"] = files_map
         self.ckpt["active_children"] = sorted({w.realpath for w in self.watchers if not w.is_parent})
         self.ckpt["retired_children"] = sorted(self.retired_ids)
+        self.ckpt["seen_soft_alerts"] = list(self.seen_soft_alerts[-MAX_SEEN_SOFT_ALERTS:])
         save_checkpoint(self.args.checkpoint, self.ckpt)
 
     def alert(self, code: int, alert_type: str, details: Dict[str, Any]) -> None:
@@ -447,9 +475,14 @@ class WatchSession:
             self._process_watcher(pw, now)
         return w in self.watchers
 
-    def _confirm_orphans(self, w: TranscriptWatcher, now: float) -> Optional[List[str]]:
+    def _confirm_orphans(self, w: TranscriptWatcher, now: float, throttle: bool = False) -> Optional[List[str]]:
         if not self._poll_parent_alive(w, now):
             return None
+        full_p = os.path.join(os.path.dirname(w.path), "transcript_full.jsonl")
+        sig = (w.offset, os.path.getsize(full_p) if os.path.isfile(full_p) else -1, tuple(sorted(w.open_bg_tasks)))
+        if throttle and w._silent_bg_sig == sig and (now - w._silent_bg_checked_at) < 30.0:
+            return sorted(w.open_bg_tasks)
+        w._silent_bg_sig, w._silent_bg_checked_at = sig, now
         for tid in find_closed_bg_tasks(w.path, w.open_bg_tasks):
             w._discard_task_id(tid)
         if not w.open_bg_tasks:
@@ -478,8 +511,9 @@ class WatchSession:
                 w.path, w.is_completed, w.sent_message_in_turn, w.open_bg_tasks,
                 w.orphan_candidate_since, w.pending_tool_since, w.silent_finish_time,
                 w.last_growth_time, self.args, now, self.alert,
-                confirm_orphan=lambda: self._confirm_orphans(w, now),
+                confirm_orphan=lambda: self._confirm_orphans(w, now, throttle=(not w.sent_message_in_turn)),
                 confirm_alive=lambda: self._poll_parent_alive(w, now),
+                sent_progress_only=w.sent_progress_only,
             )
 
     def run(self) -> None:
@@ -503,35 +537,7 @@ def run_watch_loop(args: argparse.Namespace) -> None:
     WatchSession(args).run()
 
 
-def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(description="MPM Live Watch OS Continuous Monitor")
-    p.add_argument("--transcript", dest="transcripts", action="append")
-    p.add_argument("--parent-transcript", dest="parent_transcripts", action="append")
-    p.add_argument("--repo")
-    p.add_argument("--baseline")
-    p.add_argument("--interval", type=float, default=1.5)
-    p.add_argument("--stale-sec", type=float, default=180.0)
-    p.add_argument("--silent-grace", type=float, default=15.0)
-    p.add_argument("--orphan-grace", type=float, default=20.0)
-    p.add_argument("--tool-stall-sec", type=float, default=60.0)
-    p.add_argument("--read-tilt", type=int, default=10)
-    p.add_argument("--no-write-turns", type=int, default=35)
-    p.add_argument("--no-write-sec", type=float, default=None)
-    p.add_argument("--min-no-write-turns", type=int, default=8)
-    p.add_argument("--deliverable", dest="deliverables", action="append")
-    p.add_argument("--max-errors", type=int, default=2)
-    p.add_argument("--error-window", type=int, default=10)
-    p.add_argument("--same-error-cap", type=int, default=3)
-    p.add_argument("--any-error-cap", type=int, default=4)
-    p.add_argument("--rewrite-window", type=int, default=12)
-    p.add_argument("--rewrite-window-sec", type=float, default=900.0)
-    p.add_argument("--after-epoch", type=float, default=None)
-    p.add_argument("--checkpoint")
-    p.add_argument("--follow-children", dest="follow_children", action="store_true", default=True)
-    p.add_argument("--no-follow-children", dest="follow_children", action="store_false")
-    p.add_argument("--scope", nargs="*")
-    p.add_argument("--max-runtime", type=float, default=0.0)
-    return p
+build_parser = build_watch_parser
 
 
 if __name__ == "__main__":

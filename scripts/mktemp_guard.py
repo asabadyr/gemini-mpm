@@ -5,7 +5,7 @@ import os
 import re
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-from guard_common import _DECL_KEYWORDS, _apply_builtin_mutation, _discard_var_name, _is_decl_ro_flag, _is_ro_tmpdir_target
+from guard_common import _DECL_KEYWORDS, _apply_builtin_mutation, _apply_ro_and_nameref_flags, _discard_var_name, _is_ro_tmpdir_target, _taint_trap_watches
 from tmpdir_guard import (  # noqa: F401
     DirCtx, ENV_ASSIGN_RE as _ENV_ASSIGN_RE, PARAM_ASSIGN_RE as _PARAM_ASSIGN_RE, _EMPTY_TMPDIR, _FORBIDDEN_MKTEMP_CHARS,
     _FORBIDDEN_MKTEMP_ROOT_CHARS, _MKTEMP_VAR_TARGET_RE, _MktempVarSet, _RAW_ASSIGN_LHS_RE, _TMPDIR_EXPR_RE, _UNSET_TMPDIR,
@@ -40,16 +40,20 @@ class MktempState:
         self.last_brace_added, self.last_brace_subpath = set(), set()
         self.last_brace_tmpdir: Optional[Tuple[Optional[str], bool]] = None
         self.frames: List[Dict[str, Any]] = []
+        self.trap_watches: List[Tuple[str, Set[str]]] = []
+        self.tainted_trap_vars: Set[str] = set()
 
     def clear_safe_vars(self) -> None:
-        """Clear both safe_vars and subpath_vars atomically."""
+        """Clear safe_vars/subpath_vars atomically and taint watched trap deps."""
         self.safe_vars.clear()
         self.subpath_vars.clear()
+        _taint_trap_watches(self.trap_watches, self.tainted_trap_vars)
 
     def discard_safe_var(self, name: str) -> None:
-        """Discard name from both safe_vars and subpath_vars."""
+        """Discard name from safe_vars/subpath_vars and taint matching trap deps."""
         self.safe_vars.discard(name)
         self.subpath_vars.discard(name)
+        _taint_trap_watches(self.trap_watches, self.tainted_trap_vars, name)
 
     def effective_child_tmpdir(self) -> Optional[str]:
         """Return TMPDIR visible to child commands spawned from the current shell."""
@@ -71,6 +75,7 @@ class MktempState:
         self.arith_active = self.in_and_guard = self.in_or_guard = self.negated_next = self._added_subpath_ok = False
         self.chain_tmpdir = self.chain_base_tmpdir = ""
         self.last_brace_tmpdir = None
+        _taint_trap_watches(self.trap_watches, self.tainted_trap_vars)
 
     def _clear_cond_guard(self) -> None:
         """Roll back &&/|| conditional vars and reset active branch guard flags."""
@@ -320,8 +325,7 @@ def _handle_wrapper_prefix(scan: List[str], idx: int, tok: str, state: MktempSta
 
 def _apply_decl_keyword(tok: str, scan: List[str], ctx: Dict[str, Any], raw_w: Optional[str]) -> None:
     """Update declaration keyword flags for export/local/declare/typeset scanning."""
-    ctx["decl"], ctx["decl_kw"], ctx["qdecl"], ctx["ro"] = True, tok, (raw_w != tok), (tok == "readonly")
-    ctx["ro_bad"] = (raw_w != tok)
+    ctx["decl"], ctx["decl_kw"], ctx["qdecl"], ctx["ro"], ctx["ro_bad"] = True, tok, (raw_w != tok), (tok == "readonly"), (raw_w != tok)
     ctx["bare"] = tok in ("local", "declare", "typeset") and "-p" not in scan and "-f" not in scan
     if raw_w != tok or tok not in _LITERAL_DECL_KWS:
         ctx["bad_lit"] = True
@@ -336,7 +340,7 @@ def _apply_decl_target(tok: str, ctx: Dict[str, Any], state: MktempState) -> Non
     if ctx["decl_kw"] == "readonly" and tok == "TMPDIR" and not ctx["ro_bad"]:
         return
     if ctx["bare"] or (tok == "TMPDIR" and ctx["bad_lit"]):
-        state.chain_tmpdir = _discard_var_name(tok, state.safe_vars, state.chain_tmpdir, empty_tmpdir=True)
+        state.chain_tmpdir = _discard_var_name(tok, state.safe_vars, state.chain_tmpdir, True, state.clear_safe_vars, state.discard_safe_var)
     elif tok == "TMPDIR" and (ctx["exp"] or ctx["unexp"]):
         if state.in_or_guard:
             state.chain_tmpdir = ""
@@ -392,11 +396,8 @@ def _is_valid_lit_decl_flag(tok: str, raw_w: Optional[str], ctx: Dict[str, Any])
 
 
 def _step_decl_flag(tok: str, raw_w: Optional[str], ctx: Dict[str, Any], state: MktempState) -> None:
-    """Update ctx and taint TMPDIR on non-scalar or invalid declaration flags."""
-    if _is_decl_ro_flag(ctx["decl_kw"], tok):
-        ctx["ro"] = True
-    if ctx["ro"] and (raw_w != tok or not tok.startswith("-") or (tok != "--" and (len(tok) < 2 or bool(set(tok[1:]) - {"p"})))):
-        ctx["ro_bad"] = True
+    """Update ctx and taint TMPDIR on non-scalar, nameref, or invalid declaration flags."""
+    _apply_ro_and_nameref_flags(ctx, tok, raw_w, state)
     if _is_valid_lit_decl_flag(tok, raw_w, ctx):
         ctx["exp"] = True
         return
@@ -494,7 +495,7 @@ def _invalidate_param_and_arith(stmt: str, state: MktempState, ops: Any) -> None
         state.chain_tmpdir = ""
     regions, state.arith_active = ops.extract_arith_regions(stmt, state.arith_active)
     for ident in (id_ for r in regions for id_ in re.findall(r"\b[A-Za-z_][A-Za-z0-9_]*\b", r)):
-        state.chain_tmpdir = _discard_var_name(ident, state.safe_vars, state.chain_tmpdir, empty_tmpdir=True)
+        state.chain_tmpdir = _discard_var_name(ident, state.safe_vars, state.chain_tmpdir, True, state.clear_safe_vars, state.discard_safe_var)
 
 
 def _step_mktemp_state(stmt: str, tokens: List[str], cwd: str, allowed_dirs: List[str], brain_root: Optional[str], state: MktempState, lex_ops: Any = None, next_sep: str = "") -> Optional[str]:
@@ -513,7 +514,7 @@ def _step_mktemp_state(stmt: str, tokens: List[str], cwd: str, allowed_dirs: Lis
     scan, idx, inline_tmpdir, ctx = _consume_prefix_tokens(orig_scan, state, dir_ctx, ops, next_sep, raw_words)
     if idx < len(scan):
         can_unset = not ctx["bad_lit"] and ctx["assign_start"] < 0 and scan[idx] == "unset" and not state.tmpdir_readonly
-        new_tmp, ro_hit = _apply_builtin_mutation(os.path.basename(scan[idx]), scan[idx + 1 :], stmt, state.safe_vars, state.chain_tmpdir, can_unset)
+        new_tmp, ro_hit = _apply_builtin_mutation(os.path.basename(scan[idx]), scan[idx + 1 :], stmt, state.safe_vars, state.chain_tmpdir, can_unset, state.clear_safe_vars, state.discard_safe_var)
         if ro_hit:
             state.tmpdir_readonly = True
         state.chain_tmpdir = "" if (state.in_or_guard and new_tmp != state.chain_tmpdir) else new_tmp
@@ -522,3 +523,22 @@ def _step_mktemp_state(stmt: str, tokens: List[str], cwd: str, allowed_dirs: Lis
     added_var = _extract_safe_temp_var(orig_scan, scan, idx, raw_words, ctx, stmt, dir_ctx, inline_tmpdir, ops, state.negated_next, state.tmpdir_readonly)
     state._added_subpath_ok = bool(added_var and not ctx["decl"])
     return added_var
+
+
+def _parse_trap_action(args: List[str]) -> Tuple[Optional[str], bool]:
+    """Parse trap CLI args; return (action_to_eval_or_None, bad_flag)."""
+    idx = 0
+    while idx < len(args):
+        arg = args[idx]
+        if arg == "--":
+            idx += 1
+            break
+        if arg.startswith("-") and not arg.startswith("--") and len(arg) >= 2 and set(arg[1:]) <= {"p", "l"}:
+            return None, False
+        if arg == "-" or not arg.startswith("-"):
+            break
+        return None, True
+    action = args[idx] if idx < len(args) else ""
+    if not action or action == "-" or (action.isascii() and action.isdigit()):
+        return None, False
+    return action, False

@@ -462,28 +462,31 @@ def _has_forbidden_literal_tmp_chars(val: str) -> bool:
     return _has_dotdot_traversal(val) or "." in val.split("/")
 
 
-def _is_strict_temp_subdir(real_dir: str, norm_raw: str, allowed_dirs: List[str]) -> bool:
-    """Return True only when real_dir is a strict non-empty subdir beneath a system temp root."""
+def _is_strict_temp_subdir(real_dir: str, norm_raw: str, allowed_dirs: List[str], brain_root: Optional[str] = None) -> bool:
+    """Return True only when real_dir and norm_raw are strict non-root subdirs under allowed temp/scratch."""
     temp_roots = {os.path.realpath(r) for r in _STATIC_TEMP_ROOTS} | set(_STATIC_TEMP_ROOTS)
     sys_tmp = os.path.realpath(tempfile.gettempdir())
     if any(_is_rel_inside(sys_tmp, r, True) for r in temp_roots) or _VAR_FOLDERS_ROOT_RE.match(sys_tmp) or _VAR_FOLDERS_SUBDIR_RE.match(sys_tmp):
         temp_roots.add(sys_tmp)
-    exact_forbidden = temp_roots | {sys_tmp} | {os.path.realpath(d) for d in allowed_dirs}
-    if real_dir in exact_forbidden or os.path.basename(real_dir) in ("", ".", ".."):
+    real_allowed = [os.path.realpath(d) for d in allowed_dirs]
+    all_allowed = list(dict.fromkeys(list(allowed_dirs) + real_allowed))
+    real_brain = os.path.realpath(brain_root) if brain_root else None
+    exact_forbidden = temp_roots | {sys_tmp} | set(all_allowed)
+    if real_dir in exact_forbidden or norm_raw in exact_forbidden or os.path.basename(real_dir) in ("", ".", ".."):
         return False
-    if any(_is_rel_inside(real_dir, root, False) for root in temp_roots):
-        return True
-    return bool(_VAR_FOLDERS_SUBDIR_RE.match(real_dir) and _VAR_FOLDERS_SUBDIR_RE.match(norm_raw))
+    real_ok = any(_is_rel_inside(real_dir, r, False) for r in temp_roots) or bool(_VAR_FOLDERS_SUBDIR_RE.match(real_dir)) or _is_dir_inside_allowed(real_dir, real_allowed, real_brain, False)
+    lex_ok = any(_is_rel_inside(norm_raw, r, False) for r in temp_roots) or bool(_VAR_FOLDERS_SUBDIR_RE.match(norm_raw)) or _is_dir_inside_allowed(norm_raw, all_allowed, brain_root, False) or (bool(real_brain) and _is_dir_inside_allowed(norm_raw, all_allowed, real_brain, False))
+    return real_ok and lex_ok
 
 
 def _is_safe_literal_temp_dir(raw_val: str, cwd: str, allowed_dirs: List[str], brain_root: Optional[str] = None) -> bool:
-    """Return True if raw_val is a strict literal non-root subdir under an allowed temp root."""
+    """Return True if raw_val is a strict literal non-root subdir under an allowed temp/scratch root."""
     if not raw_val or not raw_val.startswith("/") or raw_val.startswith("//") or _has_forbidden_literal_tmp_chars(raw_val):
         return False
     norm_raw = os.path.normpath(raw_val)
     if norm_raw in ("/", ".") or norm_raw.startswith("//") or not _is_safe_mktemp_root(norm_raw, cwd, allowed_dirs, brain_root):
         return False
-    return _is_strict_temp_subdir(os.path.realpath(norm_raw), norm_raw, allowed_dirs)
+    return _is_strict_temp_subdir(os.path.realpath(norm_raw), norm_raw, allowed_dirs, brain_root)
 
 
 def _flush_raw_word(words: List[str], stmt: str, start: int, end: int, skip: bool, op: str = "") -> Tuple[int, bool]:

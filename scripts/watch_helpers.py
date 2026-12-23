@@ -4,7 +4,9 @@
 Pure Python 3 standard library only (re-exports watch_transcript_io for compatibility).
 """
 
+import argparse
 from datetime import datetime, timezone
+import hashlib
 import json
 import os
 import re
@@ -16,16 +18,26 @@ from watch_transcript_io import (  # noqa: F401
     BG_TASK_CLOSED_PATTERNS,
     BG_TASK_START_RE,
     IGNORE_BG_PREFIXES,
+    count_read_file_only_calls,
     decode_str_list,
     decode_tool_arg,
     extract_closed_bg_task_ids,
     find_closed_bg_tasks,
+    is_progress_only_message,
     iter_jsonl_growth,
     lookup_full_run_command,
     read_new_full_writes,
     strip_transcript_headers,
     task_id_matches,
 )
+
+HARD_DANGEROUS_PATTERNS = frozenset({
+    "git_clean", "git_reset", "git_checkout", "git_restore", "git_push_main", "rm_catastrophic",
+})
+SOFT_DANGEROUS_PATTERNS = frozenset({
+    "rm_outside_scratch", "python_deletion", "parse_failure", "rm_find_delete",
+})
+MAX_SEEN_SOFT_ALERTS = 200
 
 ERROR_SUBSTRINGS = ("The stream was interrupted", "tool call denied by pre-tool hook", "tool call denied")
 VERIFIER_CMD_RE = re.compile(
@@ -40,6 +52,43 @@ _BENIGN_EXIT1_CMD_RE = re.compile(r"^(?:grep|rg|egrep|fgrep|diff|cmp|test|\[|git
 _MYPY_ERR_RE = re.compile(r"([^\s:/\\]+\.py):\d+:(?:\d+:)?\s*error:.*\[[a-z0-9-]+\]")
 _RUFF_CODE_RE = re.compile(r"\.py:\d+:\d+:\s*([A-Z]{1,4}\d{3,4})\b")
 _CARGO_ERR_RE = re.compile(r"\berror\[E\d+\]|\bcould not compile\b")
+_READ_FILE_MISS_RE = re.compile(
+    r"\b(?:file not found|no such file(?:\s+or\s+directory)?|does not exist|"
+    r"path does not exist|cannot find (?:the )?file|failed to find file)\b"
+)
+
+
+def is_soft_danger_pattern(reason_key: str) -> bool:
+    """Return True only for explicitly soft exit-11 patterns (unknown keys fail-closed as hard)."""
+    return reason_key in SOFT_DANGEROUS_PATTERNS
+
+
+def make_soft_alert_key(conv_id_or_realpath: str, reason_key: str, cmd: str) -> str:
+    """Build deterministic dedup key (id|reason_key|sha256(normalized_cmd)[:16])."""
+    digest = hashlib.sha256(" ".join(cmd.split()).encode("utf-8", errors="replace")).hexdigest()[:16]
+    return f"{conv_id_or_realpath}|{reason_key}|{digest}"
+
+
+def record_soft_alert(seen: List[str], key: str, cap: int = MAX_SEEN_SOFT_ALERTS) -> bool:
+    """Append key if unseen (FIFO-capped). Return True when caller should emit alert."""
+    if key in seen:
+        return False
+    seen.append(key)
+    if len(seen) > cap:
+        del seen[:-cap]
+    return True
+
+
+def should_emit_danger_alert(seen: List[str], conv_id_or_realpath: str, reason_key: str, cmd: str) -> bool:
+    """Return True if exit-11 alert should fire (hard always; soft deduplicated)."""
+    if not is_soft_danger_pattern(reason_key):
+        return True
+    return record_soft_alert(seen, make_soft_alert_key(conv_id_or_realpath, reason_key, cmd))
+
+
+def normalize_seen_soft_alerts(raw: Any, cap: int = MAX_SEEN_SOFT_ALERTS) -> List[str]:
+    """Return sanitized FIFO-capped list of soft-alert dedup keys from checkpoint data."""
+    return [item for item in raw if isinstance(item, str)][-cap:] if isinstance(raw, list) else []
 
 
 def parse_iso_epoch(ts_str: Any) -> Optional[float]:
@@ -113,7 +162,19 @@ def _classify_tool_output_error(content: str, low: str, m_exit: Optional[Match[s
     return "edit_mismatch" if ("must exactly match" in low or "occurred multiple times" in low) else None
 
 
-def classify_error(entry: Dict[str, Any], content: str, thinking: str, last_cmds: List[str]) -> Optional[str]:
+def _is_benign_read_miss(m_exit: Optional[Match[str]], content: str, low: str, last_tool: Optional[str]) -> bool:
+    """Return True only for harmless read_file missing-file scouting misses."""
+    if last_tool != "read_file" or m_exit is not None:
+        return False
+    if "SyntaxError:" in content or "IndentationError:" in content or "command exited with code" in low or "traceback" in low:
+        return False
+    return bool(_READ_FILE_MISS_RE.search(low))
+
+
+def classify_error(
+    entry: Dict[str, Any], content: str, thinking: str, last_cmds: List[str],
+    last_tool: Optional[str] = None,
+) -> Optional[str]:
     """Return normalized error class or None when entry is not an error."""
     inline_err = _classify_inline_error(f"{content}\n{thinking}" if thinking else content)
     if inline_err:
@@ -122,7 +183,7 @@ def classify_error(entry: Dict[str, Any], content: str, thinking: str, last_cmds
     if status != "ERROR" and not m_exit:
         edit_miss = ("target" in low and "not found" in low and "edit_file" in low) or "must exactly match" in low
         return "edit_mismatch" if edit_miss else None
-    if _is_benign_exit1(m_exit, status, content, last_cmds):
+    if _is_benign_exit1(m_exit, status, content, last_cmds) or _is_benign_read_miss(m_exit, content, low, last_tool):
         return None
     specific = _classify_tool_output_error(content, low, m_exit, last_cmds)
     return specific or (f"exit:{m_exit.group(1)}" if m_exit else "status:ERROR")
@@ -212,6 +273,7 @@ def load_checkpoint(path: Optional[str]) -> Dict[str, Any]:
     default: Dict[str, Any] = {
         "version": 1, "session_start_epoch": 0.0, "last_extend_epoch": 0.0,
         "extension_count": 0, "files": {}, "active_children": [], "retired_children": [],
+        "seen_soft_alerts": [],
     }
     if not path or not os.path.isfile(path):
         return default
@@ -274,15 +336,54 @@ def _past_grace(since: Optional[float], now: float, grace: float) -> bool:
 def _pick_stall_alert(
     path: str, is_completed: bool, sent_msg: bool, pending_tool_since: Optional[float],
     silent_since: Optional[float], last_growth: float, args: Any, now: float,
+    has_open_bg_tasks: bool = False,
 ) -> Optional[Tuple[int, str, Dict[str, Any]]]:
     """Return highest-priority non-orphan stall alert (17, 16, or 14) when grace expires."""
     if not is_completed and _past_grace(pending_tool_since, now, args.tool_stall_sec):
         return 17, "TOOL_WAIT_STALL", {"path": path, "stall_seconds": round(now - pending_tool_since, 1)}  # type: ignore[operator]
-    if is_completed and not sent_msg and _past_grace(silent_since, now, args.silent_grace):
+    if is_completed and not sent_msg and not has_open_bg_tasks and _past_grace(silent_since, now, args.silent_grace):
         return 16, "CHILD_FINISHED_SILENT", {"path": path, "silent_seconds": round(now - silent_since, 1)}  # type: ignore[operator]
     if not is_completed and (now - last_growth) > args.stale_sec:
         return 14, "IDLE_COMA", {"path": path, "idle_seconds": round(now - last_growth, 1)}
     return None
+
+
+def _resolve_open_tasks_for_silent(
+    is_completed: bool, sent_msg: bool, open_bg_tasks: Set[str],
+    silent_since: Optional[float], args: Any, now: float, confirm_orphan: Any,
+) -> Optional[bool]:
+    """Return None if child retired, else True if open bg tasks suppress exit 16."""
+    if not (is_completed and not sent_msg and open_bg_tasks and _past_grace(silent_since, now, args.silent_grace)):
+        return bool(open_bg_tasks)
+    still_open = confirm_orphan() if confirm_orphan is not None else sorted(open_bg_tasks)
+    return None if still_open is None else bool(still_open)
+
+
+def _check_orphan_and_bg_timeout(
+    path: str, is_completed: bool, sent_msg: bool, sent_progress_only: bool,
+    open_bg_tasks: Set[str], orphan_since: Optional[float], last_growth: float,
+    args: Any, now: float, on_alert: Any, confirm_orphan: Any,
+) -> Optional[bool]:
+    """Emit exit 18 on orphan grace or bg-wait ceiling; return None if stopped, True if confirmed empty."""
+    if not (is_completed and open_bg_tasks):
+        return False
+    bg_max = float(getattr(args, "bg_wait_max_sec", 1800.0))
+    hit_orphan = sent_msg and not sent_progress_only and _past_grace(orphan_since, now, args.orphan_grace)
+    hit_bg_max = _past_grace(last_growth, now, bg_max)
+    if not (hit_orphan or hit_bg_max):
+        return False
+    still_open = confirm_orphan() if confirm_orphan is not None else sorted(open_bg_tasks)
+    if still_open is None:
+        return None
+    if still_open:
+        payload: Dict[str, Any] = {"path": path, "orphaned_tasks": still_open}
+        if hit_orphan:
+            payload.update({"orphan_seconds": round(now - orphan_since, 1), "hint": "Subagent reported via send_message while background tasks stayed alive. Run manage_subagents kill."})  # type: ignore[operator]
+        else:
+            payload.update({"idle_seconds": round(now - last_growth, 1), "reason": "bg_wait_timeout", "hint": "Background task remained open beyond --bg-wait-max-sec without transcript growth."})
+        on_alert(18, "ORPHANED_CHILD_TASKS", payload)
+        return None
+    return True
 
 
 def check_child_stall_alerts(
@@ -290,19 +391,19 @@ def check_child_stall_alerts(
     orphan_since: Optional[float], pending_tool_since: Optional[float],
     silent_since: Optional[float], last_growth: float, args: Any, now: float, on_alert: Any,
     confirm_orphan: Any = None, confirm_alive: Any = None,
+    sent_progress_only: bool = False,
 ) -> None:
     """Evaluate orphan tasks (18), tool wait stall (17), silent finish (16), and idle coma (14)."""
-    if is_completed and sent_msg and open_bg_tasks and _past_grace(orphan_since, now, args.orphan_grace):
-        still_open = confirm_orphan() if confirm_orphan is not None else sorted(open_bg_tasks)
-        if still_open is None:
-            return
-        if still_open:
-            on_alert(18, "ORPHANED_CHILD_TASKS", {
-                "path": path, "orphaned_tasks": still_open,
-                "orphan_seconds": round(now - orphan_since, 1),  # type: ignore[operator]
-                "hint": "Subagent reported via send_message while background tasks stayed alive. Run manage_subagents kill.",
-            })
-    stall = _pick_stall_alert(path, is_completed, sent_msg, pending_tool_since, silent_since, last_growth, args, now)
+    checked = _check_orphan_and_bg_timeout(
+        path, is_completed, sent_msg, sent_progress_only, open_bg_tasks,
+        orphan_since, last_growth, args, now, on_alert, confirm_orphan,
+    )
+    if checked is None:
+        return
+    has_open = False if checked else _resolve_open_tasks_for_silent(is_completed, sent_msg, open_bg_tasks, silent_since, args, now, confirm_orphan)
+    if has_open is None:
+        return
+    stall = _pick_stall_alert(path, is_completed, sent_msg, pending_tool_since, silent_since, last_growth, args, now, has_open_bg_tasks=has_open)
     if stall is not None and (confirm_alive is None or confirm_alive()):
         on_alert(*stall)
 
@@ -365,6 +466,7 @@ def init_watch_checkpoint(args: Any, now: float) -> Tuple[Dict[str, Any], Set[st
     """Initialize checkpoint metadata, retired IDs, and per-file saved state."""
     ckpt = load_checkpoint(args.checkpoint)
     ckpt["session_start_epoch"] = ckpt.get("session_start_epoch") or now
+    ckpt["seen_soft_alerts"] = normalize_seen_soft_alerts(ckpt.get("seen_soft_alerts"))
     if args.after_epoch is not None and args.after_epoch > float(ckpt.get("last_extend_epoch", 0.0)):
         ckpt["last_extend_epoch"] = float(args.after_epoch)
         ckpt["extension_count"] = int(ckpt.get("extension_count", 0)) + 1
@@ -394,6 +496,39 @@ def is_read_only_role_entry(entry: Dict[str, Any]) -> Tuple[bool, bool]:
         header = content_str[:800].lower()
         return True, any(ind in header for ind in READ_ONLY_INDICATORS)
     return False, False
+
+
+def build_watch_parser() -> argparse.ArgumentParser:
+    """Build CLI ArgumentParser for mpm-live-watch.py."""
+    p = argparse.ArgumentParser(description="MPM Live Watch OS Continuous Monitor")
+    p.add_argument("--transcript", dest="transcripts", action="append")
+    p.add_argument("--parent-transcript", dest="parent_transcripts", action="append")
+    p.add_argument("--repo")
+    p.add_argument("--baseline")
+    p.add_argument("--interval", type=float, default=1.5)
+    p.add_argument("--stale-sec", type=float, default=180.0)
+    p.add_argument("--silent-grace", type=float, default=15.0)
+    p.add_argument("--orphan-grace", type=float, default=20.0)
+    p.add_argument("--bg-wait-max-sec", type=float, default=1800.0)
+    p.add_argument("--tool-stall-sec", type=float, default=60.0)
+    p.add_argument("--read-tilt", type=int, default=10)
+    p.add_argument("--no-write-turns", type=int, default=35)
+    p.add_argument("--no-write-sec", type=float, default=None)
+    p.add_argument("--min-no-write-turns", type=int, default=8)
+    p.add_argument("--deliverable", dest="deliverables", action="append")
+    p.add_argument("--max-errors", type=int, default=3)
+    p.add_argument("--error-window", type=int, default=10)
+    p.add_argument("--same-error-cap", type=int, default=3)
+    p.add_argument("--any-error-cap", type=int, default=4)
+    p.add_argument("--rewrite-window", type=int, default=12)
+    p.add_argument("--rewrite-window-sec", type=float, default=900.0)
+    p.add_argument("--after-epoch", type=float, default=None)
+    p.add_argument("--checkpoint")
+    p.add_argument("--follow-children", dest="follow_children", action="store_true", default=True)
+    p.add_argument("--no-follow-children", dest="follow_children", action="store_false")
+    p.add_argument("--scope", nargs="*")
+    p.add_argument("--max-runtime", type=float, default=0.0)
+    return p
 
 
 def extract_retired_subagents(entry: Dict[str, Any]) -> Tuple[Set[str], bool]:

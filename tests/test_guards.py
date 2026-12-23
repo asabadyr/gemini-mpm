@@ -2158,8 +2158,8 @@ class TestDestructiveCmdGuard(unittest.TestCase):
 
     def test_guard_modules_stdlib_and_ast_budgets(self):
         """Verify guard modules stay within LOC (<550; shell_subst_guard <150) and AST limits."""
-        local_deps = {"shell_scan_ops", "shell_tokens", "shell_subst_guard", "tmpdir_guard", "mktemp_guard", "shell_guard", "guard_common"}
-        for name in ("shell_scan_ops.py", "shell_tokens.py", "tmpdir_guard.py", "mktemp_guard.py", "shell_guard.py", "shell_subst_guard.py"):
+        local_deps = {"python_inline_guard", "shell_scan_ops", "shell_tokens", "shell_subst_guard", "tmpdir_guard", "mktemp_guard", "shell_guard", "guard_common"}
+        for name in ("python_inline_guard.py", "shell_scan_ops.py", "shell_tokens.py", "tmpdir_guard.py", "mktemp_guard.py", "shell_guard.py", "shell_subst_guard.py"):
             _assert_script_ast_budget(self, os.path.join(REPO_DIR, "scripts", name), local_deps)
         subst_path = os.path.join(REPO_DIR, "scripts", "shell_subst_guard.py")
         with open(subst_path, "r", encoding="utf-8") as f:
