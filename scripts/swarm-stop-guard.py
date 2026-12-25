@@ -20,7 +20,7 @@ SCRIPTS_DIR = os.path.abspath(os.path.dirname(__file__))
 if SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, SCRIPTS_DIR)
 
-from stop_guard_checks import DONE_RE as _DONE_RE, has_dangling_question_promise  # noqa: E402
+from stop_guard_checks import DONE_RE as _DONE_RE, check_unresolved_self_check, has_dangling_question_promise  # noqa: E402
 from watch_helpers import extract_conv_id, is_read_only_role_entry, save_checkpoint  # noqa: E402
 
 DELEGATION_TOOLS: Set[str] = {"swarm", "swarm_wait", "post_message", "invoke_subagent", "run_workflow", "run_command"}
@@ -456,6 +456,9 @@ def _evaluate_non_swarm(tfile: Path, conv_id: str) -> Dict[str, str]:
                 "Stop Guard: Received an mpm-live-watch alert (exit 10..20) and stopped with 0 tool calls. "
                 "Inspect the alerted transcript/task state or deliver an explicit final/user-confirmation reply."
             )
+    sc_reason = check_unresolved_self_check(final_text, tools_in_turn, _strip_for_intent)
+    if sc_reason and _consume_retry(conv_id, "visible_self_check", _turn_fingerprint(anchor_turn), max_retries=1):
+        return _continue(sc_reason)
     if (
         has_dangling_question_promise(final_text, tools_in_turn, _strip_for_intent, _NEG_PREFIX_RE, _CLAUSE_SPLIT_RE)
         and _consume_retry(conv_id, "dangling_question", _turn_fingerprint(anchor_turn), max_retries=1)
@@ -468,29 +471,34 @@ def _evaluate_non_swarm(tfile: Path, conv_id: str) -> Dict[str, str]:
     return _allow()
 
 
-def _evaluate_coordinator(tfile: Path, members: List[Tuple[str, Dict[str, Any]]]) -> Dict[str, str]:
-    tools_in_turn, _, final_text, _ = _extract_turn_details(_read_last_turn(tfile))
-    if not final_text.strip() or (tools_in_turn & DELEGATION_TOOLS):
+def _evaluate_coordinator(tfile: Path, members: List[Tuple[str, Dict[str, Any]]], conv_id: str = "") -> Dict[str, str]:
+    turns = _read_tail_turns(tfile, need_anchor=True)
+    tools_in_turn, _, final_text, _ = _extract_turn_details(turns[-1]) if turns else (set(), [], "", "")
+    if not final_text.strip():
         return _allow()
-    stripped = _strip_for_intent(final_text)
-    working_count = sum(1 for name, m in members if _is_working_worker(name, m))
-    last_launch = _last_match_pos(stripped, _LAUNCH_RE, allow_clause_skip=True)
-    last_done = _last_match_pos(stripped, _DONE_RE, allow_clause_skip=False)
-    if working_count == 0:
-        if not _is_qa_exempt(stripped, last_launch) and last_launch > last_done:
-            return _continue(
-                "Swarm Stop Guard: Reply announced launching or handing off work while 0 delegation/wait tools "
-                "(swarm, swarm_wait, post_message, invoke_subagent, run_workflow, run_command) ran and 0 workers "
-                "are active. Execute swarm(add/model) or post_message and swarm_wait now."
-            )
-        return _allow()
-    last_ongoing = _last_match_pos(stripped, _ONGOING_RE, allow_clause_skip=True)
-    last_transition = max(last_launch, last_ongoing)
-    if not _is_qa_exempt(stripped, last_transition) and "read_board" in tools_in_turn and last_transition > last_done:
-        return _continue(
-            f"Swarm Stop Guard: read_board ran and reply indicates ongoing execution while {working_count} worker(s) "
-            "remain active without swarm_wait or delegation tools. Call swarm_wait (or spawn/message next wave) now."
-        )
+    if not (tools_in_turn & DELEGATION_TOOLS):
+        stripped = _strip_for_intent(final_text)
+        working_count = sum(1 for name, m in members if _is_working_worker(name, m))
+        last_launch = _last_match_pos(stripped, _LAUNCH_RE, allow_clause_skip=True)
+        last_done = _last_match_pos(stripped, _DONE_RE, allow_clause_skip=False)
+        if working_count == 0:
+            if not _is_qa_exempt(stripped, last_launch) and last_launch > last_done:
+                return _continue(
+                    "Swarm Stop Guard: Reply announced launching or handing off work while 0 delegation/wait tools "
+                    "(swarm, swarm_wait, post_message, invoke_subagent, run_workflow, run_command) ran and 0 workers "
+                    "are active. Execute swarm(add/model) or post_message and swarm_wait now."
+                )
+        else:
+            last_ongoing = _last_match_pos(stripped, _ONGOING_RE, allow_clause_skip=True)
+            last_transition = max(last_launch, last_ongoing)
+            if not _is_qa_exempt(stripped, last_transition) and "read_board" in tools_in_turn and last_transition > last_done:
+                return _continue(
+                    f"Swarm Stop Guard: read_board ran and reply indicates ongoing execution while {working_count} worker(s) "
+                    "remain active without swarm_wait or delegation tools. Call swarm_wait (or spawn/message next wave) now."
+                )
+    sc_reason = check_unresolved_self_check(final_text, tools_in_turn, _strip_for_intent)
+    if sc_reason and (not conv_id or _consume_retry(conv_id, "visible_self_check", _turn_fingerprint(_find_anchor_turn(turns)), max_retries=1)):
+        return _continue(sc_reason)
     return _allow()
 
 
@@ -517,7 +525,7 @@ def evaluate_stop_payload(payload: Dict[str, Any]) -> Dict[str, str]:
         tfile = _resolve_transcript_file(tpath)
         return _evaluate_non_swarm(tfile, conv_id) if tfile else _allow()
     ctx = _load_coordinator_from_dir(swarm_dir, tpath, conv_id)
-    return _evaluate_coordinator(*ctx) if ctx is not None else _allow()
+    return _evaluate_coordinator(*ctx, conv_id=conv_id) if ctx is not None else _allow()
 
 
 def main() -> None:

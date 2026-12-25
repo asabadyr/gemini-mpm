@@ -1,6 +1,6 @@
 # `agy-mpm-core-ru` — Нативная русскоязычная редакция `agy-mpm-kit`
 
-Каталог `ru/` содержит полную нативную русскоязычную редакцию плагина **`AGY MPM Core Kit (RU)` (`v3.3.0`)** для **Google Antigravity** (IDE, Antigravity 2.0 App и `agy` CLI): все универсальные, предметные и бизнес-правила (`rules/`), слэш-скиллы и шаблоны (`skills/`), контекстно-изолированные read-only субагенты-проверяющие (`agents/code-critic.md`, `incident-verifier.md`, `security-auditor.md`, `business-critic.md`), хуки жизненного цикла (`hooks.json` `PreToolUse` + `Stop`), симлинк на скрипты (`scripts/ -> ../scripts`) и фоллбэк-плейбуки (`extras/manual-rules-fallback/`).
+Каталог `ru/` содержит полную нативную русскоязычную редакцию плагина **`AGY MPM Core Kit (RU)` (`v3.4.0`)** для **Google Antigravity** (IDE, Antigravity 2.0 App и `agy` CLI): все универсальные, предметные и бизнес-правила (`rules/`), слэш-скиллы и шаблоны (`skills/`), контекстно-изолированные read-only субагенты-проверяющие (`agents/code-critic.md`, `incident-verifier.md`, `security-auditor.md`, `business-critic.md`), хуки жизненного цикла (`hooks.json` `PreToolUse` + `Stop`), симлинк на скрипты (`scripts/ -> ../scripts`) и фоллбэк-плейбуки (`extras/manual-rules-fallback/`).
 
 - 📖 **[Полная документация на русском](../README.ru.md)**
 - 🌐 **[English Documentation](../README.md)**
@@ -136,7 +136,7 @@ agy plugin validate ru --strict     # Валидация RU-манифеста, 
 
 ## Состав русскоязычного пакета (`ru/`)
 
-- **`plugin.json` + `assets/logo.svg`** — манифест (`agy-mpm-core-ru`, `v3.3.0`, `$schema` Marketplace v1, `license: MIT`, `keywords`, описание `<=450` символов, `3` промпта; проходит `agy plugin validate ru --strict`) и иконка плагина.
+- **`plugin.json` + `assets/logo.svg`** — манифест (`agy-mpm-core-ru`, `v3.4.0`, `$schema` Marketplace v1, `license: MIT`, `keywords`, описание `<=450` символов, `3` промпта; проходит `agy plugin validate ru --strict`) и иконка плагина.
 - **`hooks.json`** — нативные хуки жизненного цикла (`./scripts/mpm-py`):
   - `PreToolUse` (`scripts/destructive-cmd-guard.py --lang ru`): Deletion Shield и гард `shell_heredoc_write` на `run_command` (фиксы `v2.3.1` против ложных `parse_failure` на `#`, `\`, `<<EOF`, bash-массивах, безопасных glob `/tmp/prefix_*` и недеструктивных командах; блокировка шелл-записи через heredoc в `v2.6.0`; поддержка `${TMPDIR:-/tmp}` для `mktemp -d` и паритет кавычек heredoc в `v2.11.1`; сохранение инлайн-самоприсваиваний `VAR="$VAR"`, поддержка литеральных подкаталогов системного `/tmp` с блокировкой удаления корня temp и усиление правил проб/очистки в `v2.12.1`).
   - `Stop` (`scripts/swarm-stop-guard.py`, `v2.12.0`): детерминированная защита корневого координатора `/swarm` от пропущенных вызовов `swarm(add)`/`swarm_wait` (`0` токенов на чистых ходах; fail-open на Q&A, финальных итогах и воркерах).
@@ -216,6 +216,11 @@ agy plugin validate ru --strict     # Валидация RU-манифеста, 
 ## История изменений (Changelog)
 
 > **Политика Changelog**: фиксируются только **MAJOR (`X.0.0`)** и **MINOR (`x.Y.0`)** вехи по реальным git-тегам; единичные багфиксы и **PATCH-релизы (`x.y.Z`, `Z > 0`)** исключаются. Полная история версий доступна в [README.ru.md](../README.ru.md#10-история-изменений-changelog).
+
+### `v3.4.0` — Замкнутый цикл `Visible Self-Check`, веер по оркестраторам и усиленные гарды
+- **Замкнутый протокол `Visible Self-Check` (`rules/03` §2.1, `rules/01`, `skills/kit-orchestration`)**: явные статусы `PASS | N/A — <причина> | ACTION_REQUIRED | BLOCKED` на аналитических/бизнес-отчётах **и после завершения ЛЮБОГО мультиагентного флоу** (`teamwork`, `/swarm`, `Mode 3`); быстрый чистый выход; глобальный `Cycle k/3` (`self-check-state.json`); Контур A инлайн (`T0 Circuit-Breaker` + `Zero-Fix-On-Audit`) и Контур B параллельным веером ВСЕМ оркестраторам с отложенной уборкой; порог `3/3` -> `ask_question`.
+- **Детерминированный `Stop`-хук (`scripts/swarm-stop-guard.py`, `scripts/stop_guard_checks.py`)**: требует закрывающий разбор, делегирование или эскалацию при `ACTION_REQUIRED`/`BLOCKED` (макс. 1 повтор на ход, `0` токенов на чистых ответах).
+- **Доработки после `v3.3.0` (`98110d5`)**: AST-проверка инлайн-Python (`python_inline_guard.py`), снижение шума вотчдога (`mpm-live-watch.py`, `watch_helpers.py`) и режим повторного ревью `DELTA_CHECK` / `SKIP` / `FULL_RESET` (`rules/01`).
 
 ### `v3.3.0` — Шлюз живых источников и свежести, `--greenfield`-онбординг и усиленные гарды
 - **Шлюз живых источников и свежести (`rules/{00,02,30}`, `agents/{code-critic,business-critic}`, `kit-roles`, `kit-research`, `kit-brainstorm`)**: запрет полагаться на память весов модели или старые копии для внешних API, версий SDK, цен, статистики и состояния продуктов. Добавляет `external_contracts_verified` (`[Verified Live YYYY-MM-DD]`, `HIGH` `BLOCK` на непроверенные `S1` API), `LIVE_CHECK_REQUIRED` для оффлайн `TypeName="research"`, 3 уровня свежести (`<=3m` / `<=6–12m` / `<=24m`) и обязательную проверку эволюции/Changelog продукта (`v1→v2`, закрытия, ребрендинги).

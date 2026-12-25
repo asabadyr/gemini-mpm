@@ -5360,10 +5360,10 @@ class TestDeepKbOnboardingContract(unittest.TestCase):
     """Verify v3.2.0 metadata, installer compatibility, and Deep KB Onboarding EN + RU contracts."""
 
     def test_v300_version_metadata_and_installer_compatibility(self):
-        """(1) plugin.json, ru/plugin.json, pyproject.toml, and install.sh align on 3.3.0 without breaking legacy repos."""
+        """(1) plugin.json, ru/plugin.json, pyproject.toml, and install.sh align on 3.4.0 without breaking legacy repos."""
         with open(os.path.join(REPO_DIR, "plugin.json"), "r", encoding="utf-8") as f:
             plugin_data = json.load(f)
-        self.assertEqual(plugin_data.get("version"), "3.3.0")
+        self.assertEqual(plugin_data.get("version"), "3.4.0")
         desc = plugin_data.get("description", "")
         self.assertLessEqual(len(desc), 450)
         for token in ("--deep-kb", "/kit-wiki-sync --init", "Cold-Start", "Adaptive Domain-Owner", "Phase 2.5", "<90%", "BRIEF.md", "DEEP-DIVE.md", "/kit-brainstorm", "/kit-research", "/kit-strategy", "/kit-gtm", "/kit-clients", "Track 7", "15 presets", "business-critic"):
@@ -5371,11 +5371,11 @@ class TestDeepKbOnboardingContract(unittest.TestCase):
 
         with open(os.path.join(REPO_DIR, "pyproject.toml"), "r", encoding="utf-8") as f:
             pyproject_src = f.read()
-        self.assertIn('version = "3.3.0"', pyproject_src)
+        self.assertIn('version = "3.4.0"', pyproject_src)
 
         with open(INSTALL_SCRIPT, "r", encoding="utf-8") as f:
             install_src = f.read()
-        self.assertIn("v3.3.0", install_src)
+        self.assertIn("v3.4.0", install_src)
         self.assertNotIn("2.15.0", install_src)
 
         with tempfile.TemporaryDirectory() as tmp_dir:
@@ -5384,7 +5384,8 @@ class TestDeepKbOnboardingContract(unittest.TestCase):
             repo_v300 = os.path.join(tmp_dir, "legacy_v300")
             repo_v310 = os.path.join(tmp_dir, "legacy_v310")
             repo_v320 = os.path.join(tmp_dir, "legacy_v320")
-            repo_v330 = os.path.join(tmp_dir, "fresh_v330")
+            repo_v330 = os.path.join(tmp_dir, "legacy_v330")
+            repo_v340 = os.path.join(tmp_dir, "fresh_v340")
             for rdir, ver in (
                 (repo_v212, "v2.12.2"),
                 (repo_v214, "v2.14.0"),
@@ -5392,6 +5393,7 @@ class TestDeepKbOnboardingContract(unittest.TestCase):
                 (repo_v310, "v3.1.0"),
                 (repo_v320, "v3.2.0"),
                 (repo_v330, "v3.3.0"),
+                (repo_v340, "v3.4.0"),
             ):
                 os.makedirs(rdir, exist_ok=True)
                 with open(os.path.join(rdir, ".gitignore"), "w", encoding="utf-8") as f:
@@ -5400,24 +5402,25 @@ class TestDeepKbOnboardingContract(unittest.TestCase):
                     f.write(f"# Sample Project Adapter (`agy-mpm-core {ver}`)\n")
 
             p = subprocess.run(
-                [INSTALL_SCRIPT, "--check-projects", repo_v212, repo_v214, repo_v300, repo_v310, repo_v320, repo_v330],
+                [INSTALL_SCRIPT, "--check-projects", repo_v212, repo_v214, repo_v300, repo_v310, repo_v320, repo_v330, repo_v340],
                 capture_output=True,
                 text=True,
             )
             self.assertEqual(p.returncode, 0, p.stderr)
-            self.assertIn("Checking Projects for Antigravity v3.3.0 Compatibility", p.stdout)
+            self.assertIn("Checking Projects for Antigravity v3.4.0 Compatibility", p.stdout)
             self.assertIn(f"[OK]    {repo_v212}", p.stdout)
             self.assertIn(f"[OK]    {repo_v214}", p.stdout)
             self.assertIn(f"[OK]    {repo_v300}", p.stdout)
             self.assertIn(f"[OK]    {repo_v310}", p.stdout)
             self.assertIn(f"[OK]    {repo_v320}", p.stdout)
             self.assertIn(f"[OK]    {repo_v330}", p.stdout)
+            self.assertIn(f"[OK]    {repo_v340}", p.stdout)
             self.assertIn("All inspected projects are up to date.", p.stdout)
             self.assertNotIn("[STALE]", p.stdout)
         with open(os.path.join(REPO_DIR, "ru", "plugin.json"), "r", encoding="utf-8") as f:
             ru_plugin = json.load(f)
         self.assertEqual(plugin_data["version"], ru_plugin["version"])
-        self.assertEqual(ru_plugin["version"], "3.3.0")
+        self.assertEqual(ru_plugin["version"], "3.4.0")
         ru_desc = ru_plugin.get("description", "")
         self.assertLessEqual(len(ru_desc), 450)
         for token in ("/kit-brainstorm", "/kit-research", "/kit-strategy", "/kit-gtm", "/kit-clients", "Трек 7", "15 пресетов", "business-critic"):
@@ -5556,7 +5559,7 @@ class TestDeepKbOnboardingContract(unittest.TestCase):
         ru_plugin_path = os.path.join(ru_dir, "plugin.json")
         with open(ru_plugin_path, "r", encoding="utf-8") as f:
             ru_plugin = json.load(f)
-        self.assertEqual(ru_plugin.get("version"), "3.3.0")
+        self.assertEqual(ru_plugin.get("version"), "3.4.0")
         ru_desc = ru_plugin.get("description", "")
         for token in ("--deep-kb", "/kit-wiki-sync --init", "Cold-Start", "Phase 2.5", "<90%", "BRIEF.md", "DEEP-DIVE.md"):
             self.assertIn(token, ru_desc)
@@ -6767,6 +6770,126 @@ class TestLiveSourceFreshnessGateContract(unittest.TestCase):
             fpath, src = self._read(*prefix, "skills", "kit-research", "references", "competitive-and-voc.md")
             for pat in old_stale_patterns:
                 self.assertIsNone(pat.search(src), f"Obsolete freshness rule /{pat.pattern}/ still present in {fpath}")
+
+
+class TestV340VisibleSelfCheckLoopContract(unittest.TestCase):
+    """Verify EN + RU Closed-Loop Visible Self-Check contracts and rule byte caps for v3.4.0."""
+
+    def _read(self, *parts):
+        path = os.path.join(REPO_DIR, *parts)
+        self.assertTrue(os.path.isfile(path), f"Missing expected file: {path}")
+        with open(path, "r", encoding="utf-8") as f:
+            return path, f.read()
+
+    def test_v340_visible_self_check_loop_contracts(self):
+        """Verify EN + RU rules/03, rules/01, and skills/kit-orchestration closed-loop tokens, byte caps, and sterility."""
+        r03_tokens = (
+            "PASS",
+            "N/A",
+            "ACTION_REQUIRED",
+            "BLOCKED",
+            "### Visible Self-Check",
+            "### Self-Check Disposition (Cycle k/3)",
+            "FIXED",
+            "DISMISSED",
+            "NEED_WORK",
+            "self-check-state.json",
+            "max_cycles=3",
+            "3/3",
+            "Zero-Fix-On-Audit",
+            "S1",
+            "S2",
+            "send_message",
+            "post_message",
+            "swarm_wait",
+            "ask_question",
+            "scripts/swarm-stop-guard.py",
+            "scripts/stop_guard_checks.py",
+        )
+        r01_tokens = (
+            "Visible Self-Check Loop",
+            "PASS",
+            "N/A",
+            "ACTION_REQUIRED",
+            "BLOCKED",
+            "03",
+            "Zero-Fix-On-Audit",
+            "3/3",
+            "ask_question",
+        )
+        orch_tokens = (
+            "Visible Self-Check",
+            "PASS",
+            "N/A",
+            "ACTION_REQUIRED",
+            "BLOCKED",
+            "Cycle k/3",
+            "3/3",
+            "send_message",
+            "post_message",
+            "swarm_wait",
+            "Zero-Fix-On-Audit",
+            "S1",
+            "S2",
+            "ask_question",
+        )
+
+        for prefix, reap_r01, reap_orch in (
+            ((), "defer killing participating orchestrator", "Defer orchestrator reap"),
+            (("ru",), "не гаси оркестраторов до закрытия", "Откладывай уборку оркестраторов"),
+        ):
+            r03_path, r03_src = self._read(*prefix, "rules", "03-analytical-forensics.md")
+            for tok in r03_tokens:
+                self.assertIn(tok, r03_src, f"Missing '{tok}' in {r03_path}")
+            if prefix:
+                self.assertIn("Ответ по Visible Self-Check", r03_src, f"Missing RU disposition header in {r03_path}")
+
+            r01_path, r01_src = self._read(*prefix, "rules", "01-orchestration.md")
+            for tok in r01_tokens:
+                self.assertIn(tok, r01_src, f"Missing '{tok}' in {r01_path}")
+            self.assertIn(reap_r01, r01_src, f"Missing deferred orchestrator reap rule in {r01_path}")
+
+            orch_path, orch_src = self._read(*prefix, "skills", "kit-orchestration", "SKILL.md")
+            for tok in orch_tokens:
+                self.assertIn(tok, orch_src, f"Missing '{tok}' in {orch_path}")
+            self.assertIn(reap_orch, orch_src, f"Missing deferred orchestrator reap note in {orch_path}")
+
+        for rdir in (os.path.join(REPO_DIR, "rules"), os.path.join(REPO_DIR, "ru", "rules")):
+            for fname in sorted(os.listdir(rdir)):
+                if fname.endswith(".md"):
+                    fpath = os.path.join(rdir, fname)
+                    size_b = os.path.getsize(fpath)
+                    self.assertLess(size_b, 24000, f"{fpath} exceeds 24,000 B ({size_b})")
+                    if rdir == os.path.join(REPO_DIR, "rules") and fname == "01-orchestration.md":
+                        self.assertLessEqual(size_b, 18500, f"EN 01-orchestration.md exceeds 18,500 B ({size_b})")
+
+        v340_files = [
+            os.path.join(REPO_DIR, "plugin.json"),
+            os.path.join(REPO_DIR, "ru", "plugin.json"),
+            os.path.join(REPO_DIR, "pyproject.toml"),
+            os.path.join(REPO_DIR, "install.sh"),
+            os.path.join(REPO_DIR, "README.md"),
+            os.path.join(REPO_DIR, "README.ru.md"),
+            os.path.join(REPO_DIR, "ru", "README.md"),
+            os.path.join(REPO_DIR, "rules", "01-orchestration.md"),
+            os.path.join(REPO_DIR, "ru", "rules", "01-orchestration.md"),
+            os.path.join(REPO_DIR, "rules", "03-analytical-forensics.md"),
+            os.path.join(REPO_DIR, "ru", "rules", "03-analytical-forensics.md"),
+            os.path.join(REPO_DIR, "skills", "kit-orchestration", "SKILL.md"),
+            os.path.join(REPO_DIR, "ru", "skills", "kit-orchestration", "SKILL.md"),
+        ]
+        scan_proc = subprocess.run(
+            [sys.executable, GIT_GUARD_SCRIPT, "secret-scan", "--repo", REPO_DIR, "--files", *v340_files],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(scan_proc.returncode, 0, f"secret-scan failed: {scan_proc.stdout}\n{scan_proc.stderr}")
+        for doc_path in v340_files:
+            with open(doc_path, "r", encoding="utf-8") as f:
+                doc_text = f.read()
+            for pat in TestV320BusinessSuiteContract.OSS_LEAK_PATTERNS:
+                m = pat.search(doc_text)
+                self.assertIsNone(m, f"Potential OSS leakage '{m.group(0) if m else ''}' in {doc_path}")
 
 
 if __name__ == "__main__":

@@ -6,7 +6,7 @@
 
 **[🇬🇧 English](README.md) | [🇷🇺 Русский](README.ru.md)**
 
-`v3.3.0` · **MIT License** · **Native PreToolUse + Stop Hooks & 0 Daemon Overhead** · **`~7.5K` Startup Tokens (`~37.4%` Budget)** · **EN + RU Editions**
+`v3.4.0` · **MIT License** · **Native PreToolUse + Stop Hooks & 0 Daemon Overhead** · **`~7.5K` Startup Tokens (`~37.4%` Budget)** · **EN + RU Editions**
 
 ---
 
@@ -950,6 +950,11 @@ gemini-mpm/
 ## 10. Changelog
 
 > **Changelog Policy**: This Changelog records **MAJOR (`X.0.0`)** and **MINOR (`x.Y.0`)** milestones from tagged releases only. Single bugfixes and **PATCH (`x.y.Z`, `Z > 0`)** releases are excluded.
+
+### `v3.4.0` — Closed-Loop `Visible Self-Check`, Multi-Orchestrator Fan-Out & Hardened Guards
+- **Closed-Loop `Visible Self-Check` Protocol (`rules/03` §2.1, `rules/01`, `skills/kit-orchestration`, EN + RU)**: Assigns explicit per-item tags (`PASS | N/A — <reason> | ACTION_REQUIRED | BLOCKED`) on analytical/business deliverables **and after ANY multi-agent flow completion** (`teamwork`, `/swarm`, Mode 3). Clean replies exit immediately (`0` extra turns); open items trigger global `Cycle k/3` (`self-check-state.json`): **Contour A** in-place (`T0` Circuit-Breaker + `Zero-Fix-On-Audit`) or **Contour B** parallel fan-out to **every** participating orchestrator (`send_message` / `post_message` + `swarm_wait`, deferred orchestrator reap, `S1`/`S2` locks). Reaching `3/3` halts looping and escalates via `ask_question`.
+- **Deterministic `Stop`-Hook Backing (`scripts/swarm-stop-guard.py`, `scripts/stop_guard_checks.py`)**: Enforces closing disposition, delegation, or escalation whenever `ACTION_REQUIRED`/`BLOCKED` items remain (max 1 retry per turn, `0` tokens on clean replies).
+- **Guard, Watchdog & Re-Review Refinements (`98110d5`)**: AST-backed inline Python guard (`python_inline_guard.py`), reduced watchdog noise (`mpm-live-watch.py`, `watch_helpers.py`, `watch_transcript_io.py`), and `DELTA_CHECK` / `SKIP` / `FULL_RESET` Re-Review Mode (`rules/01`).
 
 ### `v3.3.0` — Live Source & Freshness Gate, Greenfield Bootstrap & Hardened Shell/Stop Guards
 - **Live Source & Freshness Gate (`rules/{00,02,30}`, `agents/{code-critic,business-critic}`, `kit-roles`, `kit-research`, `kit-brainstorm`)**: Bans relying on training memory or outdated vendored copies for external API contracts, SDK versions, pricing, market stats, or product state. Adds `external_contracts_verified` (`[Verified Live YYYY-MM-DD]`) to HSDF / `spec-architect` / `code-critic` (`HIGH` `BLOCK` on unverified `S1` external APIs), `LIVE_CHECK_REQUIRED` for offline `TypeName="research"` subagents, a 3-tier volatility freshness table (`<=3m` live APIs/SDKs/pricing/features, `<=6–12m` benchmarks/regs, `<=24m` macro), and mandatory **Product Evolution & Changelog Checks** (`v1→v2`, shutdowns, rebrands) across EN + RU.
