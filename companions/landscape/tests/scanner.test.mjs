@@ -1326,4 +1326,185 @@ describe('live refresh caching, symlink containment, adaptive polling, focus & f
     assert.equal(timeoutDelays.at(-1), 3500);
     assert.equal(createdNodes.every((n) => !('innerHTML' in n)), true);
   });
+
+  it('marks kill ERROR as killed only when content states is not an active subagent', () => {
+    const appData = createAppData();
+    const now = Date.parse('2026-12-26T02:00:00Z');
+    const ids = [
+      'err-dead-a', 'err-live-b', 'err-live-c', 'err-dead-d', 'err-live-e', 'err-dead-f',
+      'err-gen-1', 'err-gen-2', 'err-for-1', 'err-for-2', 'err-ml-dead', 'err-ml-live', 'err-one-for',
+      'err-semi-dead', 'err-semi-live', 'err-amb-1', 'err-amb-2', 'err-cl-dead', 'err-cl-live',
+    ];
+    writeTranscript(appData, 'kill-err-root', [
+      ...ids.flatMap((id, i) => [invokeLine(i * 2, now - (140 - i) * 1000, id, 'self', 'flash'), spawnResultLine(i * 2 + 1, now - (140 - i) * 1000 + 100, id)]),
+      // Case-insensitive single-ID not-active ERROR kills err-dead-a
+      { step_index: 50, created_at: now - 70_000, type: 'PLANNER_RESPONSE', status: 'DONE', tool_calls: [{ name: 'manage_subagents', args: { Action: 'kill', ConversationIds: '["err-dead-a"]' } }] },
+      { step_index: 51, created_at: now - 69_000, type: 'GENERIC', status: 'ERROR', content: 'Error: subagent "err-dead-a" Is Not An Active Subagent.' },
+      // Multi-ID not-active ERROR naming only err-dead-d leaves err-live-e untouched
+      { step_index: 52, created_at: now - 65_000, type: 'PLANNER_RESPONSE', status: 'DONE', tool_calls: [{ name: 'manage_subagents', args: { Action: 'kill', ConversationIds: '["err-dead-d","err-live-e"]' } }] },
+      { step_index: 53, created_at: now - 64_000, type: 'GENERIC', status: 'ERROR', content: 'Error: "err-dead-d" is not an active subagent' },
+      // Generic single-ID not-active ERROR (no ID quoted) falls back to requested ID err-dead-f
+      { step_index: 54, created_at: now - 60_000, type: 'PLANNER_RESPONSE', status: 'DONE', tool_calls: [{ name: 'manage_subagents', args: { Action: 'kill', ConversationIds: '["err-dead-f"]' } }] },
+      { step_index: 55, created_at: now - 59_000, type: 'GENERIC', status: 'ERROR', content: 'Subagent is not an active subagent' },
+      // C-1(a): 2-ID generic not-active ERROR -> 0 killed
+      { step_index: 56, created_at: now - 58_000, type: 'PLANNER_RESPONSE', status: 'DONE', tool_calls: [{ name: 'manage_subagents', args: { Action: 'kill', ConversationIds: '["err-gen-1","err-gen-2"]' } }] },
+      { step_index: 57, created_at: now - 57_000, type: 'GENERIC', status: 'ERROR', content: 'Subagent is not an active subagent' },
+      // C-1(b): 2-ID naming unrelated foreign ID -> 0 killed
+      { step_index: 58, created_at: now - 56_000, type: 'PLANNER_RESPONSE', status: 'DONE', tool_calls: [{ name: 'manage_subagents', args: { Action: 'kill', ConversationIds: '["err-for-1","err-for-2"]' } }] },
+      { step_index: 59, created_at: now - 55_000, type: 'GENERIC', status: 'ERROR', content: 'Error: foreign-999 is not an active subagent' },
+      // C-1(c): 2-ID multi-line / semicolon / sentence error -> ONLY not-active ID killed
+      { step_index: 60, created_at: now - 54_000, type: 'PLANNER_RESPONSE', status: 'DONE', tool_calls: [{ name: 'manage_subagents', args: { Action: 'kill', ConversationIds: '["err-ml-dead","err-ml-live"]' } }] },
+      { step_index: 61, created_at: now - 53_000, type: 'GENERIC', status: 'ERROR', content: '"err-ml-dead" is not an active subagent.\n"err-ml-live" timed out waiting for ack.' },
+      { step_index: 62, created_at: now - 52_000, type: 'PLANNER_RESPONSE', status: 'DONE', tool_calls: [{ name: 'manage_subagents', args: { Action: 'kill', ConversationIds: '["err-semi-dead","err-semi-live"]' } }] },
+      { step_index: 63, created_at: now - 51_000, type: 'GENERIC', status: 'ERROR', content: '"err-semi-dead" is not an active subagent; "err-semi-live" permission denied' },
+      { step_index: 64, created_at: now - 50_000, type: 'PLANNER_RESPONSE', status: 'DONE', tool_calls: [{ name: 'manage_subagents', args: { Action: 'kill', ConversationIds: '["err-cl-dead","err-cl-live"]' } }] },
+      { step_index: 65, created_at: now - 49_000, type: 'GENERIC', status: 'ERROR', content: '"err-cl-dead" is not an active subagent, "err-cl-live" is active' },
+      // Ambiguous multi-ID clause without direct per-ID association -> 0 killed
+      { step_index: 66, created_at: now - 48_000, type: 'PLANNER_RESPONSE', status: 'DONE', tool_calls: [{ name: 'manage_subagents', args: { Action: 'kill', ConversationIds: '["err-amb-1","err-amb-2"]' } }] },
+      { step_index: 67, created_at: now - 47_000, type: 'GENERIC', status: 'ERROR', content: 'Cannot kill err-amb-1 and err-amb-2 because one is not an active subagent' },
+      // C-1(d): 1-ID mentioning foreign ID -> 0 killed
+      { step_index: 68, created_at: now - 46_000, type: 'PLANNER_RESPONSE', status: 'DONE', tool_calls: [{ name: 'manage_subagents', args: { Action: 'kill', ConversationIds: '["err-one-for"]' } }] },
+      { step_index: 69, created_at: now - 45_000, type: 'GENERIC', status: 'ERROR', content: 'Error: "foreign-999" is not an active subagent' },
+      // Unrelated ERRORs (timeout / permission) and kill_all ERROR must NOT mark children killed
+      { step_index: 70, created_at: now - 44_000, type: 'PLANNER_RESPONSE', status: 'DONE', tool_calls: [{ name: 'manage_subagents', args: { Action: 'kill', ConversationIds: '["err-live-b"]' } }] },
+      { step_index: 71, created_at: now - 43_000, type: 'GENERIC', status: 'ERROR', content: 'Error: permission denied while killing subagent' },
+      { step_index: 72, created_at: now - 42_000, type: 'PLANNER_RESPONSE', status: 'DONE', tool_calls: [{ name: 'manage_subagents', args: { Action: 'kill', ConversationIds: '["err-live-c"]' } }] },
+      { step_index: 73, created_at: now - 41_000, type: 'GENERIC', status: 'ERROR', content: 'Error: timeout waiting for response' },
+      { step_index: 74, created_at: now - 40_000, type: 'PLANNER_RESPONSE', status: 'DONE', tool_calls: [{ name: 'manage_subagents', args: { Action: 'kill_all' } }] },
+      { step_index: 75, created_at: now - 39_000, type: 'GENERIC', status: 'ERROR', content: 'Error: is not an active subagent' },
+      { step_index: 76, created_at: now - 35_000, type: 'PLANNER_RESPONSE', status: 'DONE' },
+    ], now - 35_000);
+    for (const id of ids) {
+      writeTranscript(appData, id, [{ step_index: 0, created_at: now - 10_000, type: 'GENERIC', status: 'DONE' }], now - 10_000);
+    }
+
+    const res = buildLandscape({ appDataDirs: [appData], nowMs: now });
+    const root = res.flows.find((f) => f.convId === 'kill-err-root');
+    const killed = ['err-dead-a', 'err-dead-d', 'err-dead-f', 'err-ml-dead', 'err-semi-dead', 'err-cl-dead'];
+    const alive = ids.filter((id) => !killed.includes(id));
+    for (const id of killed) assert.equal(root.children.find((c) => c.convId === id).status, 'KILLED', `${id} should be KILLED`);
+    for (const id of alive) assert.equal(root.children.find((c) => c.convId === id).status, 'ACTIVE', `${id} should remain ACTIVE`);
+    assert.equal(root.activeChildCount, alive.length);
+  });
+
+  it('collapses terminal children behind toggle by default and preserves expand state across polls', async () => {
+    const src = readFileSync(join(LANDSCAPE_DIR, 'app.js'), 'utf-8');
+    const makeEl = (tag = 'div') => {
+      const node = {
+        tag, id: '', type: '', className: '', textContent: '', title: '', hidden: false,
+        value: '6h', checked: false, style: {}, dataset: {}, attrs: {}, listeners: {}, children: [],
+        classList: {
+          toggle() {},
+          add(c) { node.className = `${node.className} ${c}`.trim(); },
+        },
+        setAttribute(k, v) { node.attrs[k] = v; },
+        addEventListener(evt, fn) { node.listeners[evt] = fn; },
+        appendChild(c) { node.children.push(c); return c; },
+        replaceChildren(...args) { node.children = args; },
+      };
+      return node;
+    };
+    const findAll = (root, pred, out = []) => {
+      if (!root) return out;
+      if (pred(root)) out.push(root);
+      for (const c of root.children || []) findAll(c, pred, out);
+      return out;
+    };
+    const landscapeEl = makeEl('main');
+    const byId = { landscape: landscapeEl };
+    const now = Date.parse('2026-12-26T02:00:00Z');
+    const mkChild = (id, label, status, extra = {}) => ({
+      convId: id, label, status, engine: 'subagent', stepCount: 1, lastStepAt: now, activeChildCount: 0, errorCount: 0, children: [], ...extra,
+    });
+    let pollFn = null;
+    let payload = {
+      generatedAt: now,
+      summary: { active: 1, waiting: 1, stalled: 1, error: 1, flows: 1, totalNodes: 10 },
+      flows: [{
+        convId: 'parent-1', label: 'Parent Flow', status: 'WAITING_CHILDREN', engine: 'swarm',
+        stepCount: 5, lastStepAt: now, activeChildCount: 2, errorCount: 0, hasAttention: true,
+        children: [
+          mkChild('c-active', 'Active Kid', 'ACTIVE'),
+          mkChild('c-wait', 'Waiting Kid', 'WAITING_CHILDREN'),
+          mkChild('c-stalled', 'Stalled Kid', 'STALLED'),
+          mkChild('c-error', 'Error Kid', 'ERROR'),
+          mkChild('c-sc', 'SelfCheck Kid', 'DONE', { selfCheckOpen: true }),
+          mkChild('c-cur', 'Current Done Kid', 'DONE', { isCurrent: true }),
+          mkChild('c-wrap', 'Done Parent With Live Grandchild', 'DONE', { children: [mkChild('gc-live', 'Live Grandchild', 'ACTIVE')] }),
+          mkChild('c-done', 'Done Leaf', 'DONE'),
+          mkChild('c-idle', 'Idle Leaf', 'IDLE'),
+          mkChild('c-kill', 'Killed Leaf', 'KILLED'),
+        ],
+      }],
+    };
+    const sandbox = {
+      console, URLSearchParams, AbortController, navigator: {},
+      window: { location: { search: '' }, addEventListener() {}, matchMedia: () => ({ matches: false, addEventListener() {} }) },
+      document: {
+        hidden: false, body: makeEl(), documentElement: makeEl(),
+        getElementById: (id) => (byId[id] ||= makeEl()),
+        createElement: (tag) => makeEl(tag),
+        createDocumentFragment: () => makeEl('frag'),
+        addEventListener() {},
+      },
+      getComputedStyle: () => ({ getPropertyValue: () => '#ffffff', backgroundColor: '#ffffff' }),
+      setTimeout: (fn) => { pollFn = fn; return 1; }, clearTimeout() {},
+      fetch: async () => ({ ok: true, json: async () => payload }),
+    };
+    const flush = async () => { await new Promise((r) => setImmediate(r)); await new Promise((r) => setImmediate(r)); };
+
+    vm.runInNewContext(src, sandbox);
+    await flush();
+
+    // Collapsed by default: all 6 live/attention children (plus grandchild) render; 3 terminal leaves hidden
+    const labelsCollapsed = () => findAll(landscapeEl, (n) => n.className === 'node-label').map((n) => n.textContent);
+    const getToggle = () => findAll(landscapeEl, (n) => n.className === 'finished-toggle')[0];
+    let labels = labelsCollapsed();
+    for (const liveLabel of ['Active Kid', 'Waiting Kid', 'Stalled Kid', 'Error Kid', 'SelfCheck Kid', 'Current Done Kid', 'Done Parent With Live Grandchild', 'Live Grandchild']) {
+      assert.equal(labels.includes(liveLabel), true, `missing live child ${liveLabel}`);
+    }
+    for (const termLabel of ['Done Leaf', 'Idle Leaf', 'Killed Leaf']) {
+      assert.equal(labels.includes(termLabel), false, `should collapse terminal child ${termLabel}`);
+    }
+    let toggle = getToggle();
+    assert.equal(Boolean(toggle), true);
+    assert.equal(toggle.type, 'button');
+    assert.equal(toggle.attrs['aria-expanded'], 'false');
+    assert.equal(toggle.textContent, '▸ 3 finished (1 done, 1 idle, 1 killed)');
+
+    // Click expands terminal children and flips arrow/aria-expanded
+    toggle.listeners.click({ stopPropagation() {} });
+    labels = labelsCollapsed();
+    for (const termLabel of ['Done Leaf', 'Idle Leaf', 'Killed Leaf']) {
+      assert.equal(labels.includes(termLabel), true, `expected expanded terminal child ${termLabel}`);
+    }
+    toggle = getToggle();
+    assert.equal(toggle.attrs['aria-expanded'], 'true');
+    assert.equal(toggle.textContent, '▾ 3 finished (1 done, 1 idle, 1 killed)');
+
+    // Subsequent poll with an extra DONE child preserves expanded state
+    payload = {
+      ...payload,
+      flows: [{
+        ...payload.flows[0],
+        children: [...payload.flows[0].children, mkChild('c-done-2', 'Done Leaf 2', 'DONE')],
+      }],
+    };
+    pollFn();
+    await flush();
+    toggle = getToggle();
+    assert.equal(toggle.attrs['aria-expanded'], 'true');
+    assert.equal(toggle.textContent, '▾ 4 finished (2 done, 1 idle, 1 killed)');
+    assert.equal(labelsCollapsed().includes('Done Leaf 2'), true);
+
+    // Second click collapses again and preserves collapsed state across next poll (C-4)
+    toggle.listeners.click();
+    assert.equal(getToggle().attrs['aria-expanded'], 'false');
+    assert.equal(labelsCollapsed().includes('Done Leaf 2'), false);
+    pollFn();
+    await flush();
+    assert.equal(getToggle().attrs['aria-expanded'], 'false');
+    assert.equal(labelsCollapsed().includes('Done Leaf 2'), false);
+    assert.equal(findAll(landscapeEl, (n) => 'innerHTML' in n).length, 0);
+  });
 });

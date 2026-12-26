@@ -15,6 +15,7 @@
   --al-waiting: #0369a1;
   --al-stalled: #92400e;
   --al-done: #475569;
+  --al-done-dot-alpha: 70%;
   --al-idle: #475569;
   --al-selfcheck: #6d28d9;
   --al-eta: #1e40af;
@@ -30,6 +31,7 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
+    --al-done-dot-alpha: 48%;
     --al-bg: var(--background, #0d1117);
     --al-card: var(--card, #1c2128);
     --al-muted: var(--muted, #242a33);
@@ -54,6 +56,7 @@
 
 :root[data-theme="dark"] {
   color-scheme: dark;
+  --al-done-dot-alpha: 48%;
   --al-bg: var(--background, #0d1117);
   --al-card: var(--card, #1c2128);
   --al-muted: var(--muted, #242a33);
@@ -392,7 +395,9 @@ input {
 
 .status-dot.status-STALLED { background: var(--al-stalled); }
 .status-dot.status-ERROR { background: var(--al-error); }
-.status-dot.status-DONE { background: var(--al-done); }
+.status-dot.status-DONE {
+  background: color-mix(in srgb, var(--al-done) var(--al-done-dot-alpha), transparent);
+}
 .status-dot.status-KILLED {
   background: transparent;
   border: 1.5px solid var(--al-idle);
@@ -415,6 +420,11 @@ input {
   text-overflow: ellipsis;
   white-space: nowrap;
   max-width: 100%;
+}
+
+.node-row.status-DONE .node-label {
+  color: var(--al-fg-muted);
+  font-weight: 500;
 }
 
 .node-row.status-KILLED .node-label {
@@ -526,6 +536,39 @@ input {
   margin-left: 14px;
   padding-left: 6px;
   border-left: 1px solid var(--al-line);
+}
+
+.finished-group {
+  display: flex;
+  flex-direction: column;
+}
+
+.finished-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  align-self: flex-start;
+  margin: 2px 8px 5px;
+  padding: 2px 8px;
+  border: 1px solid var(--al-border);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--al-fg-muted);
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.finished-toggle:hover {
+  background: var(--al-hover);
+  color: var(--al-fg);
+}
+
+.finished-toggle:focus-visible {
+  outline: 2px solid var(--al-ring);
+  outline-offset: 1px;
 }
 
 @media (max-width: 380px) {

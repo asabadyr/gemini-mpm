@@ -8,7 +8,9 @@ import { detectSelfCheck } from './self_check.mjs';
 export const MAX_FILE_BYTES = 32 * 1024 * 1024;
 export const MAX_CACHE_ENTRIES = 4096;
 const HEAD_SLICE_BYTES = 512 * 1024, TAIL_SLICE_BYTES = 4 * 1024 * 1024, ANCHOR_BYTES = 64;
-const MAX_LABEL_LEN = 120, MAX_TOKEN_LEN = 64, SPAWN_MARKER = 'Created the following subagent:';
+const MAX_LABEL_LEN = 120, MAX_TOKEN_LEN = 64, SPAWN_MARKER = 'Created the following subagent:', NOT_ACTIVE_MARKER = 'is not an active subagent';
+const CLAUSE_SPLIT_RE = /[\r\n;]+|(?<=\.)\s+/;
+const FOREIGN_TOKEN_RE = /"([a-zA-Z0-9][a-zA-Z0-9_-]{0,95})"|'([a-zA-Z0-9][a-zA-Z0-9_-]{0,95})'|\b[a-zA-Z0-9]+(?:[-_][a-zA-Z0-9]+)+\b|\b(?=[a-zA-Z0-9]*[a-zA-Z])(?=[a-zA-Z0-9]*[0-9])[a-zA-Z0-9]{4,}\b|\b\d{4,}\b/g;
 const CONV_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$/;
 const UUID_ID_RE = /"conversationId"\s*:\s*"([^"]+)"/g;
 const SECRET_SRC = '(?:sk-[A-Za-z0-9_-]{12,}|ghp_[A-Za-z0-9]{12,}|AKIA[0-9A-Z]{12,}|AIza[0-9A-Za-z_-]{16,}|xox[baprs]-[A-Za-z0-9-]{10,}|npm_[A-Za-z0-9]{12,}|Bearer\\s+\\S+|-----BEGIN [A-Z ]*PRIVATE KEY-----)';
@@ -113,6 +115,42 @@ function extractKilledIds(args, childrenMap) {
     .map((x) => unquoteArg(typeof x === 'string' ? x : '')).filter(isValidConvId);
 }
 
+const isIdMentioned = (text, id) => new RegExp(`(?:^|[^a-zA-Z0-9_-])${id}(?:[^a-zA-Z0-9_-]|$)`).test(text);
+const hasDirectNotActive = (text, id) => new RegExp(`(?:^|[^a-zA-Z0-9_-])${id}["'\\s:]+is\\s+not\\s+an\\s+active\\s+subagent`, 'i').test(text);
+
+function hasForeignIdToken(clause, expectedId) {
+  FOREIGN_TOKEN_RE.lastIndex = 0;
+  let m;
+  while ((m = FOREIGN_TOKEN_RE.exec(clause)) !== null) {
+    const tok = m[1] || m[2] || m[0];
+    if (tok !== expectedId && isValidConvId(tok)) return true;
+  }
+  return false;
+}
+
+function extractKillIdsFromStep(call, status, content, childrenMap) {
+  if (status === 'DONE') return extractKilledIds(call.args, childrenMap);
+  if (status !== 'ERROR' || typeof content !== 'string') return [];
+  const action = cleanToken(call?.args?.Action ?? call?.args?.action ?? '').toLowerCase();
+  if (action !== 'kill') return [];
+  const clauses = content.split(CLAUSE_SPLIT_RE).filter((c) => c.toLowerCase().includes(NOT_ACTIVE_MARKER));
+  if (clauses.length === 0) return [];
+  const requested = extractKilledIds(call.args, childrenMap);
+  if (requested.length === 0) return [];
+  const matched = new Set();
+  for (const clause of clauses) {
+    const mentioned = requested.filter((id) => isIdMentioned(clause, id));
+    if (mentioned.length === 1) {
+      if (hasDirectNotActive(clause, mentioned[0]) || !hasForeignIdToken(clause, mentioned[0])) matched.add(mentioned[0]);
+    } else if (mentioned.length > 1) {
+      for (const id of mentioned) if (hasDirectNotActive(clause, id)) matched.add(id);
+    } else if (requested.length === 1 && !hasForeignIdToken(clause, requested[0])) {
+      matched.add(requested[0]);
+    }
+  }
+  return [...matched];
+}
+
 function handlePlannerStep(obj, idx, toolCalls, state) {
   resetTurn(state);
   state.plannerStep = Number.isInteger(idx) && idx >= 0 ? idx : null;
@@ -139,14 +177,16 @@ function handleGenericStep(obj, idx, status, state, childrenMap, killedIds) {
   const batchDone = state.plannerCalls.length > 0 && state.lastResultCount >= state.plannerCalls.length;
   state.endedOnSwarmWait = state.lastSwarmWaitIdx >= 0 && batchDone && state.lastResults[state.lastSwarmWaitIdx]?.status === 'DONE';
   state.endedOnTerminalTool = batchDone && !state.lastResults.some((r) => r?.status === 'RUNNING') && status === 'DONE' && (callName === 'finish' || callName === 'send_message');
+  if (callName === 'manage_subagents') {
+    for (const id of extractKillIdsFromStep(call, status, obj.content, childrenMap)) killedIds.add(id);
+    return;
+  }
   if (status !== 'DONE') return;
   if (callName === 'invoke_subagent' && typeof obj.content === 'string' && obj.content.includes(SPAWN_MARKER)) {
     const a = call.args && typeof call.args === 'object' ? call.args : {};
     const typeName = cleanToken(a.TypeName ?? a.typeName ?? '');
     const meta = { role: cleanLabel(a.Role ?? a.role ?? ''), typeName, model: cleanToken(a.Model ?? a.model ?? ''), engine: typeName.toLowerCase() === 'teamwork' ? 'teamwork' : 'subagent' };
     for (const childId of extractSpawnedIds(obj.content)) { killedIds.delete(childId); mergeChildEdge(childrenMap, childId, { childId, ...meta }); }
-  } else if (callName === 'manage_subagents') {
-    for (const id of extractKilledIds(call.args, childrenMap)) killedIds.add(id);
   }
 }
 

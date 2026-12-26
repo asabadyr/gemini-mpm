@@ -4,6 +4,7 @@
   const POLL_ACTIVE_MS = 1200;
   const POLL_IDLE_MS = 3500;
   const FRESHNESS_TICK_MS = 1000;
+  const LIVE_STATUSES = new Set(['ACTIVE', 'WAITING_CHILDREN', 'STALLED', 'ERROR']);
   const STATUS_LABELS = {
     ACTIVE: 'Active', WAITING_CHILDREN: 'Waiting', STALLED: 'Stalled',
     ERROR: 'Error', DONE: 'Done', IDLE: 'Idle', KILLED: 'Killed',
@@ -12,7 +13,7 @@
   const state = {
     scope: 'all', window: '6h', hideIdle: false,
     currentConvId: resolveCurrentConvId(),
-    collapsedIds: new Set(), initializedRootIds: new Set(),
+    collapsedIds: new Set(), initializedRootIds: new Set(), expandedFinishedIds: new Set(),
     pollTimer: null, pollIntervalMs: POLL_IDLE_MS, freshnessTimer: null,
     activeController: null, reqSeq: 0, lastUpdatedAtMs: 0, liveLabelText: 'Live',
     lastTabTitle: null, noticeText: '', noticeTimer: null,
@@ -268,6 +269,55 @@
     return mainBtn;
   }
 
+  function isLiveOrAttention(node, depth = 0) {
+    if (!node) return false;
+    if (LIVE_STATUSES.has(node.status) || node.selfCheckOpen === true || node.isCurrent === true || node.containsCurrent === true) return true;
+    if (depth >= 32 || !Array.isArray(node.children)) return false;
+    return node.children.some((child) => isLiveOrAttention(child, depth + 1));
+  }
+
+  function formatFinishedLabel(children, isExpanded) {
+    let done = 0, idle = 0, killed = 0;
+    for (const c of children) {
+      if (c.status === 'DONE') done += 1;
+      else if (c.status === 'IDLE') idle += 1;
+      else if (c.status === 'KILLED') killed += 1;
+    }
+    const parts = [];
+    if (done > 0) parts.push(`${done} done`);
+    if (idle > 0) parts.push(`${idle} idle`);
+    if (killed > 0) parts.push(`${killed} killed`);
+    return `${isExpanded ? '▾' : '▸'} ${children.length} finished${parts.length ? ` (${parts.join(', ')})` : ''}`;
+  }
+
+  function buildFinishedToggle(parentId, terminal, isExpanded) {
+    const btn = el('button', 'finished-toggle', formatFinishedLabel(terminal, isExpanded));
+    btn.type = 'button';
+    btn.setAttribute('aria-expanded', String(isExpanded));
+    btn.addEventListener('click', (ev) => {
+      ev?.stopPropagation?.();
+      if (state.expandedFinishedIds.has(parentId)) state.expandedFinishedIds.delete(parentId);
+      else state.expandedFinishedIds.add(parentId);
+      renderData(lastPayload);
+    });
+    return btn;
+  }
+
+  function buildNodeChildren(node, nowMs, depth) {
+    const childBox = el('div', 'children');
+    const live = [], terminal = [];
+    for (const child of node.children) (isLiveOrAttention(child, depth + 1) ? live : terminal).push(child);
+    for (const child of live) childBox.appendChild(buildNodeElement(child, nowMs, depth + 1));
+    if (terminal.length > 0) {
+      const expanded = state.expandedFinishedIds.has(node.convId);
+      const group = el('div', 'finished-group');
+      group.appendChild(buildFinishedToggle(node.convId, terminal, expanded));
+      if (expanded) for (const child of terminal) group.appendChild(buildNodeElement(child, nowMs, depth + 1));
+      childBox.appendChild(group);
+    }
+    return childBox;
+  }
+
   function buildNodeElement(node, nowMs, depth) {
     const wrapper = el('div', 'node-wrap');
     const row = el('div', `node-row status-${node.status}`);
@@ -278,11 +328,7 @@
     row.appendChild(buildDisclosure(node, hasChildren, isCollapsed));
     row.appendChild(buildNodeMainButton(node, nowMs, statusLabel));
     wrapper.appendChild(row);
-    if (hasChildren && !isCollapsed && depth < 32) {
-      const childBox = el('div', 'children');
-      for (const child of node.children) childBox.appendChild(buildNodeElement(child, nowMs, depth + 1));
-      wrapper.appendChild(childBox);
-    }
+    if (hasChildren && !isCollapsed && depth < 32) wrapper.appendChild(buildNodeChildren(node, nowMs, depth));
     return wrapper;
   }
 
