@@ -5360,10 +5360,10 @@ class TestDeepKbOnboardingContract(unittest.TestCase):
     """Verify v3.2.0 metadata, installer compatibility, and Deep KB Onboarding EN + RU contracts."""
 
     def test_v300_version_metadata_and_installer_compatibility(self):
-        """(1) plugin.json, ru/plugin.json, pyproject.toml, and install.sh align on 3.4.0 without breaking legacy repos."""
+        """(1) plugin.json, ru/plugin.json, pyproject.toml, and install.sh align on 4.0.0 without breaking legacy repos."""
         with open(os.path.join(REPO_DIR, "plugin.json"), "r", encoding="utf-8") as f:
             plugin_data = json.load(f)
-        self.assertEqual(plugin_data.get("version"), "3.4.0")
+        self.assertEqual(plugin_data.get("version"), "4.0.0")
         desc = plugin_data.get("description", "")
         self.assertLessEqual(len(desc), 450)
         for token in ("--deep-kb", "/kit-wiki-sync --init", "Cold-Start", "Adaptive Domain-Owner", "Phase 2.5", "<90%", "BRIEF.md", "DEEP-DIVE.md", "/kit-brainstorm", "/kit-research", "/kit-strategy", "/kit-gtm", "/kit-clients", "Track 7", "15 presets", "business-critic"):
@@ -5371,11 +5371,11 @@ class TestDeepKbOnboardingContract(unittest.TestCase):
 
         with open(os.path.join(REPO_DIR, "pyproject.toml"), "r", encoding="utf-8") as f:
             pyproject_src = f.read()
-        self.assertIn('version = "3.4.0"', pyproject_src)
+        self.assertIn('version = "4.0.0"', pyproject_src)
 
         with open(INSTALL_SCRIPT, "r", encoding="utf-8") as f:
             install_src = f.read()
-        self.assertIn("v3.4.0", install_src)
+        self.assertIn("v4.0.0", install_src)
         self.assertNotIn("2.15.0", install_src)
 
         with tempfile.TemporaryDirectory() as tmp_dir:
@@ -5385,7 +5385,8 @@ class TestDeepKbOnboardingContract(unittest.TestCase):
             repo_v310 = os.path.join(tmp_dir, "legacy_v310")
             repo_v320 = os.path.join(tmp_dir, "legacy_v320")
             repo_v330 = os.path.join(tmp_dir, "legacy_v330")
-            repo_v340 = os.path.join(tmp_dir, "fresh_v340")
+            repo_v340 = os.path.join(tmp_dir, "legacy_v340")
+            repo_v400 = os.path.join(tmp_dir, "fresh_v400")
             for rdir, ver in (
                 (repo_v212, "v2.12.2"),
                 (repo_v214, "v2.14.0"),
@@ -5394,6 +5395,7 @@ class TestDeepKbOnboardingContract(unittest.TestCase):
                 (repo_v320, "v3.2.0"),
                 (repo_v330, "v3.3.0"),
                 (repo_v340, "v3.4.0"),
+                (repo_v400, "v4.0.0"),
             ):
                 os.makedirs(rdir, exist_ok=True)
                 with open(os.path.join(rdir, ".gitignore"), "w", encoding="utf-8") as f:
@@ -5402,12 +5404,12 @@ class TestDeepKbOnboardingContract(unittest.TestCase):
                     f.write(f"# Sample Project Adapter (`agy-mpm-core {ver}`)\n")
 
             p = subprocess.run(
-                [INSTALL_SCRIPT, "--check-projects", repo_v212, repo_v214, repo_v300, repo_v310, repo_v320, repo_v330, repo_v340],
+                [INSTALL_SCRIPT, "--check-projects", repo_v212, repo_v214, repo_v300, repo_v310, repo_v320, repo_v330, repo_v340, repo_v400],
                 capture_output=True,
                 text=True,
             )
             self.assertEqual(p.returncode, 0, p.stderr)
-            self.assertIn("Checking Projects for Antigravity v3.4.0 Compatibility", p.stdout)
+            self.assertIn("Checking Projects for Antigravity v4.0.0 Compatibility", p.stdout)
             self.assertIn(f"[OK]    {repo_v212}", p.stdout)
             self.assertIn(f"[OK]    {repo_v214}", p.stdout)
             self.assertIn(f"[OK]    {repo_v300}", p.stdout)
@@ -5415,12 +5417,41 @@ class TestDeepKbOnboardingContract(unittest.TestCase):
             self.assertIn(f"[OK]    {repo_v320}", p.stdout)
             self.assertIn(f"[OK]    {repo_v330}", p.stdout)
             self.assertIn(f"[OK]    {repo_v340}", p.stdout)
+            self.assertIn(f"[OK]    {repo_v400}", p.stdout)
             self.assertIn("All inspected projects are up to date.", p.stdout)
             self.assertNotIn("[STALE]", p.stdout)
+
+            # Negative boundary fixtures: unrelated substrings like 14.0.0, 24.0.1, 10.4.0.1, dev4.0 must stay [STALE]
+            stale_fixtures = (
+                ("stale_1400", "Using legacy tooling v1.9 and runtime 14.0.0"),
+                ("stale_2401", "Using legacy tooling v1.9 and runtime 24.0.1"),
+                ("stale_10401", "Using legacy tooling v1.9 and schema 10.4.0.1"),
+                ("stale_dev40", "Using legacy tooling v1.9 and branch dev4.0"),
+            )
+            stale_dirs = []
+            for dname, adapter_line in stale_fixtures:
+                sdir = os.path.join(tmp_dir, dname)
+                os.makedirs(sdir, exist_ok=True)
+                with open(os.path.join(sdir, ".gitignore"), "w", encoding="utf-8") as f:
+                    f.write(".agents/teamwork/\n.agents/handoffs/\n")
+                with open(os.path.join(sdir, "GEMINI.md"), "w", encoding="utf-8") as f:
+                    f.write(f"# Legacy Adapter\n{adapter_line}\n")
+                stale_dirs.append(sdir)
+
+            p_stale = subprocess.run(
+                [INSTALL_SCRIPT, "--check-projects", *stale_dirs],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(p_stale.returncode, 0, p_stale.stderr)
+            for sdir in stale_dirs:
+                self.assertIn(f"[STALE] {sdir}:", p_stale.stdout)
+                self.assertNotIn(f"[OK]    {sdir}", p_stale.stdout)
+            self.assertIn("Stale pre-v2.3 adapter in GEMINI.md", p_stale.stdout)
         with open(os.path.join(REPO_DIR, "ru", "plugin.json"), "r", encoding="utf-8") as f:
             ru_plugin = json.load(f)
         self.assertEqual(plugin_data["version"], ru_plugin["version"])
-        self.assertEqual(ru_plugin["version"], "3.4.0")
+        self.assertEqual(ru_plugin["version"], "4.0.0")
         ru_desc = ru_plugin.get("description", "")
         self.assertLessEqual(len(ru_desc), 450)
         for token in ("/kit-brainstorm", "/kit-research", "/kit-strategy", "/kit-gtm", "/kit-clients", "Трек 7", "15 пресетов", "business-critic"):
@@ -5559,7 +5590,7 @@ class TestDeepKbOnboardingContract(unittest.TestCase):
         ru_plugin_path = os.path.join(ru_dir, "plugin.json")
         with open(ru_plugin_path, "r", encoding="utf-8") as f:
             ru_plugin = json.load(f)
-        self.assertEqual(ru_plugin.get("version"), "3.4.0")
+        self.assertEqual(ru_plugin.get("version"), "4.0.0")
         ru_desc = ru_plugin.get("description", "")
         for token in ("--deep-kb", "/kit-wiki-sync --init", "Cold-Start", "Phase 2.5", "<90%", "BRIEF.md", "DEEP-DIVE.md"):
             self.assertIn(token, ru_desc)

@@ -82,3 +82,9 @@ Operational details externalized from `rules/01-orchestration.md` to preserve ru
   - Whenever `manage_subagents(Action="list")` reaches `>= 10–15` entries, sweep stale historical `idle`/`unspecified` entries right away.
   - Kill a child in `waiting_for_dependents` ONLY when it is a stuck/finished worker whose report already arrived (or background task died/orphaned) — **NEVER** kill an active `teamwork` `Sentinel` while its `teamwork_orchestrator` / workers / `code-critic` grandchildren are still executing.
   - Never run recurring crons via in-chat `schedule` — move standing jobs to Scheduled Automations (`~/.gemini/config/sidecars/`).
+
+### Range-Based ETA Reporting (Event-Driven, Zero Timer Spam)
+- **Event-Driven Triggers Only**: Emit an ETA line ONLY at natural events: (1) initial Wave 1 launch, (2) real phase transitions (`Survey -> Impl -> Critic -> Rework -> Victory`), (3) `BLOCK` / `PROMOTE_MAKER` / `Visible Self-Check` rework escalations, and (4) explicit user status queries.
+- **Honest Range Format**: Report a realistic range rather than fake single-minute precision — `ETA ~X–Y min | elapsed Xm | phase P/T | N active` (e.g., `ETA ~4–8 min | elapsed 3m | phase 2/4 | 2 active`).
+- **Dynamic Widening & Stall Transparency**: Widen the upper bound whenever a `BLOCK`, rework loop, or `Visible Self-Check` cycle adds rounds; if descendant transcripts show no new steps beyond the expected cadence, state `ETA: stalled / paused` explicitly instead of repeating stale estimates.
+- **Zero 5-Minute Chat Timer Spam**: **NEVER** arm recurring 5-minute chat `schedule(...)` timers on the root Main Agent just to push progress ticks (each tick re-sends the full conversation context and wastes tokens). Pair event-driven chat ETAs with the optional zero-token `agy-mpm-landscape` sidecar panel whenever continuous live ETA tracking is needed.
