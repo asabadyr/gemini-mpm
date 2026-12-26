@@ -164,7 +164,7 @@ function ensureRecord(records, convId) {
   let rec = records.get(convId);
   if (!rec) records.set(convId, (rec = {
     convId, role: '', title: '', typeName: '', model: '', engine: 'main', hasSwarm: false, swarmCreatedAt: 0,
-    stepCount: 0, firstStepAt: 0, lastStepAt: 0, lastStepType: '', lastToolName: '', lastStatus: '', lastHasToolCalls: false,
+    stepCount: 0, firstStepAt: 0, lastStepAt: 0, prevStepType: '', lastStepType: '', lastToolName: '', lastStatus: '', lastHasToolCalls: false,
     endedOnSwarmWait: false, endedOnTerminalTool: false, truncated: false,
     errorCount: 0, selfCheckOpen: false, selfCheckCycle: null, killed: false,
     swarmWakeMode: '', swarmState: '', swarmWaitSince: 0, planTasks: null, children: new Map(),
@@ -210,7 +210,7 @@ function applyTranscriptToRecord(rec, brainReal, convId, tx, ctx) {
   const first = tx.firstStepAt > 0 && (!rec.firstStepAt || tx.firstStepAt < rec.firstStepAt) ? tx.firstStepAt : rec.firstStepAt;
   Object.assign(rec, {
     stepCount: tx.stepCount, firstStepAt: first, lastStepAt: Math.max(rec.lastStepAt, tx.lastStepAt),
-    lastStepType: tx.lastStepType, lastToolName: tx.lastToolName, lastStatus: tx.lastStatus,
+    prevStepType: tx.prevStepType, lastStepType: tx.lastStepType, lastToolName: tx.lastToolName, lastStatus: tx.lastStatus,
     lastHasToolCalls: tx.lastHasToolCalls, errorCount: tx.errorCount,
     selfCheckOpen: tx.selfCheckOpen, selfCheckCycle: tx.selfCheckCycle,
     endedOnSwarmWait: tx.endedOnSwarmWait, endedOnTerminalTool: tx.endedOnTerminalTool,
@@ -300,6 +300,8 @@ function computeSelfStatus(rec, nowMs, activeMs, stalledMs) {
   if (rec.lastStatus === 'ERROR') return 'ERROR';
   if (rec.endedOnTerminalTool) return 'DONE';
   if (rec.lastStatus === 'CANCELED' || rec.lastStatus === 'INVALID') return 'IDLE';
+  // Empirical 382/383 mid-turn auto-compactions follow GENERIC/SYSTEM_MESSAGE; only USER_INPUT precedes manual /compact.
+  if (rec.lastStepType === 'CHECKPOINT' && rec.lastStatus === 'DONE' && rec.prevStepType === 'USER_INPUT') return 'IDLE';
   if (rec.stepCount === 0 && !rec.hasSwarm) return 'IDLE';
   const ageMs = rec.lastStepAt > 0 ? Math.max(0, nowMs - rec.lastStepAt) : Infinity;
   const parked = isParkedSwarmMember(rec);

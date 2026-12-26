@@ -61,7 +61,7 @@ export function mergeChildEdge(childrenMap, childId, incoming) {
 }
 
 const createState = () => ({
-  parsedLines: 0, stepCount: 0, firstStepAt: 0, lastStepAt: 0, lastStepType: '', lastToolName: '', lastPairedTool: '',
+  parsedLines: 0, stepCount: 0, firstStepAt: 0, lastStepAt: 0, prevStepType: '', lastStepType: '', lastToolName: '', lastPairedTool: '',
   lastStatus: '', lastHasToolCalls: false, errorCount: 0, selfCheckOpen: false, selfCheckCycle: null,
   plannerStep: null, plannerCalls: [], genericOrdinal: 0, lastResults: [], lastResultCount: 0,
   lastSwarmWaitIdx: -1, endedOnSwarmWait: false, endedOnTerminalTool: false,
@@ -206,7 +206,7 @@ function processLine(line, state, childrenMap, killedIds) {
   if (createdAt > state.lastStepAt) state.lastStepAt = createdAt;
   if (status === 'ERROR' || status === 'FAILED') state.errorCount += 1;
   const toolCalls = Array.isArray(obj.tool_calls) ? obj.tool_calls : (Array.isArray(obj.toolCalls) ? obj.toolCalls : []);
-  Object.assign(state, { lastStepType: type, lastStatus: status, lastHasToolCalls: toolCalls.length > 0 });
+  Object.assign(state, { prevStepType: state.lastStepType, lastStepType: type, lastStatus: status, lastHasToolCalls: toolCalls.length > 0 });
   if (type === 'PLANNER_RESPONSE') handlePlannerStep(obj, idx, toolCalls, state);
   else if (type === 'GENERIC') handleGenericStep(obj, idx, status, state, childrenMap, killedIds);
   else resetTurn(state);
@@ -244,7 +244,7 @@ const normalizeStatus = (raw) => (raw === 'ERROR' || raw === 'FAILED') ? 'ERROR'
 function buildParsed(state, childrenMap, killedIds, mtimeMs, truncated) {
   return {
     stepCount: Math.max(state.stepCount, state.parsedLines), firstStepAt: state.firstStepAt, lastStepAt: state.lastStepAt || Math.round(mtimeMs),
-    lastStepType: state.lastStepType, lastToolName: state.lastToolName, lastStatus: normalizeStatus(state.lastStatus),
+    prevStepType: state.prevStepType, lastStepType: state.lastStepType, lastToolName: state.lastToolName, lastStatus: normalizeStatus(state.lastStatus),
     lastHasToolCalls: state.lastHasToolCalls, errorCount: state.errorCount, selfCheckOpen: state.selfCheckOpen,
     selfCheckCycle: state.selfCheckCycle, endedOnSwarmWait: state.endedOnSwarmWait, endedOnTerminalTool: state.endedOnTerminalTool,
     truncated, children: [...childrenMap.values()], killedChildIds: [...killedIds],

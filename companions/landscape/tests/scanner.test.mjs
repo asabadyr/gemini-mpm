@@ -276,6 +276,85 @@ describe('agy-mpm-landscape scanner core & C-1/C-2 regressions', () => {
     assert.equal(res.flows.find((f) => f.convId === 'woken-after-send').status, 'ACTIVE');
   });
 
+  it('treats manual USER_INPUT CHECKPOINT DONE as IDLE (ignoring UI-only SDK cards) while keeping RUNNING/ERROR', () => {
+    const appData = createAppData();
+    const now = Date.parse('2026-12-26T01:00:00Z');
+    const tenSecAgo = now - 10_000;
+    writeTranscript(appData, 'ckpt-done', [
+      { step_index: 0, created_at: now - 60_000, type: 'USER_INPUT', status: 'DONE' },
+      { step_index: 1, created_at: tenSecAgo, source: 'SYSTEM', type: 'CHECKPOINT', status: 'DONE' },
+    ], tenSecAgo);
+    const sdkFp = writeTranscript(appData, 'ckpt-sdk-gap', [
+      { step_index: 0, created_at: now - 60_000, type: 'USER_INPUT', status: 'DONE' },
+      { step_index: 1, created_at: now - 20_000, source: 'SYSTEM_SDK', type: 'SYSTEM_MESSAGE', status: 'DONE', content: '' },
+    ], now - 20_000);
+    buildLandscape({ appDataDirs: [appData], nowMs: now - 15_000 });
+    appendFileSync(sdkFp, JSON.stringify({ step_index: 2, created_at: tenSecAgo, source: 'SYSTEM', type: 'CHECKPOINT', status: 'DONE' }) + '\n', 'utf-8');
+    utimesSync(sdkFp, new Date(tenSecAgo), new Date(tenSecAgo));
+    writeTranscript(appData, 'ckpt-running', [
+      { step_index: 0, created_at: now - 60_000, type: 'USER_INPUT', status: 'DONE' },
+      { step_index: 1, created_at: tenSecAgo, source: 'SYSTEM', type: 'CHECKPOINT', status: 'RUNNING' },
+    ], tenSecAgo);
+    writeTranscript(appData, 'ckpt-error', [
+      { step_index: 0, created_at: now - 60_000, type: 'USER_INPUT', status: 'DONE' },
+      { step_index: 1, created_at: tenSecAgo, source: 'SYSTEM', type: 'CHECKPOINT', status: 'ERROR' },
+    ], tenSecAgo);
+
+    const res = buildLandscape({ appDataDirs: [appData], nowMs: now });
+    assert.equal(res.flows.find((f) => f.convId === 'ckpt-done').status, 'IDLE');
+    assert.equal(res.flows.find((f) => f.convId === 'ckpt-done').eta, null);
+    assert.equal(res.flows.find((f) => f.convId === 'ckpt-sdk-gap').status, 'IDLE');
+    assert.equal(res.flows.find((f) => f.convId === 'ckpt-sdk-gap').eta, null);
+    assert.equal(res.flows.find((f) => f.convId === 'ckpt-running').status, 'ACTIVE');
+    assert.equal(res.flows.find((f) => f.convId === 'ckpt-error').status, 'ERROR');
+  });
+
+  it('keeps mid-turn GENERIC/SYSTEM_MESSAGE CHECKPOINT DONE ACTIVE for activeMs and parent WAITING_CHILDREN', () => {
+    const appData = createAppData();
+    const now = Date.parse('2026-12-26T01:00:00Z');
+    const tenSecAgo = now - 10_000;
+    const old130 = now - 130_000;
+    writeTranscript(appData, 'ckpt-parent', [
+      invokeLine(0, now - 60_000, 'Compacting Child', 'self', 'flash'),
+      spawnResultLine(1, now - 59_000, 'ckpt-gen-10'),
+      { step_index: 2, created_at: now - 50_000, type: 'PLANNER_RESPONSE', status: 'DONE' },
+    ], now - 50_000);
+    writeTranscript(appData, 'ckpt-gen-10', [
+      { step_index: 0, created_at: now - 60_000, type: 'GENERIC', status: 'DONE' },
+      { step_index: 1, created_at: tenSecAgo, source: 'SYSTEM', type: 'CHECKPOINT', status: 'DONE' },
+    ], tenSecAgo);
+    writeTranscript(appData, 'ckpt-gen-solo-10', [
+      { step_index: 0, created_at: now - 60_000, type: 'GENERIC', status: 'DONE' },
+      { step_index: 1, created_at: tenSecAgo, source: 'SYSTEM', type: 'CHECKPOINT', status: 'DONE' },
+    ], tenSecAgo);
+    writeTranscript(appData, 'ckpt-gen-130', [
+      { step_index: 0, created_at: now - 180_000, type: 'GENERIC', status: 'DONE' },
+      { step_index: 1, created_at: old130, source: 'SYSTEM', type: 'CHECKPOINT', status: 'DONE' },
+    ], old130);
+    writeTranscript(appData, 'ckpt-sys-10', [
+      { step_index: 0, created_at: now - 60_000, source: 'SYSTEM', type: 'SYSTEM_MESSAGE', status: 'DONE', content: 'wake' },
+      { step_index: 1, created_at: tenSecAgo, source: 'SYSTEM', type: 'CHECKPOINT', status: 'DONE' },
+    ], tenSecAgo);
+    writeTranscript(appData, 'ckpt-sys-130', [
+      { step_index: 0, created_at: now - 180_000, source: 'SYSTEM', type: 'SYSTEM_MESSAGE', status: 'DONE', content: 'wake' },
+      { step_index: 1, created_at: old130, source: 'SYSTEM', type: 'CHECKPOINT', status: 'DONE' },
+    ], old130);
+
+    const res = buildLandscape({ appDataDirs: [appData], nowMs: now });
+    const parent = res.flows.find((f) => f.convId === 'ckpt-parent');
+    assert.equal(parent.status, 'WAITING_CHILDREN');
+    assert.equal(parent.activeChildCount, 1);
+    const genChild = parent.children.find((c) => c.convId === 'ckpt-gen-10');
+    assert.equal(genChild.status, 'ACTIVE');
+    assert.equal(res.flows.find((f) => f.convId === 'ckpt-gen-solo-10').status, 'ACTIVE');
+    assert.notEqual(res.flows.find((f) => f.convId === 'ckpt-gen-solo-10').eta, null);
+    assert.equal(res.flows.find((f) => f.convId === 'ckpt-gen-130').status, 'IDLE');
+    assert.equal(res.flows.find((f) => f.convId === 'ckpt-sys-10').status, 'ACTIVE');
+    assert.notEqual(res.flows.find((f) => f.convId === 'ckpt-sys-10').eta, null);
+    assert.equal(res.flows.find((f) => f.convId === 'ckpt-sys-130').status, 'IDLE');
+    assert.equal(res.flows.find((f) => f.convId === 'ckpt-sys-130').eta, null);
+  });
+
   it('marks children killed on manage_subagents kill and kill_all', () => {
     const appData = createAppData();
     const now = Date.parse('2026-12-26T01:00:00Z');
