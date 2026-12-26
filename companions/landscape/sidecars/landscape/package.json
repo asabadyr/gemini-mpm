@@ -1,0 +1,9 @@
+{
+  "name": "agy-mpm-landscape-sidecar",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Read-only Antigravity auxiliary pane displaying active multi-agent flows and nested subagent trees.",
+  "scripts": {
+    "test": "node --test ../../tests/scanner.test.mjs"
+  }
+}

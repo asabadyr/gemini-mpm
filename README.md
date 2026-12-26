@@ -6,7 +6,7 @@
 
 **[🇬🇧 English](README.md) | [🇷🇺 Русский](README.ru.md)**
 
-`v4.0.0` · **MIT License** · **Native PreToolUse + Stop Hooks & 0 Daemon Overhead** · **`~7.5K` Startup Tokens (`~37.4%` Budget)** · **EN + RU Editions**
+`v4.1.0` · **MIT License** · **Native PreToolUse + Stop Hooks & 0 Daemon Overhead** · **`~7.5K` Startup Tokens (`~37.4%` Budget)** · **EN + RU Editions**
 
 ---
 
@@ -52,11 +52,13 @@ git clone https://github.com/asabadyr/gemini-mpm.git ~/Projects/gemini-mpm
 cd ~/Projects/gemini-mpm
 
 # Install globally as a live-toggleable Antigravity plugin (English or Russian edition)
-./install.sh --lang en      # Default: English Core (~35-40% lower token footprint)
-# ./install.sh --lang ru    # Alternative: Native Russian Core & Russian project templates
+# Automatically symlinks BOTH agy-mpm-core and the bundled companions/landscape UI sidecar (--no-landscape opts out)
+./install.sh --lang en      # Default: English Core (~35-40% lower token footprint) + agy-mpm-landscape
+# ./install.sh --lang ru    # Alternative: Native Russian Core + agy-mpm-landscape
+# ./install.sh --lang en --no-landscape  # Core rules/hooks only (skip UI sidecar)
 ```
 
-> `./install.sh --lang en|ru` remains recommended if you want `EN`/`RU` edition switching or explicit Python binary pinning (`~/.gemini/config/agy-mpm-core.env`) for GUI Dock launches without `$PATH`.
+> `./install.sh --lang en|ru` installs **both** `agy-mpm-core` and the bundled [`companions/landscape/`](companions/landscape/) UI sidecar (zero external npm dependencies; pass `--no-landscape` to opt out), plus `EN`/`RU` edition switching and explicit Python binary pinning (`~/.gemini/config/agy-mpm-core.env`) for GUI Dock launches without `$PATH`. Restart the Antigravity App **once** after enabling `agy-mpm-landscape` for the first time.
 
 Then open any repository in **Google Antigravity** (IDE, App, or `agy` CLI) and run:
 
@@ -838,9 +840,9 @@ A fundamental design invariant in `v2.3.0` is **decoupled interpreter isolation*
 ```text
 gemini-mpm/
 ├── pyproject.toml                                  # Python packaging & tool metadata (Python >=3.8, optional dev extras)
-├── plugin.json                                     # EN plugin manifest (agy-mpm-core v4.0.0; passes agy plugin validate . --strict)
+├── plugin.json                                     # EN plugin manifest (agy-mpm-core v4.1.0; passes agy plugin validate . --strict)
 ├── hooks.json                                      # PreToolUse Deletion Shield & Stop /swarm coordinator hooks (via ./scripts/mpm-py)
-├── install.sh                                      # Safe installer & switcher (--lang, --python, --venv, --no-pin, --status, --doctor, --migrate, --check-projects, --uninstall, --force)
+├── install.sh                                      # Safe installer & switcher (--lang, --python, --venv, --no-pin, --no-landscape, --status, --doctor, --migrate, --check-projects, --uninstall, --force)
 ├── LICENSE                                         # MIT License + claude-mpm conceptual attribution
 ├── README.md                                       # English flagship documentation
 ├── README.ru.md                                    # Russian flagship documentation (100% parity)
@@ -923,6 +925,8 @@ gemini-mpm/
 │   ├── code-critic.md                              # Context-isolated adversarial Checker (no edit_file/write_file)
 │   ├── incident-verifier.md                        # Context-isolated Stage 3 Incident & Track 6 Forensics Verifier (read-only + Hypothesis Ledger)
 │   └── security-auditor.md                         # Context-isolated OWASP/STRIDE/tenant/secret/supply-chain Checker (read-only)
+├── companions/
+│   └── landscape/                                  # Bundled agy-mpm-landscape read-only UI sidecar (zero external npm deps; auto-symlinked unless --no-landscape)
 ├── extras/
 │   └── manual-rules-fallback/                      # Optional zero-skill fallback (trigger: manual, IDE/App @mentions)
 │       ├── 90-playbook-bootstrap.md
@@ -930,7 +934,7 @@ gemini-mpm/
 │       └── 92-playbook-architecture.md
 └── ru/                                             # Complete standalone Russian plugin edition (--lang ru)
     ├── README.md                                   # Russian edition quickstart & Python runtime guide
-    ├── plugin.json                                 # RU plugin manifest (agy-mpm-core-ru v4.0.0; passes agy plugin validate ru --strict)
+    ├── plugin.json                                 # RU plugin manifest (agy-mpm-core-ru v4.1.0; passes agy plugin validate ru --strict)
     ├── hooks.json                                  # RU PreToolUse Deletion Shield (--lang ru) & Stop /swarm hooks
     ├── scripts -> ../scripts                       # Symlink to shared scripts (pure Python stdlib guards & mpm-py)
     ├── assets/logo.svg
@@ -964,6 +968,10 @@ gemini-mpm/
 ## 10. Changelog
 
 > **Changelog Policy**: This Changelog records **MAJOR (`X.0.0`)** and **MINOR (`x.Y.0`)** milestones from tagged releases only. Single bugfixes and **PATCH (`x.y.Z`, `Z > 0`)** releases are excluded.
+
+### `v4.1.0` — Bundled `agy-mpm-landscape` Companion & Auto-Install
+- **Bundled Zero-Dependency UI Sidecar ([`companions/landscape/`](companions/landscape/))**: Ships the read-only `agy-mpm-landscape` auxiliary pane plugin (Node.js ESM + `sidecar_sdk`, zero external npm dependencies) as a first-class bundled companion monitoring `brain/` transcripts and `.system_generated/swarm/` subagent trees with wave-scoped self-calibrating range ETAs and zero chat token overhead.
+- **Unified Installer (`install.sh`)**: Automatically symlinks **both** `agy-mpm-core` and `agy-mpm-landscape` (`~/.gemini/config/plugins/agy-mpm-landscape`), adds `--no-landscape` opt-out, extends `--status` / `--doctor` (running `node --test` when Node.js is available) / `--uninstall`, warns cleanly without failing core install if Node.js is absent, and reminds users to restart Antigravity App once on first UI-plugin enable.
 
 ### `v4.0.0` — Closed-Loop `Visible Self-Check`, Multi-Orchestrator Fan-Out, Honest ETA & Hardened Guards
 - **Closed-Loop Execution Accountability (`rules/03` §2.1, `rules/01`, `skills/kit-orchestration`, `scripts/stop_guard_checks.py`, EN + RU)**: Upgrades `Visible Self-Check` from a passive report footer into a mandatory closing gate across analytical/business deliverables **and every multi-agent flow completion** (`teamwork`, `/swarm`, Mode 3). Clean `PASS | N/A — <reason>` outputs exit at `0` extra turns; open `ACTION_REQUIRED` / `BLOCKED` items route to **Contour A** (in-place disposition obeying `T0` & `Zero-Fix-On-Audit`) or **Contour B** (parallel fan-out to **every** participating orchestrator with deferred orchestrator reap), enforced by a global `3/3` circuit breaker (`self-check-state.json` -> `ask_question`) and deterministic `Stop`-hook backing (`max 1` retry, `0` tokens on clean turns). *(Includes the `v3.4.0` closed-loop milestone shipped earlier the same night.)*

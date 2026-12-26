@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Agent Landscape</title>
+  <script src="/preload.js"></script>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <div class="shell">
+    <header class="header">
+      <div class="title-row">
+        <h1 class="title">Agent Landscape</h1>
+        <span id="live-indicator" class="live" role="status" aria-live="polite">
+          <span class="live-dot" aria-hidden="true"></span>
+          <span id="live-label">Connecting</span>
+        </span>
+      </div>
+
+      <section class="summary-strip" aria-label="Flow summary">
+        <div class="metric metric-active">
+          <span class="metric-label">Active</span>
+          <span id="count-active" class="metric-value">0</span>
+        </div>
+        <div class="metric metric-waiting">
+          <span class="metric-label">Waiting</span>
+          <span id="count-waiting" class="metric-value">0</span>
+        </div>
+        <div class="metric metric-stalled">
+          <span class="metric-label">Stalled</span>
+          <span id="count-stalled" class="metric-value">0</span>
+        </div>
+        <div class="metric metric-error">
+          <span class="metric-label">Errors</span>
+          <span id="count-error" class="metric-value">0</span>
+        </div>
+        <div class="metric">
+          <span class="metric-label">Flows</span>
+          <span id="count-flows" class="metric-value">0</span>
+        </div>
+      </section>
+
+      <div class="toolbar" role="group" aria-label="Landscape filters">
+        <div class="segmented" role="group" aria-label="Scope">
+          <button id="scope-all" type="button" class="seg-btn active" aria-pressed="true">All flows</button>
+          <button id="scope-current" type="button" class="seg-btn" aria-pressed="false">Current only</button>
+        </div>
+
+        <label class="select-wrap">
+          <span class="visually-hidden">Time window</span>
+          <select id="filter-window" aria-label="Time window">
+            <option value="15m">15m</option>
+            <option value="1h">1h</option>
+            <option value="6h" selected>6h</option>
+            <option value="24h">24h</option>
+            <option value="all">All</option>
+          </select>
+        </label>
+
+        <label class="check-wrap">
+          <input id="filter-active" type="checkbox">
+          <span>Active only</span>
+        </label>
+
+        <button id="btn-refresh" type="button" class="icon-btn" title="Refresh now" aria-label="Refresh landscape">Refresh</button>
+      </div>
+    </header>
+
+    <div id="status-line" class="status-line" aria-live="polite"></div>
+
+    <main id="landscape" class="landscape" role="region" aria-label="Agent flows"></main>
+  </div>
+</body>
+</html>

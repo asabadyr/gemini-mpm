@@ -1,0 +1,28 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "agy-mpm-landscape",
+  "displayName": "AGY MPM Agent Landscape",
+  "version": "0.1.0",
+  "license": "MIT",
+  "author": {
+    "name": "asabadyr",
+    "url": "https://github.com/asabadyr"
+  },
+  "homepage": "https://github.com/asabadyr/gemini-mpm/tree/main/companions/landscape",
+  "repository": "https://github.com/asabadyr/gemini-mpm",
+  "description": "Read-only auxiliary pane displaying all active multi-agent flows and nested subagent trees (subagents, teamwork, and swarms) independent of main chat turns. Distinguishes waiting parents from stalled workers, highlights errors and open self-checks, and never exposes prompts, commands, thinking text, or secrets.",
+  "logo": "assets/logo.svg",
+  "keywords": [
+    "multi-agent",
+    "subagents",
+    "swarm",
+    "teamwork",
+    "landscape",
+    "monitoring",
+    "read-only"
+  ],
+  "suggestedPrompts": [
+    "Show me the Agent Landscape for active multi-agent flows",
+    "Check status of all running subagents and swarms"
+  ]
+}

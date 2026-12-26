@@ -6,7 +6,7 @@
 
 **[🇬🇧 English](README.md) | [🇷🇺 Русский](README.ru.md)**
 
-`v4.0.0` · **Лицензия MIT** · **Нативные PreToolUse + Stop хуки и 0 строк внешних CLI-обёрток** · **Стартовый бюджет `~7.5K` токенов Ур. 1 (`~37.4%` лимита `20K`)** · **Редакции EN + RU**
+`v4.1.0` · **Лицензия MIT** · **Нативные PreToolUse + Stop хуки и 0 строк внешних CLI-обёрток** · **Стартовый бюджет `~7.5K` токенов Ур. 1 (`~37.4%` лимита `20K`)** · **Редакции EN + RU**
 
 ---
 
@@ -52,11 +52,13 @@ git clone https://github.com/asabadyr/gemini-mpm.git ~/Projects/gemini-mpm
 cd ~/Projects/gemini-mpm
 
 # Установите глобальный плагин Antigravity (английская или русская редакция)
-./install.sh --lang en      # По умолчанию: английское ядро (на ~35-40% меньше токенов)
-# ./install.sh --lang ru    # Альтернатива: полностью русское ядро и русские шаблоны адаптера
+# Автоматически подключает ОБА плагина: agy-mpm-core и встроенный UI-сайдкар companions/landscape (--no-landscape отключает)
+./install.sh --lang en      # По умолчанию: английское ядро (на ~35-40% меньше токенов) + agy-mpm-landscape
+# ./install.sh --lang ru    # Альтернатива: полностью русское ядро + agy-mpm-landscape
+# ./install.sh --lang en --no-landscape  # Только правила/хуки ядра (без UI-сайдкар панели)
 ```
 
-> `./install.sh --lang en|ru` по-прежнему рекомендуется, если вам нужно переключение между `EN`/`RU` редакциями или явный пиннинг бинарника Python (`~/.gemini/config/agy-mpm-core.env`) для запусков из GUI Dock без `$PATH`.
+> `./install.sh --lang en|ru` устанавливает **сразу оба** плагина — `agy-mpm-core` и встроенный [`companions/landscape/`](companions/landscape/) (ноль внешних npm-зависимостей; флаг `--no-landscape` отключает установку сайдкара), а также даёт переключение `EN`/`RU` и пиннинг Python (`~/.gemini/config/agy-mpm-core.env`) для запусков из GUI Dock без `$PATH`. При первом включении UI-плагина `agy-mpm-landscape` перезапустите Antigravity App **один раз**.
 
 Затем откройте любой репозиторий в **Google Antigravity** (IDE, App или `agy` CLI) и выполните:
 
@@ -838,9 +840,9 @@ Antigravity запускает хуки жизненного цикла `PreTool
 ```text
 gemini-mpm/
 ├── pyproject.toml                                  # Метаданные пакета Python (Python >=3.8, опциональные dev-зависимости)
-├── plugin.json                                     # Манифест EN-плагина (agy-mpm-core v4.0.0; проходит agy plugin validate . --strict)
+├── plugin.json                                     # Манифест EN-плагина (agy-mpm-core v4.1.0; проходит agy plugin validate . --strict)
 ├── hooks.json                                      # Хуки PreToolUse Deletion Shield и Stop /swarm (через ./scripts/mpm-py)
-├── install.sh                                      # Установщик и переключатель (--lang, --python, --venv, --no-pin, --status, --doctor, --migrate, --check-projects, --uninstall, --force)
+├── install.sh                                      # Установщик и переключатель (--lang, --python, --venv, --no-pin, --no-landscape, --status, --doctor, --migrate, --check-projects, --uninstall, --force)
 ├── LICENSE                                         # Лицензия MIT + атрибуция концепций claude-mpm
 ├── README.md                                       # Флагманская документация на английском языке
 ├── README.ru.md                                    # Флагманская документация на русском языке (100% паритет)
@@ -923,6 +925,8 @@ gemini-mpm/
 │   ├── code-critic.md                              # Контекстно-изолированный Checker (без edit_file и write_file)
 │   ├── incident-verifier.md                        # Контекстно-изолированный верификатор Этапа 3 / Трека 6 (read-only + Hypothesis Ledger)
 │   └── security-auditor.md                         # Контекстно-изолированный аудитор OWASP/STRIDE/тенантов/секретов/цепочки поставок (read-only)
+├── companions/
+│   └── landscape/                                  # Встроенный read-only UI-сайдкар agy-mpm-landscape (0 внешних npm-зависимостей; авто-симлинк без --no-landscape)
 ├── extras/
 │   └── manual-rules-fallback/                      # Опциональный фоллбэк без скиллов (trigger: manual, @упоминания в IDE/App)
 │       ├── 90-playbook-bootstrap.md
@@ -930,7 +934,7 @@ gemini-mpm/
 │       └── 92-playbook-architecture.md
 └── ru/                                             # Полная автономная русская редакция плагина (--lang ru)
     ├── README.md                                   # Краткий старт и гид по Python-рантайму русской редакции
-    ├── plugin.json                                 # Манифест RU-плагина (agy-mpm-core-ru v4.0.0; проходит agy plugin validate ru --strict)
+    ├── plugin.json                                 # Манифест RU-плагина (agy-mpm-core-ru v4.1.0; проходит agy plugin validate ru --strict)
     ├── hooks.json                                  # Хуки PreToolUse Deletion Shield (--lang ru) и Stop /swarm (swarm-stop-guard.py)
     ├── scripts -> ../scripts                       # Симлинк на общие скрипты (чистый Python stdlib и mpm-py)
     ├── assets/logo.svg
@@ -964,6 +968,10 @@ gemini-mpm/
 ## 10. История изменений (Changelog)
 
 > **Политика Changelog**: в истории изменений фиксируются только **MAJOR (`X.0.0`)** и **MINOR (`x.Y.0`)** вехи по реальным git-тегам. Единичные багфиксы и **PATCH-релизы (`x.y.Z`, `Z > 0`)** в список не включаются.
+
+### `v4.1.0` — Встроенный компаньон `agy-mpm-landscape` и автоустановка
+- **Встроенный UI-сайдкар без внешних зависимостей ([`companions/landscape/`](companions/landscape/))**: поставляется read-only боковая панель `agy-mpm-landscape` (Node.js ESM + `sidecar_sdk`, ноль внешних npm-зависимостей), отслеживающая транскрипты `brain/` и деревья субагентов `.system_generated/swarm/` с самокалибрующимися диапазонными ETA по волнам и нулевым расходом токенов в чате.
+- **Единый установщик (`install.sh`)**: автоматически создаёт симлинки для **обоих** плагинов — `agy-mpm-core` и `agy-mpm-landscape` (`~/.gemini/config/plugins/agy-mpm-landscape`), добавляет опцию `--no-landscape`, расширяет `--status` / `--doctor` (прогоняет `node --test` при наличии Node.js) / `--uninstall`, мягко предупреждает без сбоя ядра при отсутствии Node.js и напоминает о разовом перезапуске Antigravity App при первом включении UI-плагина.
 
 ### `v4.0.0` — Замкнутый цикл `Visible Self-Check`, веер по оркестраторам, честные ETA и AST-усиленные гарды
 - **Замкнутая ответственность исполнения (`rules/03` §2.1, `rules/01`, `skills/kit-orchestration`, `scripts/stop_guard_checks.py`, EN + RU)**: переводит `Visible Self-Check` из пассивного футера отчёта в обязательный замыкающий шлюз на аналитических/бизнес-отчётах **и после завершения ЛЮБОГО мультиагентного флоу** (`teamwork`, `/swarm`, Mode 3). Чистые ответы (`PASS | N/A — <причина>`) выходят без лишних ходов (`0` токенов); открытые пункты `ACTION_REQUIRED` / `BLOCKED` направляются в **Контур A** (инлайн-разбор с `T0` и `Zero-Fix-On-Audit`) или **Контур B** (параллельный веер **ВСЕМ** участвующим оркестраторам с отложенной уборкой), опираясь на глобальный предохранитель `3/3` (`self-check-state.json` -> `ask_question`) и детерминированный `Stop`-хук (`макс. 1` повтор на ход). *(Включает веху `v3.4.0`, вышедшую ранее в ту же ночь.)*

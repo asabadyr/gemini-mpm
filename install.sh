@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
-# agy-mpm-kit installer, runtime doctor & edition switcher for Google Antigravity (v4.0.0).
-# Manages the ~/.gemini/config/plugins/agy-mpm-core symlink and Python pin file.
+# agy-mpm-kit installer, runtime doctor & edition switcher for Google Antigravity (v4.1.0).
+# Manages ~/.gemini/config/plugins/{agy-mpm-core,agy-mpm-landscape} symlinks and Python pin file.
 # NEVER reads or modifies ~/.gemini/config/config.json.
 
 set -euo pipefail
 
 PLUGIN_DIR_NAME="agy-mpm-core"
+LANDSCAPE_DIR_NAME="agy-mpm-landscape"
 PLUGINS_ROOT="${AGY_PLUGINS_DIR:-${HOME}/.gemini/config/plugins}"
 TARGET_LINK="${PLUGINS_ROOT}/${PLUGIN_DIR_NAME}"
+LANDSCAPE_TARGET_LINK="${PLUGINS_ROOT}/${LANDSCAPE_DIR_NAME}"
+INSTALL_LANDSCAPE="true"
 
 if [ -n "${AGY_CONFIG_DIR:-}" ]; then
   CONFIG_DIR="${AGY_CONFIG_DIR}"
@@ -31,13 +34,14 @@ resolve_script_dir() {
 }
 
 REPO_ROOT="$(resolve_script_dir)"
+LANDSCAPE_SOURCE_DIR="${REPO_ROOT}/companions/landscape"
 
 usage() {
   cat <<'EOF'
-agy-mpm-kit — Installer & Edition Switcher (v4.0.0)
+agy-mpm-kit — Installer & Edition Switcher (v4.1.0)
 
 Usage:
-  ./install.sh [--lang en|ru] [--python <path>] [--venv[=<backend>]] [--no-pin] [--force]
+  ./install.sh [--lang en|ru] [--python <path>] [--venv[=<backend>]] [--no-pin] [--no-landscape] [--force]
   ./install.sh --status
   ./install.sh --doctor
   ./install.sh --migrate [--check-projects <dir...>]
@@ -52,17 +56,19 @@ Options:
   --python <path>             Explicit Python >=3.8 executable to pin to agy-mpm-core.env
   --venv[=<backend>]          Create isolated kit .venv (backend: auto, uv, virtualenv, stdlib)
   --no-pin                    Skip writing Python pin to agy-mpm-core.env
+  --no-landscape              Skip installing bundled agy-mpm-landscape UI companion plugin
   --status                    Show installation state, active edition, and Python runtime status
   --doctor                    Full environment and safety hook health diagnostic
   --migrate                   Migrate from pre-v2.3 installation (backs up legacy, pins Python, tests)
   --check-projects <dir...>   Inspect workspace directories for stale adapters & missing gitignores
-  --uninstall                 Remove plugin symlink and Python pin file
+  --uninstall                 Remove plugin symlinks and Python pin file
   --force                     Replace existing non-symlink directory (backs up with .bak.<timestamp>)
   -h, --help                  Show this help message and exit
 
 Notes:
-  - Antigravity discovers plugin changes automatically (no IDE restart required).
-  - Toggle the plugin on/off anytime in 1 click via /plugin (customization://agy-mpm-core).
+  - Antigravity discovers core rule/skill changes automatically (no IDE restart required).
+  - First-time enablement of the bundled agy-mpm-landscape UI sidecar requires one Antigravity App restart.
+  - Toggle plugins anytime via /plugin (customization://agy-mpm-core, customization://agy-mpm-landscape).
   - This script NEVER modifies ~/.gemini/config/config.json.
 EOF
 }
@@ -291,10 +297,37 @@ cmd_status() {
   else
     printf "Kit .venv   : NONE\n"
   fi
+
+  local node_info="Node.js missing"
+  if command -v node >/dev/null 2>&1; then
+    local node_ver
+    node_ver="$(node -v 2>/dev/null || true)"
+    node_info="Node.js ${node_ver:-present} ($(command -v node))"
+  fi
+
+  if [ -L "${LANDSCAPE_TARGET_LINK}" ]; then
+    local l_raw l_resolved
+    l_raw="$(readlink "${LANDSCAPE_TARGET_LINK}")"
+    l_resolved="${l_raw}"
+    if [[ "${l_raw}" != /* ]]; then
+      l_resolved="$(dirname "${LANDSCAPE_TARGET_LINK}")/${l_raw}"
+    fi
+    if [ -f "${l_resolved}/plugin.json" ]; then
+      local l_ver
+      l_ver="$(read_version "${l_resolved}/plugin.json")"
+      printf "Landscape   : INSTALLED%s -> %s (%s)\n" "${l_ver:+ (v${l_ver})}" "${l_raw}" "${node_info}"
+    else
+      printf "Landscape   : BROKEN -> %s (%s)\n" "${l_raw}" "${node_info}"
+    fi
+  elif [ -e "${LANDSCAPE_TARGET_LINK}" ]; then
+    printf "Landscape   : NON-SYMLINK -> %s (%s)\n" "${LANDSCAPE_TARGET_LINK}" "${node_info}"
+  else
+    printf "Landscape   : NOT INSTALLED (%s)\n" "${node_info}"
+  fi
 }
 
 cmd_doctor() {
-  printf "%s\n\n" "=== Antigravity MPM Kit Doctor (v4.0.0) ==="
+  printf "%s\n\n" "=== Antigravity MPM Kit Doctor (v4.1.0) ==="
   printf "%s\n" "--- 1. Installation Status ---"
   cmd_status
   printf "\n%s\n" "--- 2. Python Environment Managers ---"
@@ -341,14 +374,62 @@ cmd_doctor() {
   fi
 
   printf "\n%s\n" "--- 5. Unit Test Suite (tests/test_guards.py) ---"
-  local test_code=0
-  AGY_MPM_SKIP_DOCTOR_TESTS=1 "${REPO_ROOT}/scripts/mpm-py" -m unittest discover -s "${REPO_ROOT}/tests" -p "test_guards.py" || test_code=$?
-  if [ ${test_code} -eq 0 ]; then
-    printf "  Test Suite    : PASS (all tests passed)\n"
+  if [ "${AGY_MPM_SKIP_DOCTOR_TESTS:-0}" = "1" ]; then
+    printf "  Test Suite    : SKIPPED (AGY_MPM_SKIP_DOCTOR_TESTS=1)\n"
   else
-    printf "  Test Suite    : FAIL (exit code %d)\n" "${test_code}"
-    return 1
+    local test_code=0
+    AGY_MPM_SKIP_DOCTOR_TESTS=1 "${REPO_ROOT}/scripts/mpm-py" -m unittest discover -s "${REPO_ROOT}/tests" -p "test_guards.py" || test_code=$?
+    if [ ${test_code} -eq 0 ]; then
+      printf "  Test Suite    : PASS (all tests passed)\n"
+    else
+      printf "  Test Suite    : FAIL (exit code %d)\n" "${test_code}"
+      return 1
+    fi
   fi
+
+  printf "\n%s\n" "--- 6. Companion Plugin (agy-mpm-landscape) ---"
+  if [ -L "${LANDSCAPE_TARGET_LINK}" ]; then
+    local l_raw l_resolved
+    l_raw="$(readlink "${LANDSCAPE_TARGET_LINK}")"
+    l_resolved="${l_raw}"
+    if [[ "${l_raw}" != /* ]]; then
+      l_resolved="$(dirname "${LANDSCAPE_TARGET_LINK}")/${l_raw}"
+    fi
+    if [ -f "${l_resolved}/plugin.json" ]; then
+      printf "  Landscape Link: INSTALLED (%s -> %s)\n" "${LANDSCAPE_TARGET_LINK}" "${l_raw}"
+    else
+      printf "  Landscape Link: BROKEN (%s -> %s)\n" "${LANDSCAPE_TARGET_LINK}" "${l_raw}"
+    fi
+  elif [ -e "${LANDSCAPE_TARGET_LINK}" ]; then
+    printf "  Landscape Link: NON-SYMLINK (%s; pass --force on install to replace)\n" "${LANDSCAPE_TARGET_LINK}"
+  else
+    printf "  Landscape Link: NOT INSTALLED (optional; skipped or --no-landscape)\n"
+  fi
+
+  if command -v node >/dev/null 2>&1; then
+    local node_bin node_ver
+    node_bin="$(command -v node)"
+    node_ver="$(node -v 2>/dev/null || true)"
+    printf "  Node.js       : AVAILABLE (%s, %s)\n" "${node_ver:-unknown}" "${node_bin}"
+    if [ "${AGY_MPM_SKIP_DOCTOR_TESTS:-0}" = "1" ]; then
+      printf "  Landscape Test: SKIPPED (AGY_MPM_SKIP_DOCTOR_TESTS=1)\n"
+    elif [ -f "${LANDSCAPE_SOURCE_DIR}/tests/scanner.test.mjs" ]; then
+      local l_test_code=0
+      node --test "${LANDSCAPE_SOURCE_DIR}/tests/scanner.test.mjs" || l_test_code=$?
+      if [ ${l_test_code} -eq 0 ]; then
+        printf "  Landscape Test: PASS (node --test scanner.test.mjs)\n"
+      else
+        printf "  Landscape Test: FAIL (exit code %d)\n" "${l_test_code}"
+        return 1
+      fi
+    else
+      printf "  Landscape Test: SKIPPED (scanner.test.mjs not found)\n"
+    fi
+  else
+    printf "  Node.js       : NOT FOUND (Node.js required only for optional agy-mpm-landscape UI sidecar)\n"
+    printf "  Landscape Test: SKIPPED (Node.js not installed)\n"
+  fi
+
   printf "\nAll doctor health checks passed.\n"
 }
 
@@ -360,7 +441,7 @@ cmd_check_projects() {
   local dirs=("$@")
 
   local total_issues=0
-  printf "=== Checking Projects for Antigravity v4.0.0 Compatibility ===\n\n"
+  printf "=== Checking Projects for Antigravity v4.1.0 Compatibility ===\n\n"
 
   local dir
   for dir in "${dirs[@]}"; do
@@ -409,7 +490,7 @@ cmd_check_projects() {
       printf "  Action needed: Run in workspace -> /kit-bootstrap --migrate\n\n"
       total_issues=$((total_issues + ${#proj_issues[@]}))
     else
-      printf "[OK]    %s (adapter and .gitignore are up to date with v2.3+/v4.0.0)\n" "${dir}"
+      printf "[OK]    %s (adapter and .gitignore are up to date with v2.3+/v4.1.0)\n" "${dir}"
     fi
   done
 
@@ -421,12 +502,60 @@ cmd_check_projects() {
   return 0
 }
 
+LANDSCAPE_INSTALLED="false"
+
+install_landscape_link() {
+  local force="${1:-false}"
+  LANDSCAPE_INSTALLED="false"
+
+  if [ "${INSTALL_LANDSCAPE}" != "true" ]; then
+    return 0
+  fi
+
+  if [ ! -f "${LANDSCAPE_SOURCE_DIR}/plugin.json" ]; then
+    printf "Warning: Companion plugin manifest not found at '%s/plugin.json'; skipping %s install.\n" "${LANDSCAPE_SOURCE_DIR}" "${LANDSCAPE_DIR_NAME}" >&2
+    return 0
+  fi
+
+  mkdir -p "${PLUGINS_ROOT}"
+  if [ -L "${LANDSCAPE_TARGET_LINK}" ]; then
+    rm -f "${LANDSCAPE_TARGET_LINK}"
+    ln -s "${LANDSCAPE_SOURCE_DIR}" "${LANDSCAPE_TARGET_LINK}"
+    LANDSCAPE_INSTALLED="true"
+  elif [ -e "${LANDSCAPE_TARGET_LINK}" ]; then
+    if [ "${force}" = "true" ]; then
+      local l_backup_path="${LANDSCAPE_TARGET_LINK}.bak.$(date +%Y%m%d%H%M%S)"
+      mv "${LANDSCAPE_TARGET_LINK}" "${l_backup_path}"
+      printf "Backed up existing non-symlink companion target to: %s\n" "${l_backup_path}"
+      ln -s "${LANDSCAPE_SOURCE_DIR}" "${LANDSCAPE_TARGET_LINK}"
+      LANDSCAPE_INSTALLED="true"
+    else
+      printf "Warning: '%s' already exists as a non-symlink directory or file; skipping %s install (pass --force to back up and replace).\n" "${LANDSCAPE_TARGET_LINK}" "${LANDSCAPE_DIR_NAME}" >&2
+    fi
+  else
+    ln -s "${LANDSCAPE_SOURCE_DIR}" "${LANDSCAPE_TARGET_LINK}"
+    LANDSCAPE_INSTALLED="true"
+  fi
+
+  if [ "${LANDSCAPE_INSTALLED}" = "true" ]; then
+    local l_ver
+    l_ver="$(read_version "${LANDSCAPE_SOURCE_DIR}/plugin.json")"
+    printf "Installed %s%s:\n" "${LANDSCAPE_DIR_NAME}" "${l_ver:+ (v${l_ver})}"
+    printf "  %s -> %s\n" "${LANDSCAPE_TARGET_LINK}" "${LANDSCAPE_SOURCE_DIR}"
+    if ! command -v node >/dev/null 2>&1; then
+      printf "Warning: Node.js ('node') was not found in PATH. Node.js is required to run the optional %s UI sidecar (core plugin continues normally).\n" "${LANDSCAPE_DIR_NAME}" >&2
+    fi
+  fi
+  return 0
+}
+
 cmd_migrate() {
   local lang="${1:-en}"
+  local force="${2:-${FORCE_INSTALL:-false}}"
   local source_dir="${REPO_ROOT}"
   [ "${lang}" = "ru" ] && source_dir="${REPO_ROOT}/ru"
 
-  printf "=== Antigravity MPM Kit Migration (v4.0.0) ===\n\n"
+  printf "=== Antigravity MPM Kit Migration (v4.1.0) ===\n\n"
 
   # 1. Back up legacy non-symlink slot if encountered
   if [ -L "${TARGET_LINK}" ]; then
@@ -482,13 +611,19 @@ cmd_migrate() {
     return 1
   fi
 
+  # 5b. Companion UI sidecar symlink (non-fatal if missing/non-symlink/no node)
+  install_landscape_link "${force}"
+  if [ "${LANDSCAPE_INSTALLED}" = "true" ]; then
+    printf "Note: Restart Antigravity App once on first %s UI-plugin enable.\n" "${LANDSCAPE_DIR_NAME}"
+  fi
+
   # 6. Check projects if passed
   if [ ${#CHECK_PROJECT_DIRS[@]} -gt 0 ]; then
     printf "\n"
     cmd_check_projects "${CHECK_PROJECT_DIRS[@]}"
   fi
 
-  printf "\nMigration to v4.0.0 completed successfully!\n"
+  printf "\nMigration to v4.1.0 completed successfully!\n"
 }
 
 cmd_uninstall() {
@@ -503,6 +638,16 @@ cmd_uninstall() {
     printf "Error: Refusing to uninstall %s because it is a real directory/file (not a symlink).\n" "${TARGET_LINK}" >&2
     printf "Move or inspect it manually to avoid accidental data loss.\n" >&2
     return 1
+  fi
+
+  if [ -L "${LANDSCAPE_TARGET_LINK}" ]; then
+    local prev_landscape
+    prev_landscape="$(readlink "${LANDSCAPE_TARGET_LINK}")"
+    rm -f "${LANDSCAPE_TARGET_LINK}"
+    printf "Removed companion symlink: %s (was -> %s)\n" "${LANDSCAPE_TARGET_LINK}" "${prev_landscape}"
+    removed_anything=true
+  elif [ -e "${LANDSCAPE_TARGET_LINK}" ]; then
+    printf "Note: Leaving non-symlink companion path untouched: %s\n" "${LANDSCAPE_TARGET_LINK}"
   fi
 
   if [ -f "${PIN_FILE}" ]; then
@@ -611,9 +756,17 @@ cmd_install() {
   printf "Installed %s (%s%s):\n" "${PLUGIN_DIR_NAME}" "${lang}" "${ver:+, v${ver}}"
   printf "  %s -> %s\n" "${TARGET_LINK}" "${source_dir}"
   [ -n "${resolved_py}" ] && printf "  Python runtime: %s (v%s)\n" "${resolved_py}" "$(get_py_version "${resolved_py}")"
+
+  install_landscape_link "${force}"
+
   printf "\nNext steps in Google Antigravity:\n"
   printf "  1. Manage or toggle live via /plugin (customization://%s)\n" "${PLUGIN_DIR_NAME}"
-  printf "  2. Open any project and run: /kit-bootstrap --lite | --full | --migrate or /kit-architecture\n"
+  if [ "${LANDSCAPE_INSTALLED}" = "true" ]; then
+    printf "  2. Restart Antigravity App once on first %s UI-plugin enable, then open the Landscape pane\n" "${LANDSCAPE_DIR_NAME}"
+    printf "  3. Open any project and run: /kit-bootstrap --lite | --full | --migrate or /kit-architecture\n"
+  else
+    printf "  2. Open any project and run: /kit-bootstrap --lite | --full | --migrate or /kit-architecture\n"
+  fi
 }
 
 ACTION="install"
@@ -654,6 +807,10 @@ while [ $# -gt 0 ]; do
       ;;
     --no-pin)
       NO_PIN="true"
+      shift
+      ;;
+    --no-landscape)
+      INSTALL_LANDSCAPE="false"
       shift
       ;;
     --status)
@@ -717,7 +874,7 @@ case "${ACTION}" in
     fi
     ;;
   migrate)
-    cmd_migrate "${LANG_CHOICE}"
+    cmd_migrate "${LANG_CHOICE}" "${FORCE_INSTALL}"
     ;;
   check_projects)
     if [ ${#CHECK_PROJECT_DIRS[@]} -eq 0 ]; then

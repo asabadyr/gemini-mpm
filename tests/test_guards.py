@@ -5360,10 +5360,10 @@ class TestDeepKbOnboardingContract(unittest.TestCase):
     """Verify v3.2.0 metadata, installer compatibility, and Deep KB Onboarding EN + RU contracts."""
 
     def test_v300_version_metadata_and_installer_compatibility(self):
-        """(1) plugin.json, ru/plugin.json, pyproject.toml, and install.sh align on 4.0.0 without breaking legacy repos."""
+        """(1) plugin.json, ru/plugin.json, pyproject.toml, and install.sh align on 4.1.0 without breaking legacy repos."""
         with open(os.path.join(REPO_DIR, "plugin.json"), "r", encoding="utf-8") as f:
             plugin_data = json.load(f)
-        self.assertEqual(plugin_data.get("version"), "4.0.0")
+        self.assertEqual(plugin_data.get("version"), "4.1.0")
         desc = plugin_data.get("description", "")
         self.assertLessEqual(len(desc), 450)
         for token in ("--deep-kb", "/kit-wiki-sync --init", "Cold-Start", "Adaptive Domain-Owner", "Phase 2.5", "<90%", "BRIEF.md", "DEEP-DIVE.md", "/kit-brainstorm", "/kit-research", "/kit-strategy", "/kit-gtm", "/kit-clients", "Track 7", "15 presets", "business-critic"):
@@ -5371,11 +5371,11 @@ class TestDeepKbOnboardingContract(unittest.TestCase):
 
         with open(os.path.join(REPO_DIR, "pyproject.toml"), "r", encoding="utf-8") as f:
             pyproject_src = f.read()
-        self.assertIn('version = "4.0.0"', pyproject_src)
+        self.assertIn('version = "4.1.0"', pyproject_src)
 
         with open(INSTALL_SCRIPT, "r", encoding="utf-8") as f:
             install_src = f.read()
-        self.assertIn("v4.0.0", install_src)
+        self.assertIn("v4.1.0", install_src)
         self.assertNotIn("2.15.0", install_src)
 
         with tempfile.TemporaryDirectory() as tmp_dir:
@@ -5386,7 +5386,8 @@ class TestDeepKbOnboardingContract(unittest.TestCase):
             repo_v320 = os.path.join(tmp_dir, "legacy_v320")
             repo_v330 = os.path.join(tmp_dir, "legacy_v330")
             repo_v340 = os.path.join(tmp_dir, "legacy_v340")
-            repo_v400 = os.path.join(tmp_dir, "fresh_v400")
+            repo_v400 = os.path.join(tmp_dir, "legacy_v400")
+            repo_v410 = os.path.join(tmp_dir, "fresh_v410")
             for rdir, ver in (
                 (repo_v212, "v2.12.2"),
                 (repo_v214, "v2.14.0"),
@@ -5396,6 +5397,7 @@ class TestDeepKbOnboardingContract(unittest.TestCase):
                 (repo_v330, "v3.3.0"),
                 (repo_v340, "v3.4.0"),
                 (repo_v400, "v4.0.0"),
+                (repo_v410, "v4.1.0"),
             ):
                 os.makedirs(rdir, exist_ok=True)
                 with open(os.path.join(rdir, ".gitignore"), "w", encoding="utf-8") as f:
@@ -5404,12 +5406,12 @@ class TestDeepKbOnboardingContract(unittest.TestCase):
                     f.write(f"# Sample Project Adapter (`agy-mpm-core {ver}`)\n")
 
             p = subprocess.run(
-                [INSTALL_SCRIPT, "--check-projects", repo_v212, repo_v214, repo_v300, repo_v310, repo_v320, repo_v330, repo_v340, repo_v400],
+                [INSTALL_SCRIPT, "--check-projects", repo_v212, repo_v214, repo_v300, repo_v310, repo_v320, repo_v330, repo_v340, repo_v400, repo_v410],
                 capture_output=True,
                 text=True,
             )
             self.assertEqual(p.returncode, 0, p.stderr)
-            self.assertIn("Checking Projects for Antigravity v4.0.0 Compatibility", p.stdout)
+            self.assertIn("Checking Projects for Antigravity v4.1.0 Compatibility", p.stdout)
             self.assertIn(f"[OK]    {repo_v212}", p.stdout)
             self.assertIn(f"[OK]    {repo_v214}", p.stdout)
             self.assertIn(f"[OK]    {repo_v300}", p.stdout)
@@ -5418,6 +5420,7 @@ class TestDeepKbOnboardingContract(unittest.TestCase):
             self.assertIn(f"[OK]    {repo_v330}", p.stdout)
             self.assertIn(f"[OK]    {repo_v340}", p.stdout)
             self.assertIn(f"[OK]    {repo_v400}", p.stdout)
+            self.assertIn(f"[OK]    {repo_v410}", p.stdout)
             self.assertIn("All inspected projects are up to date.", p.stdout)
             self.assertNotIn("[STALE]", p.stdout)
 
@@ -5451,7 +5454,7 @@ class TestDeepKbOnboardingContract(unittest.TestCase):
         with open(os.path.join(REPO_DIR, "ru", "plugin.json"), "r", encoding="utf-8") as f:
             ru_plugin = json.load(f)
         self.assertEqual(plugin_data["version"], ru_plugin["version"])
-        self.assertEqual(ru_plugin["version"], "4.0.0")
+        self.assertEqual(ru_plugin["version"], "4.1.0")
         ru_desc = ru_plugin.get("description", "")
         self.assertLessEqual(len(ru_desc), 450)
         for token in ("/kit-brainstorm", "/kit-research", "/kit-strategy", "/kit-gtm", "/kit-clients", "Трек 7", "15 пресетов", "business-critic"):
@@ -5590,7 +5593,7 @@ class TestDeepKbOnboardingContract(unittest.TestCase):
         ru_plugin_path = os.path.join(ru_dir, "plugin.json")
         with open(ru_plugin_path, "r", encoding="utf-8") as f:
             ru_plugin = json.load(f)
-        self.assertEqual(ru_plugin.get("version"), "4.0.0")
+        self.assertEqual(ru_plugin.get("version"), "4.1.0")
         ru_desc = ru_plugin.get("description", "")
         for token in ("--deep-kb", "/kit-wiki-sync --init", "Cold-Start", "Phase 2.5", "<90%", "BRIEF.md", "DEEP-DIVE.md"):
             self.assertIn(token, ru_desc)
@@ -6916,6 +6919,176 @@ class TestV340VisibleSelfCheckLoopContract(unittest.TestCase):
         )
         self.assertEqual(scan_proc.returncode, 0, f"secret-scan failed: {scan_proc.stdout}\n{scan_proc.stderr}")
         for doc_path in v340_files:
+            with open(doc_path, "r", encoding="utf-8") as f:
+                doc_text = f.read()
+            for pat in TestV320BusinessSuiteContract.OSS_LEAK_PATTERNS:
+                m = pat.search(doc_text)
+                self.assertIsNone(m, f"Potential OSS leakage '{m.group(0) if m else ''}' in {doc_path}")
+
+
+class TestV410BundledLandscapeContract(unittest.TestCase):
+    """Verify v4.1.0 bundled agy-mpm-landscape installer wiring, CLI flags, manifest validity, and OSS sterility."""
+
+    def _isolated_env(self, tmp_dir: str, extra_path: str = None) -> tuple:
+        plugins_dir = os.path.join(tmp_dir, "plugins")
+        config_dir = os.path.join(tmp_dir, "config")
+        env = dict(os.environ)
+        env["AGY_PLUGINS_DIR"] = plugins_dir
+        env["AGY_CONFIG_DIR"] = config_dir
+        env["HOME"] = tmp_dir
+        if extra_path is not None:
+            env["PATH"] = extra_path
+        return plugins_dir, config_dir, env
+
+    def test_v410_auto_install_status_and_uninstall_both_symlinks(self):
+        """(1, 3, 4) ./install.sh auto-symlinks both agy-mpm-core and agy-mpm-landscape; --status reports Landscape; --uninstall removes both."""
+        landscape_src = os.path.realpath(os.path.join(REPO_DIR, "companions", "landscape"))
+        self.assertTrue(os.path.isfile(os.path.join(landscape_src, "plugin.json")))
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            plugins_dir, _config_dir, env = self._isolated_env(tmp_dir)
+            p = subprocess.run([INSTALL_SCRIPT, "--lang", "en", "--python", sys.executable], capture_output=True, text=True, env=env)
+            self.assertEqual(p.returncode, 0, p.stderr)
+            self.assertIn("Restart Antigravity App once", p.stdout)
+
+            core_link = os.path.join(plugins_dir, "agy-mpm-core")
+            landscape_link = os.path.join(plugins_dir, "agy-mpm-landscape")
+            self.assertTrue(os.path.islink(core_link))
+            self.assertTrue(os.path.islink(landscape_link))
+            self.assertEqual(os.path.realpath(core_link), os.path.realpath(REPO_DIR))
+            self.assertEqual(os.path.realpath(landscape_link), landscape_src)
+
+            p_stat = subprocess.run([INSTALL_SCRIPT, "--status"], capture_output=True, text=True, env=env)
+            self.assertEqual(p_stat.returncode, 0, p_stat.stderr)
+            self.assertIn("Landscape   : INSTALLED", p_stat.stdout)
+            self.assertIn("Node.js", p_stat.stdout)
+
+            p_un = subprocess.run([INSTALL_SCRIPT, "--uninstall"], capture_output=True, text=True, env=env)
+            self.assertEqual(p_un.returncode, 0, p_un.stderr)
+            self.assertFalse(os.path.lexists(core_link))
+            self.assertFalse(os.path.lexists(landscape_link))
+            self.assertIn("Removed companion symlink:", p_un.stdout)
+
+    @unittest.skipIf(os.environ.get("AGY_MPM_SKIP_DOCTOR_TESTS") == "1", "Avoid recursive doctor test execution")
+    def test_v410_no_landscape_flag_and_doctor_without_node(self):
+        """(2, 3) --no-landscape skips agy-mpm-landscape symlink; --doctor skips node tests cleanly when node is absent."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            plugins_dir, _config_dir, env = self._isolated_env(tmp_dir)
+            p = subprocess.run(
+                [INSTALL_SCRIPT, "--lang", "en", "--python", sys.executable, "--no-landscape"],
+                capture_output=True,
+                text=True,
+                env=env,
+            )
+            self.assertEqual(p.returncode, 0, p.stderr)
+
+            core_link = os.path.join(plugins_dir, "agy-mpm-core")
+            landscape_link = os.path.join(plugins_dir, "agy-mpm-landscape")
+            self.assertTrue(os.path.islink(core_link))
+            self.assertFalse(os.path.lexists(landscape_link))
+
+            p_stat = subprocess.run([INSTALL_SCRIPT, "--status"], capture_output=True, text=True, env=env)
+            self.assertEqual(p_stat.returncode, 0, p_stat.stderr)
+            self.assertIn("Landscape   : NOT INSTALLED", p_stat.stdout)
+
+            # Doctor with minimal PATH lacking node (system /bin and /usr/bin minus any 'node') must pass and report SKIPPED
+            bin_dir = os.path.join(tmp_dir, "bin")
+            os.makedirs(bin_dir, exist_ok=True)
+            for sys_dir in ("/bin", "/usr/bin"):
+                if os.path.isdir(sys_dir):
+                    for entry in os.listdir(sys_dir):
+                        if entry == "node":
+                            continue
+                        src_exe = os.path.join(sys_dir, entry)
+                        dst_exe = os.path.join(bin_dir, entry)
+                        if not os.path.exists(dst_exe) and os.access(src_exe, os.X_OK):
+                            os.symlink(src_exe, dst_exe)
+            doc_env = dict(env)
+            doc_env["PATH"] = bin_dir
+            doc_env["AGY_MPM_SKIP_DOCTOR_TESTS"] = "1"
+            p_doc = subprocess.run([INSTALL_SCRIPT, "--doctor"], capture_output=True, text=True, env=doc_env)
+            self.assertEqual(p_doc.returncode, 0, p_doc.stderr)
+            self.assertIn("Companion Plugin (agy-mpm-landscape)", p_doc.stdout)
+            self.assertIn("Node.js       : NOT FOUND", p_doc.stdout)
+            self.assertIn("Landscape Test: SKIPPED (Node.js not installed)", p_doc.stdout)
+
+    def test_v410_non_symlink_landscape_preserved_without_force_and_backed_up_with_force(self):
+        """(5) Existing non-symlink agy-mpm-landscape directory warns and stays intact without --force, and backs up with --force."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            plugins_dir, _config_dir, env = self._isolated_env(tmp_dir)
+            landscape_link = os.path.join(plugins_dir, "agy-mpm-landscape")
+            os.makedirs(landscape_link, exist_ok=True)
+            sentinel_file = os.path.join(landscape_link, "custom.txt")
+            with open(sentinel_file, "w", encoding="utf-8") as f:
+                f.write("keep-me\n")
+
+            p = subprocess.run([INSTALL_SCRIPT, "--lang", "en", "--python", sys.executable], capture_output=True, text=True, env=env)
+            self.assertEqual(p.returncode, 0, p.stderr)
+            self.assertTrue(os.path.islink(os.path.join(plugins_dir, "agy-mpm-core")))
+            self.assertFalse(os.path.islink(landscape_link))
+            self.assertTrue(os.path.isfile(sentinel_file))
+            self.assertIn("skipping agy-mpm-landscape install", p.stderr)
+
+            p_stat = subprocess.run([INSTALL_SCRIPT, "--status"], capture_output=True, text=True, env=env)
+            self.assertEqual(p_stat.returncode, 0, p_stat.stderr)
+            self.assertIn("Landscape   : NON-SYMLINK", p_stat.stdout)
+
+            # --uninstall must leave non-symlink landscape untouched with a note
+            p_un = subprocess.run([INSTALL_SCRIPT, "--uninstall"], capture_output=True, text=True, env=env)
+            self.assertEqual(p_un.returncode, 0, p_un.stderr)
+            self.assertTrue(os.path.isfile(sentinel_file))
+            self.assertIn("Leaving non-symlink companion path untouched:", p_un.stdout)
+
+            # Re-install with --force backs up non-symlink directory and replaces with symlink
+            p_force = subprocess.run(
+                [INSTALL_SCRIPT, "--lang", "en", "--python", sys.executable, "--force"],
+                capture_output=True,
+                text=True,
+                env=env,
+            )
+            self.assertEqual(p_force.returncode, 0, p_force.stderr)
+            self.assertTrue(os.path.islink(landscape_link))
+            backups = [name for name in os.listdir(plugins_dir) if name.startswith("agy-mpm-landscape.bak.")]
+            self.assertEqual(len(backups), 1, f"Expected 1 backup dir, got: {backups}")
+            self.assertTrue(os.path.isfile(os.path.join(plugins_dir, backups[0], "custom.txt")))
+
+    def test_v410_landscape_manifest_and_oss_sterility(self):
+        """(6) companions/landscape/plugin.json is valid and release files pass secret-scan & OSS sterility checks."""
+        manifest_path = os.path.join(REPO_DIR, "companions", "landscape", "plugin.json")
+        self.assertTrue(os.path.isfile(manifest_path))
+        with open(manifest_path, "r", encoding="utf-8") as f:
+            manifest = json.load(f)
+        self.assertEqual(manifest.get("name"), "agy-mpm-landscape")
+        self.assertTrue(manifest.get("version"))
+        self.assertTrue(manifest.get("description"))
+        self.assertTrue(manifest.get("logo"))
+        self.assertTrue(os.path.isfile(os.path.join(REPO_DIR, "companions", "landscape", manifest["logo"])))
+
+        landscape_root = os.path.join(REPO_DIR, "companions", "landscape")
+        landscape_files = []
+        for root, dirs, files in os.walk(landscape_root):
+            dirs[:] = sorted(d for d in dirs if d != "node_modules")
+            for fname in sorted(files):
+                landscape_files.append(os.path.join(root, fname))
+        self.assertGreater(len(landscape_files), 0)
+
+        checked_files = [
+            *landscape_files,
+            os.path.join(REPO_DIR, "plugin.json"),
+            os.path.join(REPO_DIR, "ru", "plugin.json"),
+            os.path.join(REPO_DIR, "pyproject.toml"),
+            os.path.join(REPO_DIR, "install.sh"),
+            os.path.join(REPO_DIR, "README.md"),
+            os.path.join(REPO_DIR, "README.ru.md"),
+            os.path.join(REPO_DIR, "ru", "README.md"),
+        ]
+        scan_proc = subprocess.run(
+            [sys.executable, GIT_GUARD_SCRIPT, "secret-scan", "--repo", REPO_DIR, "--files", *checked_files],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(scan_proc.returncode, 0, f"secret-scan failed: {scan_proc.stdout}\n{scan_proc.stderr}")
+        for doc_path in checked_files:
             with open(doc_path, "r", encoding="utf-8") as f:
                 doc_text = f.read()
             for pat in TestV320BusinessSuiteContract.OSS_LEAK_PATTERNS:

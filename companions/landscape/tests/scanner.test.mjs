@@ -1,0 +1,1136 @@
+import { after, describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { createServer } from 'node:net';
+import {
+  appendFileSync, closeSync, existsSync, ftruncateSync, mkdtempSync, mkdirSync, openSync,
+  readFileSync, rmSync, symlinkSync, unlinkSync, utimesSync, writeFileSync,
+} from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import vm from 'node:vm';
+import { buildLandscape, isValidConvId } from '../sidecars/landscape/scanner.mjs';
+import { computeFlowEta, summarizeLandscapeEta } from '../sidecars/landscape/eta.mjs';
+import { applyCalibration, createCalibrator, etaBucketKey } from '../sidecars/landscape/eta_calibrator.mjs';
+import { MAX_FILE_BYTES, readTranscriptSummary, transcriptCacheSize } from '../sidecars/landscape/transcript_parser.mjs';
+import { detectSelfCheck } from '../sidecars/landscape/self_check.mjs';
+
+const tempDirs = [];
+const LANDSCAPE_DIR = fileURLToPath(new URL('../sidecars/landscape', import.meta.url));
+
+const MOCK_SIDECAR_SDK_SRC = `
+import { createServer } from 'node:http';
+
+export class Response {
+  constructor(body, { contentType = 'text/plain', status = 200, headers } = {}) {
+    this.body = body;
+    this.contentType = contentType;
+    this.status = status;
+    this.headers = headers;
+  }
+}
+
+export class SidecarApp {
+  #port = parseInt(process.env.ANTIGRAVITY_SIDECAR_WEB_PORT || '0', 10);
+  #token = process.env.ANTIGRAVITY_SIDECAR_UI_TOKEN || '';
+  #pages = new Map();
+  #apis = new Map();
+  #server;
+  get config() {
+    return {
+      projectId: process.env.ANTIGRAVITY_PROJECT_ID,
+      conversationId: process.env.ANTIGRAVITY_CONVERSATION_ID,
+    };
+  }
+  page(path, handler) { this.#pages.set(path, handler); }
+  api(path, handler, method = 'POST') {
+    if (!this.#apis.has(path)) this.#apis.set(path, new Map());
+    this.#apis.get(path).set(method.toUpperCase(), handler);
+  }
+  run() {
+    const server = createServer(async (req, res) => {
+      const url = new URL(req.url, 'http://127.0.0.1:' + this.#port);
+      if (req.method !== 'GET' && this.#token) {
+        const provided = req.headers['x-sidecar-token'] || url.searchParams.get('token');
+        if (provided !== this.#token) {
+          res.writeHead(401, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'unauthorized' }));
+          return;
+        }
+      }
+      if (req.method === 'GET' && this.#pages.has(url.pathname)) {
+        const result = await this.#pages.get(url.pathname)();
+        if (result instanceof Response) {
+          res.writeHead(result.status || 200, { 'Content-Type': result.contentType, ...result.headers });
+          res.end(result.body);
+          return;
+        }
+        res.writeHead(200, { 'Content-Type': 'text/html' });
+        res.end(result);
+        return;
+      }
+      if (this.#apis.has(url.pathname)) {
+        const methodMap = this.#apis.get(url.pathname);
+        if (!methodMap.has(req.method)) {
+          res.writeHead(405, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'Method Not Allowed' }));
+          return;
+        }
+        let body = '';
+        req.on('data', (c) => { body += c; });
+        req.on('end', async () => {
+          try {
+            const data = Object.fromEntries([...url.searchParams.entries()].filter(([k]) => k.toLowerCase() !== 'token'));
+            if (body) Object.assign(data, JSON.parse(body));
+            const result = await methodMap.get(req.method)(data);
+            if (result instanceof Response) {
+              res.writeHead(result.status || 200, { 'Content-Type': result.contentType, ...result.headers });
+              res.end(result.body);
+              return;
+            }
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify(result));
+          } catch (err) {
+            res.writeHead(500, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ error: err.message }));
+          }
+        });
+        return;
+      }
+      res.writeHead(404);
+      res.end('Not found');
+    });
+    return new Promise((resolve) => {
+      this.#server = server.listen(this.#port, '127.0.0.1', () => {
+        console.log('[sidecar] listening on 127.0.0.1:' + server.address().port);
+        resolve(server);
+      });
+    });
+  }
+}
+`;
+
+function createAppData() {
+  const dir = mkdtempSync(join(tmpdir(), 'agy-landscape-test-'));
+  mkdirSync(join(dir, 'brain'), { recursive: true });
+  tempDirs.push(dir);
+  return dir;
+}
+
+function writeTranscript(appData, convId, lines, mtimeMs) {
+  const logDir = join(appData, 'brain', convId, '.system_generated', 'logs');
+  mkdirSync(logDir, { recursive: true });
+  const filePath = join(logDir, 'transcript.jsonl');
+  const content = lines.map((obj) => JSON.stringify(obj)).join('\n') + '\n';
+  writeFileSync(filePath, content, 'utf-8');
+  if (mtimeMs !== undefined) {
+    const dt = new Date(mtimeMs);
+    utimesSync(filePath, dt, dt);
+  }
+  return filePath;
+}
+
+function writeSwarm(appData, convId, { members, plan, swarm }, mtimeMs) {
+  const swDir = join(appData, 'brain', convId, '.system_generated', 'swarm');
+  mkdirSync(swDir, { recursive: true });
+  const files = [];
+  if (members) files.push(['members.json', members]);
+  if (plan) files.push(['plan.json', plan]);
+  if (swarm) files.push(['swarm.json', swarm]);
+  for (const [name, data] of files) {
+    const fp = join(swDir, name);
+    writeFileSync(fp, JSON.stringify(data), 'utf-8');
+    if (mtimeMs !== undefined) utimesSync(fp, new Date(mtimeMs), new Date(mtimeMs));
+  }
+}
+
+function invokeCall(role, typeName, model, promptText = 'TOP_SECRET_PROMPT_XYZ') {
+  return {
+    name: 'invoke_subagent',
+    args: {
+      Role: JSON.stringify(role),
+      TypeName: JSON.stringify(typeName),
+      Model: JSON.stringify(model),
+      Prompt: JSON.stringify(promptText),
+    },
+  };
+}
+
+function invokeLine(stepIndex, createdAt, role, typeName, model, promptText) {
+  return {
+    step_index: stepIndex,
+    created_at: new Date(createdAt).toISOString(),
+    type: 'PLANNER_RESPONSE',
+    status: 'DONE',
+    thinking: 'HIDDEN_THINKING_CONTENT_999',
+    tool_calls: [invokeCall(role, typeName, model, promptText)],
+  };
+}
+
+function spawnResultLine(stepIndex, createdAt, childId, status = 'DONE') {
+  return {
+    step_index: stepIndex,
+    created_at: new Date(createdAt).toISOString(),
+    type: 'GENERIC',
+    status,
+    content: `Created the following subagent:\n{\n  "conversationId": "${childId}",\n  "logAbsoluteUri": "file:///secret/path/${childId}"\n}`,
+  };
+}
+
+function getFreePort() {
+  return new Promise((resolve, reject) => {
+    const srv = createServer();
+    srv.on('error', reject);
+    srv.listen(0, '127.0.0.1', () => {
+      const addr = srv.address();
+      srv.close(() => resolve(addr.port));
+    });
+  });
+}
+
+after(() => {
+  for (const dir of tempDirs) rmSync(dir, { recursive: true, force: true });
+});
+
+describe('agy-mpm-landscape scanner core & C-1/C-2 regressions', () => {
+  it('pairs nested invoke_subagent by step_index without FIFO shift on failure', () => {
+    const appData = createAppData();
+    const now = Date.parse('2026-12-26T01:00:00Z');
+    writeTranscript(appData, 'root-pair', [
+      {
+        step_index: 0, created_at: now - 60_000, type: 'PLANNER_RESPONSE', status: 'DONE',
+        tool_calls: [invokeCall('Failed A', 'self', 'flash_lite'), invokeCall('Real B', 'teamwork', 'pro')],
+      },
+      spawnResultLine(1, now - 59_000, 'child-failed', 'ERROR'),
+      spawnResultLine(2, now - 58_000, 'child-real', 'DONE'),
+      { step_index: 3, created_at: now - 50_000, type: 'PLANNER_RESPONSE', status: 'DONE', content: 'Waiting.' },
+    ], now - 50_000);
+    writeTranscript(appData, 'child-real', [
+      { step_index: 0, created_at: now - 5_000, type: 'GENERIC', status: 'DONE' },
+    ], now - 5_000);
+
+    const res = buildLandscape({ appDataDirs: [appData], nowMs: now });
+    assert.equal(res.flows.length, 1);
+    const root = res.flows[0];
+    assert.equal(root.status, 'WAITING_CHILDREN');
+    assert.equal(root.activeChildCount, 1);
+    assert.equal(root.children.length, 1);
+    assert.equal(root.children[0].convId, 'child-real');
+    assert.equal(root.children[0].role, 'Real B');
+    assert.equal(root.children[0].typeName, 'teamwork');
+    assert.equal(root.children[0].model, 'pro');
+    assert.equal(root.children[0].engine, 'teamwork');
+  });
+
+  it('ignores spoofed SPAWN_MARKER text in run_command and read_file outputs', () => {
+    const appData = createAppData();
+    const now = Date.parse('2026-12-26T01:00:00Z');
+    writeTranscript(appData, 'spoof-root', [
+      {
+        step_index: 0, created_at: now - 20_000, type: 'PLANNER_RESPONSE', status: 'DONE',
+        tool_calls: [{ name: 'run_command', args: { CommandLine: 'cat log' } }, { name: 'read_file', args: { Path: '/x' } }],
+      },
+      spawnResultLine(1, now - 19_000, 'spoof-child-1', 'DONE'),
+      spawnResultLine(2, now - 18_000, 'spoof-child-2', 'DONE'),
+    ], now - 18_000);
+    writeTranscript(appData, 'spoof-child-1', [{ step_index: 0, created_at: now - 10_000, type: 'GENERIC', status: 'DONE' }], now - 10_000);
+    writeTranscript(appData, 'spoof-child-2', [{ step_index: 0, created_at: now - 10_000, type: 'GENERIC', status: 'DONE' }], now - 10_000);
+
+    const res = buildLandscape({ appDataDirs: [appData], nowMs: now });
+    assert.equal(res.flows.find((f) => f.convId === 'spoof-root').children.length, 0);
+  });
+
+  it('handles finish, send_message, CANCELED, INVALID, and UI-only SYSTEM_SDK cards', () => {
+    const appData = createAppData();
+    const now = Date.parse('2026-12-26T01:00:00Z');
+    const old = now - 600_000;
+    writeTranscript(appData, 'term-finish', [
+      { step_index: 0, created_at: old, type: 'PLANNER_RESPONSE', status: 'DONE', tool_calls: [{ name: 'finish', args: {} }] },
+      { step_index: 1, created_at: old, type: 'GENERIC', status: 'DONE' },
+      { step_index: 2, created_at: old + 1000, type: 'SYSTEM_MESSAGE', source: 'SYSTEM_SDK', status: 'DONE', content: '' },
+    ], old + 1000);
+    writeTranscript(appData, 'term-send', [
+      { step_index: 0, created_at: old, type: 'PLANNER_RESPONSE', status: 'DONE', tool_calls: [{ name: 'send_message', args: {} }] },
+      { step_index: 1, created_at: old, type: 'GENERIC', status: 'DONE' },
+    ], old);
+    writeTranscript(appData, 'term-canceled', [
+      { step_index: 0, created_at: old, type: 'PLANNER_RESPONSE', status: 'CANCELED' },
+    ], old);
+    writeTranscript(appData, 'term-invalid', [
+      { step_index: 0, created_at: old, type: 'PLANNER_RESPONSE', status: 'DONE', tool_calls: [{ name: 'read_file', args: {} }] },
+      { step_index: 1, created_at: old, type: 'GENERIC', status: 'INVALID' },
+    ], old);
+    writeTranscript(appData, 'woken-after-send', [
+      { step_index: 0, created_at: now - 30_000, type: 'PLANNER_RESPONSE', status: 'DONE', tool_calls: [{ name: 'send_message', args: {} }] },
+      { step_index: 1, created_at: now - 29_000, type: 'GENERIC', status: 'DONE' },
+      { step_index: 2, created_at: now - 5_000, type: 'SYSTEM_MESSAGE', source: 'SYSTEM', status: 'DONE', content: 'wake up' },
+    ], now - 5_000);
+
+    const res = buildLandscape({ appDataDirs: [appData], nowMs: now });
+    assert.equal(res.summary.stalled, 0);
+    assert.equal(res.flows.find((f) => f.convId === 'term-finish').status, 'DONE');
+    assert.equal(res.flows.find((f) => f.convId === 'term-send').status, 'DONE');
+    assert.equal(res.flows.find((f) => f.convId === 'term-canceled').status, 'IDLE');
+    assert.equal(res.flows.find((f) => f.convId === 'term-invalid').status, 'IDLE');
+    assert.equal(res.flows.find((f) => f.convId === 'woken-after-send').status, 'ACTIVE');
+  });
+
+  it('marks children killed on manage_subagents kill and kill_all', () => {
+    const appData = createAppData();
+    const now = Date.parse('2026-12-26T01:00:00Z');
+    writeTranscript(appData, 'killer-1', [
+      invokeLine(0, now - 60_000, 'Kid A', 'self', 'flash'),
+      spawnResultLine(1, now - 59_000, 'kid-a'),
+      invokeLine(2, now - 58_000, 'Kid B', 'self', 'flash'),
+      spawnResultLine(3, now - 57_000, 'kid-b'),
+      { step_index: 4, created_at: now - 50_000, type: 'PLANNER_RESPONSE', status: 'DONE', tool_calls: [{ name: 'manage_subagents', args: { Action: 'kill', ConversationIds: '["kid-a"]' } }] },
+      { step_index: 5, created_at: now - 49_000, type: 'GENERIC', status: 'DONE' },
+      { step_index: 6, created_at: now - 40_000, type: 'PLANNER_RESPONSE', status: 'DONE', tool_calls: [{ name: 'manage_subagents', args: { Action: '"kill_all"' } }] },
+      { step_index: 7, created_at: now - 39_000, type: 'GENERIC', status: 'DONE' },
+      invokeLine(8, now - 30_000, 'Kid C', 'self', 'flash'),
+      spawnResultLine(9, now - 29_000, 'kid-c'),
+      { step_index: 10, created_at: now - 25_000, type: 'PLANNER_RESPONSE', status: 'DONE' },
+    ], now - 25_000);
+    for (const id of ['kid-a', 'kid-b', 'kid-c']) {
+      writeTranscript(appData, id, [{ step_index: 0, created_at: now - 10_000, type: 'GENERIC', status: 'DONE' }], now - 10_000);
+    }
+
+    const res = buildLandscape({ appDataDirs: [appData], nowMs: now });
+    const root = res.flows[0];
+    assert.equal(root.children.find((c) => c.convId === 'kid-a').status, 'KILLED');
+    assert.equal(root.children.find((c) => c.convId === 'kid-b').status, 'KILLED');
+    assert.equal(root.children.find((c) => c.convId === 'kid-c').status, 'ACTIVE');
+    assert.equal(root.activeChildCount, 1);
+  });
+
+  it('excludes ancient descendants beyond cutoffMs and prevents STALLED from forcing WAITING_CHILDREN', () => {
+    const appData = createAppData();
+    const now = Date.parse('2026-12-26T01:00:00Z');
+    const ancient = now - 28 * 24 * 3600_000;
+    writeTranscript(appData, 'recent-parent', [
+      invokeLine(0, now - 60_000, 'Old Kid', 'self', 'flash'),
+      spawnResultLine(1, now - 59_000, 'old-kid'),
+      invokeLine(2, now - 58_000, 'Stalled Kid', 'self', 'flash'),
+      spawnResultLine(3, now - 57_000, 'stalled-kid'),
+      { step_index: 4, created_at: now - 50_000, type: 'PLANNER_RESPONSE', status: 'DONE' },
+    ], now - 50_000);
+    writeTranscript(appData, 'old-kid', [{ step_index: 0, created_at: ancient, type: 'GENERIC', status: 'DONE' }], ancient);
+    writeTranscript(appData, 'stalled-kid', [
+      { step_index: 0, created_at: now - 600_000, type: 'PLANNER_RESPONSE', status: 'DONE', tool_calls: [{ name: 'run_command', args: {} }] },
+    ], now - 600_000);
+
+    const res = buildLandscape({ appDataDirs: [appData], nowMs: now });
+    const root = res.flows[0];
+    assert.equal(root.children.some((c) => c.convId === 'old-kid'), false);
+    assert.equal(root.children.find((c) => c.convId === 'stalled-kid').status, 'STALLED');
+    assert.equal(root.activeChildCount, 0);
+    assert.equal(root.status, 'DONE');
+    assert.equal(root.hasAttention, true);
+  });
+
+  it('deduplicates multi-parent DAG edges and treats members.json state=killed as killed', () => {
+    const appData = createAppData();
+    const now = Date.parse('2026-12-26T01:00:00Z');
+    writeTranscript(appData, 'dag-a', [
+      invokeLine(0, now - 30_000, 'Shared', 'self', 'flash'),
+      spawnResultLine(1, now - 29_000, 'dag-shared'),
+      { step_index: 2, created_at: now - 20_000, type: 'PLANNER_RESPONSE', status: 'DONE' },
+    ], now - 20_000);
+    writeTranscript(appData, 'dag-b', [
+      invokeLine(0, now - 25_000, 'Shared', 'self', 'flash'),
+      spawnResultLine(1, now - 24_000, 'dag-shared'),
+      { step_index: 2, created_at: now - 15_000, type: 'PLANNER_RESPONSE', status: 'DONE' },
+    ], now - 15_000);
+    writeTranscript(appData, 'dag-shared', [{ step_index: 0, created_at: now - 5_000, type: 'GENERIC', status: 'DONE' }], now - 5_000);
+    writeSwarm(appData, 'sw-state-kill', {
+      members: {
+        coord: { conversation_id: 'sw-state-kill', role: 'coordinator', wake_mode: 'mentions' },
+        dead: { conversation_id: 'sw-dead-1', role: 'worker', status: 'KILLED' },
+      },
+    }, now - 5_000);
+    writeTranscript(appData, 'sw-dead-1', [{ step_index: 0, created_at: now - 5_000, type: 'GENERIC', status: 'DONE' }], now - 5_000);
+
+    const res = buildLandscape({ appDataDirs: [appData], nowMs: now });
+    assert.equal(res.summary.totalNodes, 5);
+    assert.equal(res.flows.find((f) => f.convId === 'sw-state-kill').children[0].status, 'KILLED');
+  });
+
+  it('tracks woken swarm_wait strictly from newest turn', () => {
+    const appData = createAppData();
+    const now = Date.parse('2026-12-26T01:00:00Z');
+    writeSwarm(appData, 'sw-wake', {
+      members: {
+        coord: { conversation_id: 'sw-wake', role: 'coordinator', wake_mode: 'mentions' },
+        parked: { conversation_id: 'sw-parked', role: 'worker', wake_mode: 'mentions' },
+        woken: { conversation_id: 'sw-woken', role: 'worker', wake_mode: 'mentions' },
+      },
+    }, now - 5_000);
+    writeTranscript(appData, 'sw-parked', [
+      { step_index: 0, created_at: now - 10_000, type: 'PLANNER_RESPONSE', status: 'DONE', tool_calls: [{ name: 'swarm_wait', args: {} }] },
+      { step_index: 1, created_at: now - 9_000, type: 'GENERIC', status: 'DONE' },
+    ], now - 9_000);
+    writeTranscript(appData, 'sw-woken', [
+      { step_index: 0, created_at: now - 20_000, type: 'PLANNER_RESPONSE', status: 'DONE', tool_calls: [{ name: 'swarm_wait', args: {} }] },
+      { step_index: 1, created_at: now - 19_000, type: 'GENERIC', status: 'DONE' },
+      { step_index: 2, created_at: now - 5_000, type: 'SYSTEM_MESSAGE', source: 'SYSTEM', status: 'DONE', content: 'New post' },
+    ], now - 5_000);
+
+    const res = buildLandscape({ appDataDirs: [appData], nowMs: now });
+    const flow = res.flows.find((f) => f.convId === 'sw-wake');
+    assert.equal(flow.children.find((c) => c.convId === 'sw-parked').status, 'IDLE');
+    assert.equal(flow.children.find((c) => c.convId === 'sw-woken').status, 'ACTIVE');
+  });
+});
+
+describe('self_check.mjs parity (C-3)', () => {
+  it('ignores fenced code, handles bold sub-labels, dispositions, negation, and 3/3 escalation', () => {
+    const fenced = '```md\n### Visible Self-Check\n- Foo: ACTION_REQUIRED\n```';
+    assert.equal(detectSelfCheck(fenced).open, false);
+
+    const boldSub = '**Visible Self-Check**\n**1. Units:** `ACTION_REQUIRED` (cycle 2/3)';
+    assert.deepEqual({ open: detectSelfCheck(boldSub).open, cycle: detectSelfCheck(boldSub).cycle }, { open: true, cycle: '2/3' });
+
+    const dispClose = '### Visible Self-Check\n| Check | Status |\n|---|---|\n| Tests | `ACTION_REQUIRED` |\n\n### Self-Check Disposition\n- Tests: FIXED.';
+    assert.equal(detectSelfCheck(dispClose).open, false);
+
+    const escClose = '### Visible Self-Check\n- Build: BLOCKED\n\nReached 3/3 circuit breaker — escalate to operator to unblock?';
+    assert.equal(detectSelfCheck(escClose).open, false);
+
+    const negEsc = '### Visible Self-Check\n- Build: BLOCKED\n\nNot a 3/3 circuit breaker yet — retry?';
+    assert.equal(detectSelfCheck(negEsc).open, true);
+
+    const negWide = '### Visible Self-Check\n- Summary: no open ACTION_REQUIRED, 0 open BLOCKED.';
+    assert.equal(detectSelfCheck(negWide).open, false);
+
+    const appData = createAppData();
+    const now = Date.parse('2026-12-26T01:00:00Z');
+    writeTranscript(appData, 'sc-persist', [
+      { step_index: 0, created_at: now - 30_000, type: 'PLANNER_RESPONSE', status: 'DONE', content: '### Visible Self-Check\n- Lint: `ACTION_REQUIRED`' },
+      { step_index: 1, created_at: now - 20_000, type: 'PLANNER_RESPONSE', status: 'DONE', content: '', tool_calls: [{ name: 'edit_file', args: {} }] },
+      { step_index: 2, created_at: now - 19_000, type: 'GENERIC', status: 'DONE' },
+    ], now - 19_000);
+    const openRes = buildLandscape({ appDataDirs: [appData], nowMs: now });
+    assert.equal(openRes.flows[0].selfCheckOpen, true);
+
+    appendFileSync(join(appData, 'brain', 'sc-persist', '.system_generated', 'logs', 'transcript.jsonl'),
+      JSON.stringify({ step_index: 3, created_at: now - 5_000, type: 'PLANNER_RESPONSE', status: 'DONE', content: '### Self-Check Disposition\n- Lint: RESOLVED.' }) + '\n');
+    const closedRes = buildLandscape({ appDataDirs: [appData], nowMs: now });
+    assert.equal(closedRes.flows[0].selfCheckOpen, false);
+  });
+});
+
+describe('incremental tailing, truncation, symlink guard, cache eviction (C-7/C-8)', () => {
+  it('tails appends incrementally, handles torn lines, detects truncation, and evicts deleted files', () => {
+    const appData = createAppData();
+    const now = Date.parse('2026-12-26T01:00:00Z');
+    const fp = writeTranscript(appData, 'inc-1', [
+      invokeLine(0, now - 30_000, 'Sub', 'self', 'flash'),
+    ], now - 30_000);
+    const p1 = readTranscriptSummary(fp, () => true);
+    assert.equal(p1.stepCount, 1);
+
+    const partial = JSON.stringify(spawnResultLine(1, now - 20_000, 'inc-child'));
+    appendFileSync(fp, partial.slice(0, 20), 'utf-8');
+    utimesSync(fp, new Date(now - 20_000), new Date(now - 20_000));
+    const p2 = readTranscriptSummary(fp, () => true);
+    assert.equal(p2.children.length, 0);
+
+    appendFileSync(fp, `${partial.slice(20)}\n`, 'utf-8');
+    utimesSync(fp, new Date(now - 10_000), new Date(now - 10_000));
+    const p3 = readTranscriptSummary(fp, () => true);
+    assert.equal(p3.children.length, 1);
+    assert.equal(p3.children[0].childId, 'inc-child');
+    assert.equal(p3.children[0].role, 'Sub');
+
+    const beforeDel = transcriptCacheSize();
+    unlinkSync(fp);
+    assert.equal(readTranscriptSummary(fp, () => true), null);
+    assert.equal(transcriptCacheSize(), beforeDel - 1);
+  });
+
+  it('sets truncated: true for >32 MiB transcripts without hiding the node', () => {
+    const appData = createAppData();
+    const now = Date.parse('2026-12-26T01:00:00Z');
+    const logDir = join(appData, 'brain', 'big-1', '.system_generated', 'logs');
+    mkdirSync(logDir, { recursive: true });
+    const fp = join(logDir, 'transcript.jsonl');
+    const fd = openSync(fp, 'w');
+    ftruncateSync(fd, MAX_FILE_BYTES + 2048);
+    closeSync(fd);
+    const tailLine = Buffer.from(`\n${JSON.stringify({ step_index: 99, created_at: now - 5_000, type: 'PLANNER_RESPONSE', status: 'DONE' })}\n`);
+    appendFileSync(fp, tailLine);
+    utimesSync(fp, new Date(now - 5_000), new Date(now - 5_000));
+
+    const res = buildLandscape({ appDataDirs: [appData], nowMs: now });
+    const big = res.flows.find((f) => f.convId === 'big-1');
+    assert.equal(Boolean(big), true);
+    assert.equal(big.truncated, true);
+    assert.equal(big.status, 'DONE');
+  });
+
+  it('rejects symlinked swarm files escaping brain/ and validates conv IDs', () => {
+    assert.equal(isValidConvId('../etc/passwd'), false);
+    assert.equal(isValidConvId('a/b'), false);
+    assert.equal(isValidConvId('valid-id_123'), true);
+
+    const appData = createAppData();
+    const outside = mkdtempSync(join(tmpdir(), 'agy-outside-'));
+    tempDirs.push(outside);
+    const secretFile = join(outside, 'members.json');
+    writeFileSync(secretFile, JSON.stringify({ members: { x: { conversation_id: 'secret-node', role: 'LEAKED' } } }));
+    const swDir = join(appData, 'brain', 'sym-conv', '.system_generated', 'swarm');
+    mkdirSync(swDir, { recursive: true });
+    symlinkSync(secretFile, join(swDir, 'members.json'));
+
+    const res = buildLandscape({ appDataDirs: [appData], nowMs: Date.now() });
+    assert.equal(JSON.stringify(res).includes('LEAKED'), false);
+    assert.equal(res.flows.length, 0);
+  });
+});
+
+describe('main.mjs HTTP contract & app.js reqSeq poll recovery', () => {
+  it('enforces CSP, 400 on bad params, and 405 on POST /api/landscape', async () => {
+    const appData = createAppData();
+    const port = await getFreePort();
+    const realSdkPath = join(homedir(), '.gemini', 'config', 'node_modules', 'sidecar_sdk', 'index.mjs');
+    const sdkUrl = existsSync(realSdkPath)
+      ? pathToFileURL(realSdkPath).href
+      : `data:text/javascript,${encodeURIComponent(MOCK_SIDECAR_SDK_SRC)}`;
+    const loaderSrc = `export async function resolve(s, c, next) { if (s === 'sidecar_sdk') return { url: ${JSON.stringify(sdkUrl)}, shortCircuit: true }; return next(s, c); }`;
+    const sdkHook = `data:text/javascript,${encodeURIComponent(
+      `import { register } from 'node:module'; register(${JSON.stringify(`data:text/javascript,${encodeURIComponent(loaderSrc)}`)});`,
+    )}`;
+    const child = spawn(process.execPath, ['--import', sdkHook, join(LANDSCAPE_DIR, 'main.mjs')], {
+      env: {
+        ...process.env,
+        ANTIGRAVITY_LS_ADDRESS: '127.0.0.1:1',
+        ANTIGRAVITY_CSRF_TOKEN: 'test-csrf',
+        ANTIGRAVITY_SIDECAR_WEB_PORT: String(port),
+        ANTIGRAVITY_SIDECAR_UI_TOKEN: 'test-token',
+        ANTIGRAVITY_SIDECAR_APP_DATA_DIR: appData,
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let stderr = '';
+    child.stderr.on('data', (d) => { stderr += String(d); });
+    try {
+      await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error(`sidecar start timeout: ${stderr}`)), 4000);
+        child.stdout.on('data', (d) => { if (String(d).includes('listening')) { clearTimeout(timer); resolve(); } });
+        child.once('exit', (code) => { clearTimeout(timer); reject(new Error(`exited ${code}: ${stderr}`)); });
+      });
+      const base = `http://127.0.0.1:${port}`;
+      const page = await fetch(`${base}/`);
+      assert.equal(page.status, 200);
+      assert.match(page.headers.get('content-security-policy') || '', /default-src 'self'/);
+      assert.equal(page.headers.get('x-content-type-options'), 'nosniff');
+
+      const bad = await fetch(`${base}/api/landscape?scope=invalid`);
+      assert.equal(bad.status, 400);
+
+      const badMethod = await fetch(`${base}/api/landscape`, { method: 'POST', headers: { 'x-sidecar-token': 'test-token' } });
+      assert.equal(badMethod.status, 405);
+
+      const ok = await fetch(`${base}/api/landscape?window=6h`);
+      assert.equal(ok.status, 200);
+      const body = await ok.json();
+      assert.equal(body.summary.flows, 0);
+    } finally {
+      if (child.exitCode === null && child.signalCode === null) {
+        const exited = new Promise((resolve) => child.once('exit', resolve));
+        child.kill('SIGTERM');
+        await exited;
+      }
+    }
+  });
+
+  it('recovers poll timer after aborted in-flight refresh (C-4)', async () => {
+    const src = readFileSync(join(LANDSCAPE_DIR, 'app.js'), 'utf-8');
+    const makeEl = () => ({
+      className: '', textContent: '', value: '6h', checked: false, style: {}, dataset: {},
+      classList: { toggle() {}, add() {} }, setAttribute() {}, addEventListener() {},
+      appendChild() {}, replaceChildren() {},
+    });
+    const timers = new Map();
+    let timerSeq = 1;
+    const pending = [];
+    const sandbox = {
+      console, URLSearchParams, AbortController,
+      navigator: {},
+      window: {
+        location: { search: '' },
+        addEventListener() {},
+        matchMedia: () => ({ matches: false, addEventListener() {} }),
+      },
+      document: {
+        hidden: false, body: makeEl(), documentElement: makeEl(),
+        getElementById: () => makeEl(),
+        createElement: () => makeEl(),
+        createDocumentFragment: () => makeEl(),
+        addEventListener() {},
+      },
+      getComputedStyle: () => ({ getPropertyValue: () => '#ffffff', backgroundColor: '#ffffff' }),
+      setTimeout: (fn) => { const id = timerSeq++; timers.set(id, fn); return id; },
+      clearTimeout: (id) => { timers.delete(id); },
+      fetch: (_url, opts) => new Promise((resolve, reject) => {
+        const entry = { resolve, reject, signal: opts.signal };
+        opts.signal.addEventListener('abort', () => {
+          const err = new Error('aborted');
+          err.name = 'AbortError';
+          reject(err);
+        });
+        pending.push(entry);
+      }),
+    };
+    const listeners = {};
+    const origGet = sandbox.document.getElementById;
+    sandbox.document.getElementById = (id) => {
+      const el = origGet(id);
+      if (id === 'btn-refresh') el.addEventListener = (evt, fn) => { listeners[evt] = fn; };
+      return el;
+    };
+    vm.runInNewContext(src, sandbox);
+    assert.equal(pending.length, 1);
+    listeners.click();
+    assert.equal(pending.length, 2);
+    pending[1].resolve({ ok: true, json: async () => ({ generatedAt: Date.now(), summary: {}, flows: [] }) });
+    await new Promise((r) => setImmediate(r));
+    await new Promise((r) => setImmediate(r));
+    assert.equal(timers.size, 1);
+  });
+
+  it('uses matchMedia when --background is unset and rejects untrusted theme-change source (W-1)', () => {
+    const src = readFileSync(join(LANDSCAPE_DIR, 'app.js'), 'utf-8');
+    const makeEl = () => ({
+      className: '', textContent: '', value: '6h', checked: false, style: {}, dataset: {},
+      classList: { toggle() {}, add() {} }, setAttribute() {}, addEventListener() {},
+      appendChild() {}, replaceChildren() {},
+    });
+    const docEl = makeEl();
+    const fakeParent = { tag: 'parent' };
+    const winHandlers = {};
+    const queued = [];
+    const sandbox = {
+      console, URLSearchParams, AbortController,
+      navigator: {},
+      window: {
+        parent: fakeParent,
+        location: { search: '' },
+        addEventListener: (evt, fn) => { winHandlers[evt] = fn; },
+        matchMedia: () => ({ matches: true, addEventListener() {} }),
+      },
+      document: {
+        hidden: true, body: makeEl(), documentElement: docEl,
+        getElementById: () => makeEl(), createElement: () => makeEl(), createDocumentFragment: () => makeEl(),
+        addEventListener() {},
+      },
+      getComputedStyle: () => ({ getPropertyValue: () => '', backgroundColor: '#fafafa' }),
+      setTimeout: (fn) => { queued.push(fn); return queued.length; },
+      clearTimeout() {},
+      fetch: () => new Promise(() => {}),
+    };
+    vm.runInNewContext(src, sandbox);
+    assert.equal(docEl.dataset.theme, 'dark');
+
+    winHandlers.message({ source: { tag: 'evil' }, data: { type: 'theme-change', payload: { cssVariables: { '--background': '#ffffff' } } } });
+    while (queued.length) queued.shift()();
+    assert.equal(docEl.dataset.theme, 'dark');
+
+    winHandlers.message({ source: fakeParent, data: { type: 'theme-change', payload: { cssVariables: { '--background': '#ffffff' } } } });
+    while (queued.length) queued.shift()();
+    assert.equal(docEl.dataset.theme, 'light');
+  });
+});
+
+describe('zero-token range-based ETA estimator & scanner/UI integration', () => {
+  it('returns null for terminal flows and stalled state for stalled flows', () => {
+    const now = Date.parse('2026-12-26T02:00:00Z');
+    for (const status of ['DONE', 'IDLE', 'KILLED', 'ERROR']) {
+      assert.equal(computeFlowEta({
+        status, startedAtMs: now - 300_000, activeChildCount: 0,
+        descendantCounts: { total: 2, done: 2, killed: 0, active: 0, waiting: 0, stalled: 0, error: 0 },
+      }, { nowMs: now }), null);
+    }
+
+    const stalled = computeFlowEta({
+      status: 'STALLED', startedAtMs: now - 600_000, activeChildCount: 0,
+      descendantCounts: { total: 0, done: 0, killed: 0, active: 0, waiting: 0, stalled: 0, error: 0 },
+    }, { nowMs: now });
+    assert.equal(stalled.state, 'stalled');
+    assert.equal(stalled.minMin, null);
+    assert.equal(stalled.maxMin, null);
+    assert.equal(stalled.elapsedMin, 10);
+    assert.equal(stalled.basis, 'no recent progress');
+    assert.equal(stalled.confidence, 'low');
+    assert.equal(stalled.label, 'ETA: stalled');
+  });
+
+  it('estimates task progress (2/5 done), subtree progress, and heuristic fallback with floors & caps', () => {
+    const now = Date.parse('2026-12-26T02:00:00Z');
+    const taskEta = computeFlowEta({
+      status: 'WAITING_CHILDREN', startedAtMs: now - 4 * 60_000, activeChildCount: 2,
+      planTasks: { done: 2, total: 5 }, engine: 'swarm',
+    }, { nowMs: now });
+    assert.equal(taskEta.state, 'estimate');
+    assert.equal(taskEta.confidence, 'medium');
+    assert.equal(taskEta.basis, '2/5 tasks');
+    assert.equal(taskEta.doneTasks, 2);
+    assert.equal(taskEta.totalTasks, 5);
+    assert.equal(taskEta.minMin, 5);
+    assert.equal(taskEta.maxMin, 11);
+    assert.equal(taskEta.label, 'ETA ~5–11m');
+
+    const subtreeEta = computeFlowEta({
+      status: 'WAITING_CHILDREN', startedAtMs: now - 6 * 60_000, activeChildCount: 1,
+      descendantCounts: { total: 3, done: 2, killed: 0, active: 1, waiting: 0, stalled: 0, error: 0 },
+      engine: 'teamwork',
+    }, { nowMs: now });
+    assert.equal(subtreeEta.confidence, 'low-med');
+    assert.equal(subtreeEta.basis, '2/3 workers');
+    assert.equal(subtreeEta.minMin >= 1 && subtreeEta.minMin < subtreeEta.maxMin, true);
+
+    const longRunning = computeFlowEta({
+      status: 'ACTIVE', startedAtMs: now - 90 * 60_000, activeChildCount: 0, engine: 'subagent',
+    }, { nowMs: now });
+    assert.equal(longRunning.confidence, 'low');
+    assert.equal(longRunning.basis, 'heuristic');
+    assert.equal(longRunning.minMin, 1);
+    assert.equal(longRunning.maxMin, 4);
+    assert.notEqual(longRunning.label, 'ETA ~0–0m');
+
+    const hugeEta = computeFlowEta({
+      status: 'ACTIVE', startedAtMs: now - 100 * 60_000, activeChildCount: 1,
+      planTasks: { done: 1, total: 10 }, errorCount: 2, engine: 'swarm',
+    }, { nowMs: now });
+    assert.equal(hugeEta.maxMin <= 180, true);
+    assert.equal(hugeEta.minMin <= hugeEta.maxMin, true);
+    assert.match(hugeEta.label, /180\+m$/);
+  });
+
+  it('widens upper bound on errorCount or selfCheckOpen and takes parallel max in summarizeLandscapeEta', () => {
+    const now = Date.parse('2026-12-26T02:00:00Z');
+    const clean = computeFlowEta({
+      status: 'ACTIVE', startedAtMs: now - 4 * 60_000, planTasks: { done: 2, total: 5 }, engine: 'swarm',
+    }, { nowMs: now });
+    const withErr = computeFlowEta({
+      status: 'ACTIVE', startedAtMs: now - 4 * 60_000, planTasks: { done: 2, total: 5 }, errorCount: 1, engine: 'swarm',
+    }, { nowMs: now });
+    const withSelfCheck = computeFlowEta({
+      status: 'ACTIVE', startedAtMs: now - 4 * 60_000, planTasks: { done: 2, total: 5 }, selfCheckOpen: true, engine: 'swarm',
+    }, { nowMs: now });
+    assert.equal(withErr.maxMin > clean.maxMin, true);
+    assert.equal(withSelfCheck.maxMin > clean.maxMin, true);
+    assert.match(withErr.basis, /\+ rework$/);
+    assert.match(withSelfCheck.basis, /\+ rework$/);
+
+    const parallelSummary = summarizeLandscapeEta([
+      { eta: { state: 'estimate', minMin: 5, maxMin: 10, elapsedMin: 3, confidence: 'medium', basis: '1/3 tasks', label: 'ETA ~5–10m' } },
+      { eta: { state: 'estimate', minMin: 5, maxMin: 10, elapsedMin: 4, confidence: 'low', basis: 'heuristic', label: 'ETA ~5–10m' } },
+    ]);
+    assert.equal(parallelSummary.minMin, 5);
+    assert.equal(parallelSummary.maxMin, 10);
+    assert.equal(parallelSummary.label, 'ETA ~5–10m');
+
+    const stalledOnly = summarizeLandscapeEta([
+      { eta: { state: 'stalled', minMin: null, maxMin: null, elapsedMin: 8, confidence: 'low', basis: 'no recent progress', label: 'ETA: stalled' } },
+    ]);
+    assert.equal(stalledOnly.state, 'stalled');
+    assert.equal(stalledOnly.label, 'ETA: stalled');
+    assert.equal(summarizeLandscapeEta([{ eta: null }]), null);
+  });
+
+  it('preserves firstStepAt across incremental tailing and prevents task-text leakage from plan.json', () => {
+    const appData = createAppData();
+    const now = Date.parse('2026-12-26T02:00:00Z');
+    const t0 = now - 6 * 60_000;
+    const fp = writeTranscript(appData, 'eta-inc', [
+      { step_index: 0, created_at: t0, type: 'USER_INPUT', status: 'DONE' },
+    ], t0);
+    const p1 = readTranscriptSummary(fp, () => true);
+    assert.equal(p1.firstStepAt, t0);
+
+    appendFileSync(fp, `${JSON.stringify({ step_index: 1, created_at: now - 10_000, type: 'PLANNER_RESPONSE', status: 'DONE', tool_calls: [{ name: 'swarm_wait', args: {} }] })}\n`, 'utf-8');
+    utimesSync(fp, new Date(now - 10_000), new Date(now - 10_000));
+    const p2 = readTranscriptSummary(fp, () => true);
+    assert.equal(p2.firstStepAt, t0);
+
+    writeSwarm(appData, 'eta-swarm', {
+      members: {
+        coord: { conversation_id: 'eta-swarm', role: 'coordinator', wake_mode: 'mentions', state: 'working' },
+        w1: { conversation_id: 'eta-w1', role: 'worker', wake_mode: 'mentions', state: 'working' },
+      },
+      plan: {
+        goal: { title: 'Swarm Build' },
+        tasks: [
+          { id: 't1', title: 'SECRET_TASK_TITLE_1', body: 'SECRET_BODY_1', status: 'done' },
+          { id: 't2', title: 'SECRET_TASK_TITLE_2', body: 'SECRET_BODY_2', status: 'completed' },
+          { id: 't3', title: 'SECRET_TASK_TITLE_3', body: 'SECRET_BODY_3', status: 'in_progress' },
+          { id: 't4', title: 'SECRET_TASK_TITLE_4', body: 'SECRET_BODY_4', status: 'pending' },
+          { id: 't5', title: 'SECRET_TASK_TITLE_5', body: 'SECRET_BODY_5', status: 'pending' },
+        ],
+      },
+    }, now - 5_000);
+    writeTranscript(appData, 'eta-swarm', [
+      { step_index: 0, created_at: now - 4 * 60_000, type: 'PLANNER_RESPONSE', status: 'DONE', tool_calls: [{ name: 'read_file', args: {} }] },
+    ], now - 4 * 60_000);
+    writeTranscript(appData, 'eta-w1', [
+      { step_index: 0, created_at: now - 3 * 60_000, type: 'PLANNER_RESPONSE', status: 'RUNNING', tool_calls: [{ name: 'edit_file', args: {} }] },
+    ], now - 5_000);
+
+    const res = buildLandscape({ appDataDirs: [appData], nowMs: now });
+    const serialized = JSON.stringify(res);
+    assert.equal(serialized.includes('SECRET_TASK_TITLE'), false);
+    assert.equal(serialized.includes('SECRET_BODY'), false);
+    const swFlow = res.flows.find((f) => f.convId === 'eta-swarm');
+    assert.equal(swFlow.eta.state, 'estimate');
+    assert.equal(swFlow.eta.confidence, 'medium');
+    assert.equal(swFlow.eta.basis, '2/5 tasks');
+    assert.equal(res.summary.eta.state, 'estimate');
+    assert.equal(res.summary.eta.label, swFlow.eta.label);
+  });
+
+  it('renders ETA pill on flow card and header summary chip in app.js without innerHTML', async () => {
+    const src = readFileSync(join(LANDSCAPE_DIR, 'app.js'), 'utf-8');
+    const createdNodes = [];
+    const makeEl = (tag = 'div') => {
+      const node = {
+        tag, id: '', className: '', textContent: '', title: '', hidden: false,
+        value: '6h', checked: false, style: {}, dataset: {}, children: [],
+        classList: { toggle() {}, add(c) { node.className = `${node.className} ${c}`.trim(); } },
+        setAttribute() {}, addEventListener() {},
+        appendChild(c) { node.children.push(c); return c; },
+        replaceChildren(...args) { node.children = args; },
+      };
+      return node;
+    };
+    const liveParent = makeEl('div');
+    const liveIndicator = makeEl('span');
+    liveParent.insertBefore = (newNode) => { liveParent.children.unshift(newNode); };
+    liveIndicator.parentNode = liveParent;
+    const landscapeEl = makeEl('main');
+    const byId = { 'live-indicator': liveIndicator, landscape: landscapeEl };
+    const payload = {
+      generatedAt: Date.now(),
+      summary: { active: 1, waiting: 0, stalled: 0, error: 0, flows: 1, totalNodes: 1, eta: { state: 'estimate', elapsedMin: 3, basis: '1 flow', confidence: 'medium', label: 'ETA ~4–9m' } },
+      flows: [{ convId: 'flow-ui-1', label: 'Test Flow', status: 'ACTIVE', engine: 'swarm', stepCount: 2, lastStepAt: Date.now(), activeChildCount: 0, errorCount: 0, children: [], eta: { state: 'estimate', elapsedMin: 3, basis: '2/5 tasks', confidence: 'medium', label: 'ETA ~4–9m' } }],
+    };
+    const sandbox = {
+      console, URLSearchParams, AbortController, navigator: {},
+      window: { location: { search: '' }, addEventListener() {}, matchMedia: () => ({ matches: false, addEventListener() {} }) },
+      document: {
+        hidden: false, body: makeEl(), documentElement: makeEl(),
+        getElementById: (id) => (byId[id] ||= makeEl()),
+        createElement: (tag) => { const n = makeEl(tag); createdNodes.push(n); return n; },
+        createDocumentFragment: () => makeEl('frag'),
+        addEventListener() {},
+      },
+      getComputedStyle: () => ({ getPropertyValue: () => '#ffffff', backgroundColor: '#ffffff' }),
+      setTimeout: () => 1, clearTimeout() {},
+      fetch: async () => ({ ok: true, json: async () => payload }),
+    };
+    vm.runInNewContext(src, sandbox);
+    await new Promise((r) => setImmediate(r));
+    await new Promise((r) => setImmediate(r));
+    const etaPills = createdNodes.filter((n) => n.className.includes('eta-pill'));
+    assert.equal(etaPills.length >= 2, true);
+    assert.equal(etaPills.some((n) => n.id === 'summary-eta' && !n.hidden && n.textContent === 'ETA ~4–9m'), true);
+    assert.equal(etaPills.some((n) => n.id !== 'summary-eta' && n.textContent === 'ETA ~4–9m' && n.title.includes('2/5 tasks')), true);
+  });
+
+  it('C-1: anchors elapsedMin to current wave, ignores lifetime root/old errors, and clamps task rate', () => {
+    const appData = createAppData();
+    const now = Date.parse('2026-12-26T02:00:00Z');
+    const rootFirst = now - 43 * 24 * 3600_000;
+    writeTranscript(appData, 'old-root', [
+      { step_index: 0, created_at: rootFirst, type: 'USER_INPUT', status: 'DONE' },
+      { step_index: 1, created_at: rootFirst + 1000, type: 'GENERIC', status: 'ERROR' },
+      invokeLine(2, now - 200 * 60_000, 'Old Worker', 'self', 'flash'),
+      spawnResultLine(3, now - 199 * 60_000, 'old-w-err'),
+      invokeLine(4, now - 22 * 60_000, 'Wave Done', 'self', 'flash'),
+      spawnResultLine(5, now - 21.5 * 60_000, 'cur-w-done'),
+      invokeLine(6, now - 2 * 60_000, 'Wave Active', 'self', 'flash'),
+      spawnResultLine(7, now - 1.5 * 60_000, 'cur-w-act'),
+      { step_index: 8, created_at: now - 30_000, type: 'PLANNER_RESPONSE', status: 'DONE' },
+    ], now - 30_000);
+    writeTranscript(appData, 'old-w-err', [
+      { step_index: 0, created_at: now - 200 * 60_000, type: 'GENERIC', status: 'ERROR' },
+      { step_index: 1, created_at: now - 193 * 60_000, type: 'GENERIC', status: 'DONE' },
+    ], now - 193 * 60_000);
+    writeTranscript(appData, 'cur-w-done', [
+      { step_index: 0, created_at: now - 22 * 60_000, type: 'PLANNER_RESPONSE', status: 'DONE' },
+      { step_index: 1, created_at: now - 17 * 60_000, type: 'PLANNER_RESPONSE', status: 'DONE' },
+    ], now - 17 * 60_000);
+    writeTranscript(appData, 'cur-w-act', [
+      { step_index: 0, created_at: now - 2 * 60_000, type: 'PLANNER_RESPONSE', status: 'RUNNING', tool_calls: [{ name: 'edit_file', args: {} }] },
+    ], now - 10_000);
+
+    const res = buildLandscape({ appDataDirs: [appData], nowMs: now });
+    const flow = res.flows.find((f) => f.convId === 'old-root');
+    assert.equal(flow.eta.elapsedMin, 22);
+    assert.equal(flow.eta.hasRework, false);
+    assert.equal(flow.eta.basis, '1/2 workers');
+    assert.equal(flow.eta.activeLeafCount, 1);
+
+    // Current-wave active error DOES trigger hasRework
+    appendFileSync(join(appData, 'brain', 'cur-w-act', '.system_generated', 'logs', 'transcript.jsonl'),
+      JSON.stringify({ step_index: 1, created_at: now - 5_000, type: 'GENERIC', status: 'ERROR' }) + '\n' +
+      JSON.stringify({ step_index: 2, created_at: now - 2_000, type: 'PLANNER_RESPONSE', status: 'RUNNING', tool_calls: [{ name: 'read_file', args: {} }] }) + '\n');
+    utimesSync(join(appData, 'brain', 'cur-w-act', '.system_generated', 'logs', 'transcript.jsonl'), new Date(now - 2_000), new Date(now - 2_000));
+    const resErr = buildLandscape({ appDataDirs: [appData], nowMs: now });
+    const flowErr = resErr.flows.find((f) => f.convId === 'old-root');
+    assert.equal(flowErr.eta.hasRework, true);
+    assert.match(flowErr.eta.basis, /\+ rework$/);
+
+    // Rate clamped to [0.5, 20] min/task so a long chat never blows up
+    const clampedHigh = computeFlowEta({
+      status: 'ACTIVE', startedAtMs: now - 60_000 * 60_000,
+      planTasks: { done: 2, total: 5 }, engine: 'swarm',
+    }, { nowMs: now });
+    assert.equal(clampedHigh.minMin, 51);
+    assert.equal(clampedHigh.maxMin, 101);
+    assert.equal(clampedHigh.cappedOver, false);
+
+    // Old root with no recent wave falls back to ~1m (never 43 days)
+    writeTranscript(appData, 'ancient-solo', [
+      { step_index: 0, created_at: rootFirst, type: 'USER_INPUT', status: 'DONE' },
+      { step_index: 1, created_at: now - 5_000, type: 'PLANNER_RESPONSE', status: 'RUNNING', tool_calls: [{ name: 'read_file', args: {} }] },
+    ], now - 5_000);
+    const soloRes = buildLandscape({ appDataDirs: [appData], currentConvId: 'ancient-solo', scope: 'current', nowMs: now });
+    assert.equal(soloRes.flows[0].eta.elapsedMin, 1);
+  });
+
+  it('C-2: parses real swarm.json created_at and handles string-valued plan.json without leaking text', () => {
+    const appData = createAppData();
+    const now = Date.parse('2026-12-26T02:00:00Z');
+    const swarmCreated = now - 12 * 60_000;
+    writeSwarm(appData, 'real-sw', {
+      swarm: { version: 1, backend: 'local', swarm_id: 'sw-1', created_at: new Date(swarmCreated).toISOString() },
+      members: {
+        coord: { conversation_id: 'real-sw', role: 'coordinator', wake_mode: 'mentions', state: 'working' },
+        w1: { conversation_id: 'real-sw-w1', role: 'worker', wake_mode: 'mentions', state: 'working' },
+      },
+      plan: {
+        goal: { title: 'Real Schema Swarm', line: 'Goal line' },
+        tasks: {
+          'secret-id-1': 'TOP_SECRET_TASK_DESC_ALPHA',
+          'secret-id-2': 'TOP_SECRET_TASK_DESC_BETA',
+        },
+        threads: [{ name: 'impl' }],
+      },
+    }, now - 5_000);
+    writeTranscript(appData, 'real-sw', [
+      { step_index: 0, created_at: now - 40 * 60_000, type: 'USER_INPUT', status: 'DONE' },
+      { step_index: 1, created_at: now - 10_000, type: 'PLANNER_RESPONSE', status: 'RUNNING' },
+    ], now - 10_000);
+    writeTranscript(appData, 'real-sw-w1', [
+      { step_index: 0, created_at: now - 3 * 60_000, type: 'PLANNER_RESPONSE', status: 'RUNNING', tool_calls: [{ name: 'edit_file', args: {} }] },
+    ], now - 5_000);
+
+    const res = buildLandscape({ appDataDirs: [appData], nowMs: now });
+    const serialized = JSON.stringify(res);
+    assert.equal(serialized.includes('TOP_SECRET_TASK_DESC'), false);
+    assert.equal(serialized.includes('secret-id-1'), false);
+    const sw = res.flows.find((f) => f.convId === 'real-sw');
+    assert.equal(sw.eta.elapsedMin, 12);
+    assert.equal(sw.eta.doneTasks, null);
+    assert.equal(sw.eta.totalTasks, null);
+    assert.equal(sw.eta.basis, 'heuristic');
+    assert.equal(sw.eta.activeLeafCount, 1);
+  });
+
+  it('C-3 & C-4: counts leafActive only across nested wrappers and keeps STALLED root with live grandchild estimating', () => {
+    const appData = createAppData();
+    const now = Date.parse('2026-12-26T02:00:00Z');
+    writeTranscript(appData, 'nest-root', [
+      invokeLine(0, now - 10 * 60_000, 'Sentinel', 'teamwork', 'flash'),
+      spawnResultLine(1, now - 9.9 * 60_000, 'nest-sentinel'),
+      { step_index: 2, created_at: now - 9 * 60_000, type: 'PLANNER_RESPONSE', status: 'DONE' },
+    ], now - 9 * 60_000);
+    writeTranscript(appData, 'nest-sentinel', [
+      invokeLine(0, now - 9 * 60_000, 'Orchestrator', 'self', 'flash'),
+      spawnResultLine(1, now - 8.9 * 60_000, 'nest-orch'),
+      { step_index: 2, created_at: now - 8 * 60_000, type: 'PLANNER_RESPONSE', status: 'DONE' },
+    ], now - 8 * 60_000);
+    writeTranscript(appData, 'nest-orch', [
+      invokeLine(0, now - 8 * 60_000, 'Done W', 'self', 'flash'),
+      spawnResultLine(1, now - 7.9 * 60_000, 'nest-done'),
+      invokeLine(2, now - 4 * 60_000, 'Leaf W', 'self', 'flash'),
+      spawnResultLine(3, now - 3.9 * 60_000, 'nest-leaf'),
+      { step_index: 4, created_at: now - 3 * 60_000, type: 'PLANNER_RESPONSE', status: 'DONE' },
+    ], now - 3 * 60_000);
+    writeTranscript(appData, 'nest-done', [
+      { step_index: 0, created_at: now - 7 * 60_000, type: 'PLANNER_RESPONSE', status: 'DONE' },
+    ], now - 7 * 60_000);
+    writeTranscript(appData, 'nest-leaf', [
+      { step_index: 0, created_at: now - 3 * 60_000, type: 'PLANNER_RESPONSE', status: 'RUNNING', tool_calls: [{ name: 'edit_file', args: {} }] },
+    ], now - 5_000);
+
+    const res = buildLandscape({ appDataDirs: [appData], nowMs: now });
+    const flow = res.flows.find((f) => f.convId === 'nest-root');
+    assert.equal(flow.eta.activeLeafCount, 1);
+    assert.equal(flow.eta.basis, '1/2 workers');
+
+    // C-4: STALLED root with activeDesc > 0 must NOT emit stalled
+    const stalledWithGrandchild = computeFlowEta({
+      status: 'STALLED', startedAtMs: now - 10 * 60_000, activeChildCount: 0,
+      descendantCounts: { total: 2, done: 0, killed: 0, active: 1, waiting: 1, stalled: 0, error: 0 },
+      engine: 'teamwork',
+    }, { nowMs: now });
+    assert.equal(stalledWithGrandchild.state, 'estimate');
+    assert.notEqual(stalledWithGrandchild.label, 'ETA: stalled');
+  });
+
+  it('self-calibrates via EWMA on >25% misses, caps buffers, persists atomically, and renders cal tooltip', async () => {
+    const calDir = mkdtempSync(join(tmpdir(), 'agy-cal-test-'));
+    tempDirs.push(calDir);
+    const calPath = join(calDir, 'eta-calibration.json');
+    const t0 = Date.parse('2026-12-26T02:00:00Z');
+    const cal = createCalibrator(calPath);
+
+    // Record pending for f-hit, f-miss, f-kill
+    cal.observeFlows([
+      { convId: 'f-hit', status: 'ACTIVE', engine: 'swarm', eta: { state: 'estimate', minMin: 8, maxMin: 12, basis: '2/5 tasks', waveKey: 'w-1' } },
+      { convId: 'f-miss', status: 'WAITING_CHILDREN', engine: 'subagent', eta: { state: 'estimate', minMin: 4, maxMin: 8, basis: '1/2 workers', waveKey: 'w-2' } },
+      { convId: 'f-kill', status: 'ACTIVE', engine: 'subagent', eta: { state: 'estimate', minMin: 4, maxMin: 8, basis: 'heuristic', waveKey: 'w-3' } },
+    ], { nowMs: t0 });
+    assert.equal(cal.hasPending('f-hit'), true);
+    // Re-observing same waveKey does not shift predictedAt
+    cal.observeFlows([
+      { convId: 'f-hit', status: 'ACTIVE', engine: 'swarm', eta: { state: 'estimate', minMin: 8, maxMin: 12, basis: '2/5 tasks', waveKey: 'w-1' } },
+    ], { nowMs: t0 + 60_000 });
+    assert.equal(cal.state.pending['f-hit'].predictedAt, t0);
+
+    // Hit (11m vs predMid 10m -> 10% err <= 25%), Miss (10m vs predMid 6m -> 66.7% err > 25%), Killed (ignored)
+    cal.observeFlows([
+      { convId: 'f-hit', status: 'DONE', lastActivityAtMs: t0 + 11 * 60_000 },
+      { convId: 'f-miss', status: 'DONE', lastActivityAtMs: t0 + 10 * 60_000 },
+      { convId: 'f-kill', status: 'KILLED', lastActivityAtMs: t0 + 2 * 60_000 },
+    ], { nowMs: t0 + 11 * 60_000 });
+
+    const hitBucket = cal.state.buckets[etaBucketKey('swarm', '2/5 tasks')];
+    assert.equal(hitBucket.samples, 1);
+    assert.equal(hitBucket.hits, 1);
+    assert.equal(hitBucket.misses, 0);
+    assert.equal(hitBucket.mult, 1.0);
+
+    const missBucket = cal.state.buckets[etaBucketKey('subagent', '1/2 workers')];
+    assert.equal(missBucket.samples, 1);
+    assert.equal(missBucket.hits, 0);
+    assert.equal(missBucket.misses, 1);
+    assert.equal(Math.abs(missBucket.mult - (0.75 + 0.25 * (10 / 6))) < 0.001, true);
+    assert.equal(cal.state.misses.length, 1);
+    assert.equal(cal.state.buckets['subagent:heuristic'], undefined);
+
+    // Reload from disk and verify applyCalibration scales range and attaches cal stats
+    const reloaded = createCalibrator(calPath);
+    const scaled = applyCalibration({ state: 'estimate', minMin: 4, maxMin: 8, basis: '1/2 workers', engine: 'subagent', label: 'ETA ~4–8m' }, reloaded);
+    assert.equal(scaled.minMin, 5);
+    assert.equal(scaled.maxMin, 9);
+    assert.equal(scaled.label, 'ETA ~5–9m');
+    assert.deepEqual(scaled.cal, { mult: 1.17, samples: 1, misses: 1, mape: 0.6667 });
+
+    // Ring buffer caps: pending <= 200, misses <= 50, size < 32 KiB, 12h TTL prune
+    const bulkPending = Array.from({ length: 215 }, (_, i) => ({
+      convId: `bulk-${i}`, status: 'ACTIVE', engine: 'subagent',
+      eta: { state: 'estimate', minMin: 4, maxMin: 8, basis: 'heuristic', waveKey: `w-${i}` },
+    }));
+    reloaded.observeFlows(bulkPending, { nowMs: t0 + 12 * 60_000 });
+    assert.equal(Object.keys(reloaded.state.pending).length, 200);
+    const bulkMiss = Array.from({ length: 60 }, (_, i) => ({
+      convId: `bulk-${i + 15}`, status: 'DONE', lastActivityAtMs: t0 + 12 * 60_000 + 20 * 60_000,
+    }));
+    reloaded.observeFlows(bulkMiss, { nowMs: t0 + 32 * 60_000 });
+    assert.equal(reloaded.state.misses.length, 50);
+    assert.equal(readFileSync(calPath, 'utf-8').length < 32 * 1024, true);
+
+    // TTL prunes stale >12h pending entries
+    reloaded.observeFlows([], { nowMs: t0 + 14 * 3600_000 });
+    assert.equal(Object.keys(reloaded.state.pending).length, 0);
+
+    // End-to-end buildLandscape preserves DONE observation even with hideIdle: true
+    const appData = createAppData();
+    const e2eCal = join(calDir, 'e2e-cal.json');
+    writeTranscript(appData, 'e2e-1', [
+      { step_index: 0, created_at: t0, type: 'PLANNER_RESPONSE', status: 'RUNNING', tool_calls: [{ name: 'edit_file', args: {} }] },
+    ], t0);
+    buildLandscape({ appDataDirs: [appData], nowMs: t0, hideIdle: true, calibrationPath: e2eCal });
+    writeTranscript(appData, 'e2e-1', [
+      { step_index: 0, created_at: t0, type: 'PLANNER_RESPONSE', status: 'DONE' },
+      { step_index: 1, created_at: t0 + 10 * 60_000, type: 'PLANNER_RESPONSE', status: 'DONE' },
+    ], t0 + 10 * 60_000);
+    buildLandscape({ appDataDirs: [appData], nowMs: t0 + 10 * 60_000, hideIdle: true, calibrationPath: e2eCal });
+    const e2eState = JSON.parse(readFileSync(e2eCal, 'utf-8'));
+    assert.equal(e2eState.buckets['main:heuristic'].samples, 1);
+
+    // app.js renders calibration summary in .eta-pill tooltip via .title
+    const src = readFileSync(join(LANDSCAPE_DIR, 'app.js'), 'utf-8');
+    const createdNodes = [];
+    const makeEl = (tag = 'div') => ({
+      tag, id: '', className: '', textContent: '', title: '', hidden: false,
+      value: '6h', checked: false, style: {}, dataset: {}, children: [],
+      classList: { toggle() {}, add() {} }, setAttribute() {}, addEventListener() {},
+      appendChild(c) { this.children.push(c); return c; }, replaceChildren(...a) { this.children = a; },
+    });
+    const payload = {
+      generatedAt: t0,
+      summary: { active: 1, waiting: 0, stalled: 0, error: 0, flows: 1, totalNodes: 1, eta: { state: 'estimate', elapsedMin: 3, basis: '1 active flow', confidence: 'low-med', label: 'ETA ~5–9m', cal: { mult: 1.18, samples: 6, misses: 2, mape: 0.3 } } },
+      flows: [{ convId: 'cal-ui-1', label: 'Cal Flow', status: 'ACTIVE', engine: 'subagent', stepCount: 2, lastStepAt: t0, activeChildCount: 0, errorCount: 0, children: [], eta: { state: 'estimate', elapsedMin: 3, basis: '1/2 workers', confidence: 'low-med', label: 'ETA ~5–9m', cal: { mult: 1.18, samples: 6, misses: 2, mape: 0.3 } } }],
+    };
+    const sandbox = {
+      console, URLSearchParams, AbortController, navigator: {},
+      window: { location: { search: '' }, addEventListener() {}, matchMedia: () => ({ matches: false, addEventListener() {} }) },
+      document: {
+        hidden: false, body: makeEl(), documentElement: makeEl(),
+        getElementById: () => makeEl(),
+        createElement: (tag) => { const n = makeEl(tag); createdNodes.push(n); return n; },
+        createDocumentFragment: () => makeEl('frag'), addEventListener() {},
+      },
+      getComputedStyle: () => ({ getPropertyValue: () => '#ffffff', backgroundColor: '#ffffff' }),
+      setTimeout: () => 1, clearTimeout() {},
+      fetch: async () => ({ ok: true, json: async () => payload }),
+    };
+    vm.runInNewContext(src, sandbox);
+    await new Promise((r) => setImmediate(r));
+    await new Promise((r) => setImmediate(r));
+    const flowPill = createdNodes.find((n) => n.className.includes('eta-pill') && n.id !== 'summary-eta');
+    assert.equal(Boolean(flowPill), true);
+    assert.equal(flowPill.title.includes('cal ×1.18 (n=6, 2 misses)'), true);
+  });
+
+  it('R2-1..R2-3: rejects symlinks/oversized files and stays safe on prototype keys', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'agy-cal-r2-'));
+    tempDirs.push(dir);
+    const t0 = Date.parse('2026-12-26T02:00:00Z');
+    // Symlink rejected on both load and save without modifying target
+    const target = join(dir, 'target.json');
+    const orig = JSON.stringify({ version: 1, buckets: { 'main:heuristic': { mult: 1.9, samples: 5, hits: 0, misses: 5, mape: 0.9 } }, pending: {}, misses: [] });
+    writeFileSync(target, orig, 'utf-8');
+    const sym = join(dir, 'sym-cal.json');
+    symlinkSync(target, sym);
+    const symCal = createCalibrator(sym);
+    assert.equal(Object.keys(symCal.state.buckets).length, 0);
+    symCal.observeFlows([{ convId: 'sym-1', status: 'ACTIVE', engine: 'main', eta: { state: 'estimate', minMin: 2, maxMin: 6, basis: 'heuristic', waveKey: 'w-1' } }], { nowMs: t0 });
+    assert.equal(readFileSync(target, 'utf-8'), orig);
+
+    // Oversized file (>32 KiB) rejected by lstatSync before reading
+    const bigPath = join(dir, 'big-cal.json');
+    writeFileSync(bigPath, `${' '.repeat(33 * 1024)}{}`, 'utf-8');
+    assert.equal(Object.keys(createCalibrator(bigPath).state.buckets).length, 0);
+
+    // Prototype keys (constructor, toString, __proto__) never collide or pollute
+    const protoCal = createCalibrator('');
+    assert.equal(Object.getPrototypeOf(protoCal.state.buckets), null);
+    assert.equal(Object.getPrototypeOf(protoCal.state.pending), null);
+    assert.equal(protoCal.hasPending('constructor'), false);
+    assert.equal(protoCal.hasPending('toString'), false);
+    protoCal.observeFlows([
+      { convId: 'constructor', status: 'ACTIVE', engine: 'main', eta: { state: 'estimate', minMin: 4, maxMin: 8, basis: 'heuristic', waveKey: 'w-c' } },
+      { convId: 'toString', status: 'DONE', lastActivityAtMs: t0 + 10 * 60_000 },
+    ], { nowMs: t0 });
+    assert.equal(protoCal.hasPending('constructor'), true);
+    protoCal.observeFlows([{ convId: 'constructor', status: 'DONE', lastActivityAtMs: t0 + 10 * 60_000 }], { nowMs: t0 + 10 * 60_000 });
+    assert.equal(protoCal.hasPending('constructor'), false);
+    assert.equal(protoCal.state.buckets['main:heuristic'].samples, 1);
+  });
+});
