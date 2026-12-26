@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# agy-mpm-kit installer, runtime doctor & edition switcher for Google Antigravity (v4.1.0).
+# agy-mpm-kit installer, runtime doctor & edition switcher for Google Antigravity (v4.2.0).
 # Manages ~/.gemini/config/plugins/{agy-mpm-core,agy-mpm-landscape} symlinks and Python pin file.
 # NEVER reads or modifies ~/.gemini/config/config.json.
 
@@ -38,7 +38,7 @@ LANDSCAPE_SOURCE_DIR="${REPO_ROOT}/companions/landscape"
 
 usage() {
   cat <<'EOF'
-agy-mpm-kit — Installer & Edition Switcher (v4.1.0)
+agy-mpm-kit — Installer & Edition Switcher (v4.2.0)
 
 Usage:
   ./install.sh [--lang en|ru] [--python <path>] [--venv[=<backend>]] [--no-pin] [--no-landscape] [--force]
@@ -327,7 +327,7 @@ cmd_status() {
 }
 
 cmd_doctor() {
-  printf "%s\n\n" "=== Antigravity MPM Kit Doctor (v4.1.0) ==="
+  printf "%s\n\n" "=== Antigravity MPM Kit Doctor (v4.2.0) ==="
   printf "%s\n" "--- 1. Installation Status ---"
   cmd_status
   printf "\n%s\n" "--- 2. Python Environment Managers ---"
@@ -425,9 +425,37 @@ cmd_doctor() {
     else
       printf "  Landscape Test: SKIPPED (scanner.test.mjs not found)\n"
     fi
+    if [ -d "${REPO_ROOT}/companions/bugreport-worker" ]; then
+      if [ "${AGY_MPM_SKIP_DOCTOR_TESTS:-0}" = "1" ]; then
+        printf "  Bugreport Test: SKIPPED (AGY_MPM_SKIP_DOCTOR_TESTS=1)\n"
+      else
+        local br_test_files=()
+        local br_f
+        for br_f in \
+          "${REPO_ROOT}/companions/bugreport-worker/tests/"*.test.mjs \
+          "${REPO_ROOT}/companions/bugreport-worker/test/"*.test.mjs \
+          "${REPO_ROOT}/companions/bugreport-worker/tests/"*.test.js \
+          "${REPO_ROOT}/companions/bugreport-worker/test/"*.test.js; do
+          [ -f "${br_f}" ] && br_test_files+=("${br_f}")
+        done
+        if [ ${#br_test_files[@]} -gt 0 ]; then
+          local br_test_code=0
+          node --test "${br_test_files[@]}" || br_test_code=$?
+          if [ ${br_test_code} -eq 0 ]; then
+            printf "  Bugreport Test: PASS (node --test bugreport-worker)\n"
+          else
+            printf "  Bugreport Test: FAIL (exit code %d)\n" "${br_test_code}"
+            return 1
+          fi
+        else
+          printf "  Bugreport Test: SKIPPED (no worker test files found)\n"
+        fi
+      fi
+    fi
   else
     printf "  Node.js       : NOT FOUND (Node.js required only for optional agy-mpm-landscape UI sidecar)\n"
     printf "  Landscape Test: SKIPPED (Node.js not installed)\n"
+    printf "  Bugreport Test: SKIPPED (Node.js not installed)\n"
   fi
 
   printf "\nAll doctor health checks passed.\n"
@@ -441,7 +469,7 @@ cmd_check_projects() {
   local dirs=("$@")
 
   local total_issues=0
-  printf "=== Checking Projects for Antigravity v4.1.0 Compatibility ===\n\n"
+  printf "=== Checking Projects for Antigravity v4.2.0 Compatibility ===\n\n"
 
   local dir
   for dir in "${dirs[@]}"; do
@@ -490,7 +518,7 @@ cmd_check_projects() {
       printf "  Action needed: Run in workspace -> /kit-bootstrap --migrate\n\n"
       total_issues=$((total_issues + ${#proj_issues[@]}))
     else
-      printf "[OK]    %s (adapter and .gitignore are up to date with v2.3+/v4.1.0)\n" "${dir}"
+      printf "[OK]    %s (adapter and .gitignore are up to date with v2.3+/v4.2.0)\n" "${dir}"
     fi
   done
 
@@ -555,7 +583,7 @@ cmd_migrate() {
   local source_dir="${REPO_ROOT}"
   [ "${lang}" = "ru" ] && source_dir="${REPO_ROOT}/ru"
 
-  printf "=== Antigravity MPM Kit Migration (v4.1.0) ===\n\n"
+  printf "=== Antigravity MPM Kit Migration (v4.2.0) ===\n\n"
 
   # 1. Back up legacy non-symlink slot if encountered
   if [ -L "${TARGET_LINK}" ]; then
@@ -623,7 +651,7 @@ cmd_migrate() {
     cmd_check_projects "${CHECK_PROJECT_DIRS[@]}"
   fi
 
-  printf "\nMigration to v4.1.0 completed successfully!\n"
+  printf "\nMigration to v4.2.0 completed successfully!\n"
 }
 
 cmd_uninstall() {

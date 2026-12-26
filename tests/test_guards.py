@@ -5360,10 +5360,10 @@ class TestDeepKbOnboardingContract(unittest.TestCase):
     """Verify v3.2.0 metadata, installer compatibility, and Deep KB Onboarding EN + RU contracts."""
 
     def test_v300_version_metadata_and_installer_compatibility(self):
-        """(1) plugin.json, ru/plugin.json, pyproject.toml, and install.sh align on 4.1.0 without breaking legacy repos."""
+        """(1) plugin.json, ru/plugin.json, pyproject.toml, and install.sh align on 4.2.0 without breaking legacy repos."""
         with open(os.path.join(REPO_DIR, "plugin.json"), "r", encoding="utf-8") as f:
             plugin_data = json.load(f)
-        self.assertEqual(plugin_data.get("version"), "4.1.0")
+        self.assertEqual(plugin_data.get("version"), "4.2.0")
         desc = plugin_data.get("description", "")
         self.assertLessEqual(len(desc), 450)
         for token in ("--deep-kb", "/kit-wiki-sync --init", "Cold-Start", "Adaptive Domain-Owner", "Phase 2.5", "<90%", "BRIEF.md", "DEEP-DIVE.md", "/kit-brainstorm", "/kit-research", "/kit-strategy", "/kit-gtm", "/kit-clients", "Track 7", "15 presets", "business-critic"):
@@ -5371,11 +5371,11 @@ class TestDeepKbOnboardingContract(unittest.TestCase):
 
         with open(os.path.join(REPO_DIR, "pyproject.toml"), "r", encoding="utf-8") as f:
             pyproject_src = f.read()
-        self.assertIn('version = "4.1.0"', pyproject_src)
+        self.assertIn('version = "4.2.0"', pyproject_src)
 
         with open(INSTALL_SCRIPT, "r", encoding="utf-8") as f:
             install_src = f.read()
-        self.assertIn("v4.1.0", install_src)
+        self.assertIn("v4.2.0", install_src)
         self.assertNotIn("2.15.0", install_src)
 
         with tempfile.TemporaryDirectory() as tmp_dir:
@@ -5387,7 +5387,8 @@ class TestDeepKbOnboardingContract(unittest.TestCase):
             repo_v330 = os.path.join(tmp_dir, "legacy_v330")
             repo_v340 = os.path.join(tmp_dir, "legacy_v340")
             repo_v400 = os.path.join(tmp_dir, "legacy_v400")
-            repo_v410 = os.path.join(tmp_dir, "fresh_v410")
+            repo_v410 = os.path.join(tmp_dir, "legacy_v410")
+            repo_v420 = os.path.join(tmp_dir, "fresh_v420")
             for rdir, ver in (
                 (repo_v212, "v2.12.2"),
                 (repo_v214, "v2.14.0"),
@@ -5398,6 +5399,7 @@ class TestDeepKbOnboardingContract(unittest.TestCase):
                 (repo_v340, "v3.4.0"),
                 (repo_v400, "v4.0.0"),
                 (repo_v410, "v4.1.0"),
+                (repo_v420, "v4.2.0"),
             ):
                 os.makedirs(rdir, exist_ok=True)
                 with open(os.path.join(rdir, ".gitignore"), "w", encoding="utf-8") as f:
@@ -5406,12 +5408,12 @@ class TestDeepKbOnboardingContract(unittest.TestCase):
                     f.write(f"# Sample Project Adapter (`agy-mpm-core {ver}`)\n")
 
             p = subprocess.run(
-                [INSTALL_SCRIPT, "--check-projects", repo_v212, repo_v214, repo_v300, repo_v310, repo_v320, repo_v330, repo_v340, repo_v400, repo_v410],
+                [INSTALL_SCRIPT, "--check-projects", repo_v212, repo_v214, repo_v300, repo_v310, repo_v320, repo_v330, repo_v340, repo_v400, repo_v410, repo_v420],
                 capture_output=True,
                 text=True,
             )
             self.assertEqual(p.returncode, 0, p.stderr)
-            self.assertIn("Checking Projects for Antigravity v4.1.0 Compatibility", p.stdout)
+            self.assertIn("Checking Projects for Antigravity v4.2.0 Compatibility", p.stdout)
             self.assertIn(f"[OK]    {repo_v212}", p.stdout)
             self.assertIn(f"[OK]    {repo_v214}", p.stdout)
             self.assertIn(f"[OK]    {repo_v300}", p.stdout)
@@ -5421,6 +5423,7 @@ class TestDeepKbOnboardingContract(unittest.TestCase):
             self.assertIn(f"[OK]    {repo_v340}", p.stdout)
             self.assertIn(f"[OK]    {repo_v400}", p.stdout)
             self.assertIn(f"[OK]    {repo_v410}", p.stdout)
+            self.assertIn(f"[OK]    {repo_v420}", p.stdout)
             self.assertIn("All inspected projects are up to date.", p.stdout)
             self.assertNotIn("[STALE]", p.stdout)
 
@@ -5454,7 +5457,7 @@ class TestDeepKbOnboardingContract(unittest.TestCase):
         with open(os.path.join(REPO_DIR, "ru", "plugin.json"), "r", encoding="utf-8") as f:
             ru_plugin = json.load(f)
         self.assertEqual(plugin_data["version"], ru_plugin["version"])
-        self.assertEqual(ru_plugin["version"], "4.1.0")
+        self.assertEqual(ru_plugin["version"], "4.2.0")
         ru_desc = ru_plugin.get("description", "")
         self.assertLessEqual(len(ru_desc), 450)
         for token in ("/kit-brainstorm", "/kit-research", "/kit-strategy", "/kit-gtm", "/kit-clients", "Трек 7", "15 пресетов", "business-critic"):
@@ -5593,7 +5596,7 @@ class TestDeepKbOnboardingContract(unittest.TestCase):
         ru_plugin_path = os.path.join(ru_dir, "plugin.json")
         with open(ru_plugin_path, "r", encoding="utf-8") as f:
             ru_plugin = json.load(f)
-        self.assertEqual(ru_plugin.get("version"), "4.1.0")
+        self.assertEqual(ru_plugin.get("version"), "4.2.0")
         ru_desc = ru_plugin.get("description", "")
         for token in ("--deep-kb", "/kit-wiki-sync --init", "Cold-Start", "Phase 2.5", "<90%", "BRIEF.md", "DEEP-DIVE.md"):
             self.assertIn(token, ru_desc)
@@ -7089,6 +7092,147 @@ class TestV410BundledLandscapeContract(unittest.TestCase):
         )
         self.assertEqual(scan_proc.returncode, 0, f"secret-scan failed: {scan_proc.stdout}\n{scan_proc.stderr}")
         for doc_path in checked_files:
+            with open(doc_path, "r", encoding="utf-8") as f:
+                doc_text = f.read()
+            for pat in TestV320BusinessSuiteContract.OSS_LEAK_PATTERNS:
+                m = pat.search(doc_text)
+                self.assertIsNone(m, f"Potential OSS leakage '{m.group(0) if m else ''}' in {doc_path}")
+
+
+class TestV420BugReportContract(unittest.TestCase):
+    """Verify v4.2.0 /kit-bugreport skill, rules/00 pointers, issue template, packer/worker structure, caps & sterility."""
+
+    FAKE_WORKER_URL_RE = re.compile(r"https://[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev\b", re.IGNORECASE)
+
+    def _read(self, *parts):
+        path = os.path.join(REPO_DIR, *parts)
+        self.assertTrue(os.path.isfile(path), f"Missing expected file: {path}")
+        with open(path, "r", encoding="utf-8") as f:
+            return path, f.read()
+
+    def test_v420_bugreport_skills_rules_and_template_contracts(self):
+        """EN+RU /kit-bugreport skills, rules/00 pointers, .github/ISSUE_TEMPLATE/bug_report.yml, byte caps & zero fake URLs."""
+        required_skill_tokens = (
+            "name: kit-bugreport",
+            "mpm-bugreport.py",
+            "--input",
+            "--out",
+            "--send-worker",
+            "--github-url",
+            "--gh-issue",
+            "--copy",
+            "--confirmed",
+            "--copy --confirmed",
+            "title",
+            "structural_trace",
+            "AGY_MPM_BUGREPORT_URL",
+            "100%",
+            "transcript.jsonl",
+            "gemini-mpm",
+        )
+        for prefix in ((), ("ru",)):
+            skill_path, skill_src = self._read(*prefix, "skills", "kit-bugreport", "SKILL.md")
+            self.assertRegex(skill_src, r"\A---\r?\n.*?name:\s*kit-bugreport\b", skill_path)
+            for tok in required_skill_tokens:
+                self.assertIn(tok, skill_src, f"Missing '{tok}' in {skill_path}")
+            self.assertIsNone(
+                re.search(r"`trace`|[\"']trace[\"']", skill_src),
+                f"Bare draft JSON key 'trace' found in {skill_path}; use 'structural_trace'",
+            )
+            self.assertIsNone(self.FAKE_WORKER_URL_RE.search(skill_src), f"Fake workers.dev URL found in {skill_path}")
+
+            r00_path, r00_src = self._read(*prefix, "rules", "00-core-guardrails.md")
+            for tok in ("/kit-bugreport", "gemini-mpm", "Landscape"):
+                self.assertIn(tok, r00_src, f"Missing '{tok}' in {r00_path}")
+
+        tpl_path, tpl_src = self._read(".github", "ISSUE_TEMPLATE", "bug_report.yml")
+        for tok in (
+            "name:",
+            "description:",
+            "labels:",
+            "bug",
+            "id: component",
+            "id: version",
+            "id: environment",
+            "id: summary",
+            "id: expected_actual",
+            "id: repro_steps",
+            "id: structural_trace",
+            "id: privacy_confirm",
+            "required: true",
+            "100%",
+        ):
+            self.assertIn(tok, tpl_src, f"Missing '{tok}' in {tpl_path}")
+        self.assertIsNone(self.FAKE_WORKER_URL_RE.search(tpl_src), f"Fake workers.dev URL found in {tpl_path}")
+
+        for rdir in (os.path.join(REPO_DIR, "rules"), os.path.join(REPO_DIR, "ru", "rules")):
+            for fname in sorted(os.listdir(rdir)):
+                if fname.endswith(".md"):
+                    fpath = os.path.join(rdir, fname)
+                    size_b = os.path.getsize(fpath)
+                    self.assertLess(size_b, 24000, f"{fpath} exceeds 24,000 B ({size_b})")
+                    if rdir == os.path.join(REPO_DIR, "rules") and fname == "01-orchestration.md":
+                        self.assertLessEqual(size_b, 18500, f"EN 01-orchestration.md exceeds 18,500 B ({size_b})")
+
+    def test_v420_bugreport_packer_worker_and_oss_sterility(self):
+        """scripts/mpm-bugreport.py & companions/bugreport-worker/ exist, hold zero secrets, and release docs stay OSS-sterile."""
+        packer_path = os.path.join(REPO_DIR, "scripts", "mpm-bugreport.py")
+        self.assertTrue(os.path.isfile(packer_path), f"Missing packer script: {packer_path}")
+
+        worker_root = os.path.join(REPO_DIR, "companions", "bugreport-worker")
+        self.assertTrue(os.path.isdir(worker_root), f"Missing worker directory: {worker_root}")
+        self.assertTrue(
+            os.path.isfile(os.path.join(worker_root, "wrangler.toml"))
+            or os.path.isfile(os.path.join(worker_root, "wrangler.jsonc")),
+            "Missing wrangler.toml/wrangler.jsonc in companions/bugreport-worker/",
+        )
+        self.assertTrue(os.path.isfile(os.path.join(worker_root, "package.json")), "Missing package.json in companions/bugreport-worker/")
+        self.assertTrue(os.path.isfile(os.path.join(worker_root, "README.md")), "Missing README.md in companions/bugreport-worker/")
+        worker_src_dir = os.path.join(worker_root, "src")
+        self.assertTrue(os.path.isdir(worker_src_dir), "Missing src/ in companions/bugreport-worker/")
+        self.assertTrue(any(f.endswith((".js", ".mjs", ".ts")) for f in os.listdir(worker_src_dir)), "Missing Worker source file in src/")
+
+        worker_files = []
+        non_test_worker_files = []
+        for root, dirs, files in os.walk(worker_root):
+            dirs[:] = sorted(d for d in dirs if d != "node_modules")
+            rel_root = os.path.relpath(root, worker_root)
+            in_tests = rel_root == "tests" or rel_root.startswith("tests" + os.sep)
+            for fname in sorted(files):
+                fpath = os.path.join(root, fname)
+                worker_files.append(fpath)
+                if not in_tests:
+                    non_test_worker_files.append(fpath)
+        self.assertGreater(len(worker_files), 0)
+
+        release_docs = [
+            os.path.join(REPO_DIR, "skills", "kit-bugreport", "SKILL.md"),
+            os.path.join(REPO_DIR, "ru", "skills", "kit-bugreport", "SKILL.md"),
+            os.path.join(REPO_DIR, "rules", "00-core-guardrails.md"),
+            os.path.join(REPO_DIR, "ru", "rules", "00-core-guardrails.md"),
+            os.path.join(REPO_DIR, ".github", "ISSUE_TEMPLATE", "bug_report.yml"),
+            os.path.join(REPO_DIR, "plugin.json"),
+            os.path.join(REPO_DIR, "ru", "plugin.json"),
+            os.path.join(REPO_DIR, "pyproject.toml"),
+            os.path.join(REPO_DIR, "install.sh"),
+            os.path.join(REPO_DIR, "README.md"),
+            os.path.join(REPO_DIR, "README.ru.md"),
+            os.path.join(REPO_DIR, "ru", "README.md"),
+        ]
+        scan_files = [packer_path, *worker_files, *release_docs]
+        scan_proc = subprocess.run(
+            [sys.executable, GIT_GUARD_SCRIPT, "secret-scan", "--repo", REPO_DIR, "--files", *scan_files],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(scan_proc.returncode, 0, f"secret-scan failed: {scan_proc.stdout}\n{scan_proc.stderr}")
+
+        for doc_path in (*release_docs, *worker_files):
+            with open(doc_path, "r", encoding="utf-8") as f:
+                doc_text = f.read()
+            self.assertIsNone(self.FAKE_WORKER_URL_RE.search(doc_text), f"Fake workers.dev URL found in {doc_path}")
+
+        for doc_path in (*release_docs, *non_test_worker_files):
             with open(doc_path, "r", encoding="utf-8") as f:
                 doc_text = f.read()
             for pat in TestV320BusinessSuiteContract.OSS_LEAK_PATTERNS:

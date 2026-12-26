@@ -6,7 +6,7 @@
 
 **[🇬🇧 English](README.md) | [🇷🇺 Русский](README.ru.md)**
 
-`v4.1.0` · **MIT License** · **Native PreToolUse + Stop Hooks & 0 Daemon Overhead** · **`~7.5K` Startup Tokens (`~37.4%` Budget)** · **EN + RU Editions**
+`v4.2.0` · **MIT License** · **Native PreToolUse + Stop Hooks & 0 Daemon Overhead** · **`~7.5K` Startup Tokens (`~37.4%` Budget)** · **EN + RU Editions**
 
 ---
 
@@ -16,11 +16,11 @@
 > - **Closed-Loop Execution Accountability**: `Visible Self-Check` is no longer a passive report footer — across analytical/business deliverables **and every multi-agent flow completion** (`teamwork`, `/swarm`, Mode 3), open `ACTION_REQUIRED` / `BLOCKED` items drive in-place disposition (`Contour A`, obeying `T0` & `Zero-Fix-On-Audit`) or parallel fan-out to **every** participating orchestrator (`Contour B`, with deferred orchestrator reap), backed by a global `3/3` circuit breaker (`self-check-state.json` -> `ask_question`) and deterministic `Stop`-hook enforcement.
 > - **Zero-Waste Delta Re-Reviews (`DELTA_CHECK` / `SKIP` / `FULL_RESET`)**: Post-rework audits route untouched critic domains to `SKIP` or scope strictly to `prev_findings` + `rework_diff` (`DELTA_CHECK`), reserving `FULL_RESET` for architecture/contract rewrites or repeated `S1` failures.
 > - **Honest Range-Based ETA Reporting (Zero Timer Spam)**: Event-driven `ETA ~X–Y min | elapsed Xm | phase P/T | N active` lines fire strictly on Wave 1 launch, real phase transitions, rework escalations, and user status checks — widening bounds dynamically or stating `ETA: stalled / paused` with zero 5-minute chat timer spam (pairable with the optional zero-token local companion panel `agy-mpm-landscape`).
-> - **AST-Hardened Zero-False-Positive Safety Guards (`213` tests)**: AST-backed inline Python analyzer (`python_inline_guard.py`), recursive quote-aware shell/heredoc/subshell inspection (`shell_scan_ops.py`, `shell_subst_guard.py`, trap `EXIT` unwinding, literal scratch vars), and denoised `mpm-live-watch.py` (`watch_transcript_io.py`, `--max-errors 3` defaults).
+> - **AST-Hardened Zero-False-Positive Safety Guards (`232+` tests)**: AST-backed inline Python analyzer (`python_inline_guard.py`), recursive quote-aware shell/heredoc/subshell inspection (`shell_scan_ops.py`, `shell_subst_guard.py`, trap `EXIT` unwinding, literal scratch vars), and denoised `mpm-live-watch.py` (`watch_transcript_io.py`, `--max-errors 3` defaults).
 
 - **Hooks & Safety Guardrails (`hooks.json` + `scripts/`)**: `PreToolUse` Deletion Shield & `shell_heredoc_write` guard (`destructive-cmd-guard.py` + AST inline-Python analyzer `python_inline_guard.py`, recursive `shell_scan_ops.py`/`shell_subst_guard.py`, safe intra-command `mktemp -d` cleanup, and `${TMPDIR:-/tmp}` / literal `/tmp` subdir hardening), deterministic `Stop` Hook (`swarm-stop-guard.py` + `stop_guard_checks.py` for `/swarm` stalls, `Visible Self-Check` closing enforcement & `dangling_question`), portable `mpm-py` Python auto-pinning, zero-dependency Git safety (`mpm-git-guard.py`), deterministic business/financial CLI (`business_calc.py`), and denoised zero-token `mpm-live-watch.py` (`--checkpoint`, `--after-epoch`, exit codes `10..20` incl. sliding `12: ERROR_LOOP`, hybrid `19: NO_WRITE_TILT`, `20: WRITE_REWRITE_LOOP` + `JUSTIFICATION_CHECK`).
 - **Adaptive Rules & Orchestration (`rules/00..04`, `20..28`, `30`)**: Caveman-compressed core rules featuring `Closed-Loop Visible Self-Check` (`3/3` breaker + Contour A/B fan-out), `Re-Review Mode` (`DELTA_CHECK` / `SKIP` / `FULL_RESET`), event-driven range `ETA` (zero 5m timer spam + optional local companion panel `agy-mpm-landscape`), `Organic Ideation Gate` & `Pre-Push Changelog Gate`, 3-mode orchestration (`T0` inline, `teamwork`/`/swarm` exact model+effort pinning, coarse `invoke_subagent` fallback), deterministic 1–3 file routing away from `teamwork`, tool-first `/swarm` `open_board` echo + `swarm_pane` + `>150K` rotation, unified `S1`/`S2` sensitive-domain `frontier High` lock, conditional `Post-APPROVE Public Surface Sync`, `T0` Circuit-Breaker, `Promote-on-Review`, `Zero-Fix-On-Audit`, proactive subagent reaping & nested `conversation://` links, `<=60%` CPU/RAM bounded parallelism, `Read-Once`, `Knowledge-First Boot`, Hypothesis Ledger & Comparison Matrix (`03`), Dependency/Lockfile & Negative API Contract gates (`02`/`20`), Visual & Design Critique Gate (`28`), `9` zero-idle-cost polyglot `glob` packs (`20..28`), and `rules/30-domain-business-rigor.md` (`model_decision`, `0` rule-body startup tokens: `[VERIFIED]`/`[ESTIMATED]`/`[ASSUMED]` tags, deterministic `business_calc.py`, PII/SLA/`NON-BINDING PROPOSAL` guard & `business-critic` gate).
-- **On-Demand Skills (`skills/`, `11` skills)**: `/kit-brainstorm` (auto-triggered or manual 4-stage ideation: `Elephant` Diverge -> `Goldfish` Fresh-Eyes -> Adaptive Owner Gate -> `3-Gate Nygard ADR`/`generative_ui`/`HSDF`), `/kit-research` (auto-triggered or manual 5-phase market, competitor, pricing & VoC research + `business-critic` gate + optional zero-cost Tavily/Firecrawl/Semrush/Notion bridges), `/kit-strategy` (auto-triggered or manual Lean/BMC Canvas, JTBD, GTM, OKRs/North Star/AARRR, Pre-Mortem & `S1` 3-scenario Bear/Base/Bull financial modeling via `business_calc.py` + optional Stripe/Sheets/Looker/Databricks bridges), `/kit-gtm` (auto-triggered or manual 4-phase ICP tiering, `ICE`/`RICE` experiments, `MEDDPICC`/`BANT` pipeline, GM-adjusted CAC payback & 4-week launch + `business-critic` gate + optional Zoho CRM/Bigin/HubSpot/Canva/Docs/Sheets bridges), `/kit-clients` (auto-triggered or manual 30/60/90 `TTFV` onboarding, `Green`/`Yellow`/`Red` Account Health & Save Play, Value QBR, `Scope-Guard` / Change Order, `business_calc.py` `NDR` & `.agents/rules/11-*` / `business-critic` gate + optional Zoho CRM/Bigin/Atlassian/Any.do/Docs/Sheets bridges), `/kit-bootstrap` (`--lite`, `--full`, `--migrate`, `--deep-kb` with `workspace_profile: code | hybrid | business-repo` detection, `external_surfaces:`, `Phase 2.5` Adaptive Owner Gate, 2-round KB verification & post-`APPROVE` `BRIEF.md` / `DEEP-DIVE.md`), `/kit-architecture` (God-file refactoring & 12-stack deep dives), `/kit-orchestration` (Tracks 4–7: Deploy, Schema/Backfills, Deep Forensics, Business/Revenue Campaigns + `/swarm` vs `teamwork`), `/kit-roles` (`15` portable `role_preset:` boot contracts incl. `qa-user-tester`, `public-surface-sync`, `market-researcher`, `finance-modeler`, `business-critic`, `gtm-growth-strategist`, `client-success-lead` + `define_subagent` tool-mask recipes), `/kit-handoff` (redacted `LATEST.md`), and `/kit-wiki-sync` (3-agent background wiki sync with `Wiki Analyst` on `pro`, plus `--init` Deep KB onboarding alias).
+- **On-Demand Skills (`skills/`, `12` skills)**: `/kit-brainstorm` (auto-triggered or manual 4-stage ideation: `Elephant` Diverge -> `Goldfish` Fresh-Eyes -> Adaptive Owner Gate -> `3-Gate Nygard ADR`/`generative_ui`/`HSDF`), `/kit-research` (auto-triggered or manual 5-phase market, competitor, pricing & VoC research + `business-critic` gate + optional zero-cost Tavily/Firecrawl/Semrush/Notion bridges), `/kit-strategy` (auto-triggered or manual Lean/BMC Canvas, JTBD, GTM, OKRs/North Star/AARRR, Pre-Mortem & `S1` 3-scenario Bear/Base/Bull financial modeling via `business_calc.py` + optional Stripe/Sheets/Looker/Databricks bridges), `/kit-gtm` (auto-triggered or manual 4-phase ICP tiering, `ICE`/`RICE` experiments, `MEDDPICC`/`BANT` pipeline, GM-adjusted CAC payback & 4-week launch + `business-critic` gate + optional Zoho CRM/Bigin/HubSpot/Canva/Docs/Sheets bridges), `/kit-clients` (auto-triggered or manual 30/60/90 `TTFV` onboarding, `Green`/`Yellow`/`Red` Account Health & Save Play, Value QBR, `Scope-Guard` / Change Order, `business_calc.py` `NDR` & `.agents/rules/11-*` / `business-critic` gate + optional Zoho CRM/Bigin/Atlassian/Any.do/Docs/Sheets bridges), `/kit-bootstrap` (`--lite`, `--full`, `--migrate`, `--deep-kb` with `workspace_profile: code | hybrid | business-repo` detection, `external_surfaces:`, `Phase 2.5` Adaptive Owner Gate, 2-round KB verification & post-`APPROVE` `BRIEF.md` / `DEEP-DIVE.md`), `/kit-architecture` (God-file refactoring & 12-stack deep dives), `/kit-orchestration` (Tracks 4–7: Deploy, Schema/Backfills, Deep Forensics, Business/Revenue Campaigns + `/swarm` vs `teamwork`), `/kit-roles` (`15` portable `role_preset:` boot contracts incl. `qa-user-tester`, `public-surface-sync`, `market-researcher`, `finance-modeler`, `business-critic`, `gtm-growth-strategist`, `client-success-lead` + `define_subagent` tool-mask recipes), `/kit-handoff` (redacted `LATEST.md`), `/kit-bugreport` (anonymized, 2-step preview-gated bug-report packer for `gemini-mpm` itself with Cloudflare Worker & GitHub Issue fallback), and `/kit-wiki-sync` (3-agent background wiki sync with `Wiki Analyst` on `pro`, plus `--init` Deep KB onboarding alias).
 - **Context-Isolated Read-Only Critics (`agents/`, `4` agents)**: Four tool-masked reviewers (`code-critic.md`, `incident-verifier.md`, `security-auditor.md`, `business-critic.md`) locked to read/verify tools with zero repo-write permissions, `>=80%` confidence filtering, and unanchored diff/evidence/math audits.
 
 Ships with **native `EN` (root) and `RU` (`./ru/`) editions** managed via a single symlink (`./install.sh --lang en|ru`) to prevent double-loading, plus 1-click toggling in `/plugin`.
@@ -29,7 +29,7 @@ Ships with **native `EN` (root) and `RU` (`./ru/`) editions** managed via a sing
 
 ![PreToolUse Deletion Shield & Doctor Live Output](assets/demo-pretooluse-guard.gif)
 
-*Deterministic stdlib `PreToolUse` guard blocking `git clean`, `git push --force`, and `shell_heredoc_write` before execution, paired with `--doctor` and live verification tests (`213` tests across `tests/`).*
+*Deterministic stdlib `PreToolUse` guard blocking `git clean`, `git push --force`, and `shell_heredoc_write` before execution, paired with `--doctor` and live verification tests (`232+` Python tests across `tests/`, plus `worker.test.mjs` and `scanner.test.mjs`).*
 
 ![AGY MPM Kit v3.2.0 Pipeline](assets/demo-orchestration-cycle.png)
 
@@ -559,7 +559,7 @@ Closes real-world multi-agent loop and false-positive gaps uncovered by transcri
 - **JSON-Quoted Arg Decoding (`_decode_arg`) & Accurate `exit 18` (`ORPHANED_CHILD_TASKS`)**: Decodes serialized JSON tool args before matching `manage_task`, `manage_subagents`, `Path`, and `CommandLine`, drops brittle FIFO queues in favor of own-conversation UUID ownership checks and line-start unquoted header filtering (`Ignoring Showing lines / Partial read / Command output`), and handles out-of-order parallel task completions cleanly.
 - **`EXIT_WRITE_REWRITE_LOOP = 20` & Sliding-Window `ERROR_LOOP` (`exit 12`)**: Detects `>=3` full `write_file` overwrites hitting the same path within `12` tool turns / `900s` paired with `>=2` failed post-write verifications or oscillating/non-convergent sizes (measuring LOC via untruncated `Content`, `transcript_full.jsonl`, disk files, `wc -l` stdout, or `<truncated N bytes>` — never counting `\n` on truncated log previews, and never penalizing incremental `edit_file` TDD cycles). Upgrades `exit 12` to a 10-turn tool-result sliding window classifying `Command exited with code [1-9]` (`SyntaxError`, `mypy:<file>`, `ruff:<code>`, `pytest:fail`, `cargo:err`, `edit_mismatch`, `exit:<code>`) while skipping `PLANNER_RESPONSE`/`update_focus OK` and benign `grep`/`rg` exit `1`.
 - **Hybrid `NO_WRITE_TILT` (`exit 19`), `--deliverable`, `--checkpoint` & Child Retirement**: Combines turn count (`35`) with wall-clock time (`--no-write-sec 900`, or `480s` when `--deliverable <path>` is passed with `>=8` min turns — holding Collectors/Analysts accountable instead of `--read-tilt 999`). Persists per-child byte offsets, `last_extend_epoch`, `extension_count`, and retired `manage_subagents(kill)` child IDs across `--checkpoint` restarts (`--after-epoch` prevents pre-extend replay and rediscovers `>60s` active children).
-- **Bidirectional Drift Verification Protocol (`JUSTIFICATION_CHECK`) & Persistent Watchdog**: Routes hard alerts (`10, 11, 14..18`) to immediate `kill` + restore, and soft drift/loops (`12, 13, 19, 20`) to a 1-turn `send_message` `JUSTIFICATION_CHECK` (`<=5` lines, 0 tool calls) -> either **1x `EXTEND`** (re-arming with `--checkpoint` + `--after-epoch`) or `kill` + unanchored `PROMOTE_MAKER`. Launches **one** session-wide `--parent-transcript --follow-children --checkpoint` watchdog and verifies `manage_task(list)` before sleeping on Mode 3 / `PROMOTE_MAKER` turns (hardened in `v4.0.0` with AST inline-Python checks, `--max-errors 3` noise reduction, and **`213` passing unit tests** across `tests/`).
+- **Bidirectional Drift Verification Protocol (`JUSTIFICATION_CHECK`) & Persistent Watchdog**: Routes hard alerts (`10, 11, 14..18`) to immediate `kill` + restore, and soft drift/loops (`12, 13, 19, 20`) to a 1-turn `send_message` `JUSTIFICATION_CHECK` (`<=5` lines, 0 tool calls) -> either **1x `EXTEND`** (re-arming with `--checkpoint` + `--after-epoch`) or `kill` + unanchored `PROMOTE_MAKER`. Launches **one** session-wide `--parent-transcript --follow-children --checkpoint` watchdog and verifies `manage_task(list)` before sleeping on Mode 3 / `PROMOTE_MAKER` turns (hardened in `v4.0.0` with AST inline-Python checks and `--max-errors 3` noise reduction; currently backed by **`232+` passing Python unit tests** across `tests/`).
 
 ### 28. Conditional `Post-APPROVE Public Surface Sync` & Zero-Waste Skip Gate (v2.11.0)
 Prevents public API specs and user-facing product documentation from drifting behind shipped code while burning **`0` extra tokens** when a repository has no public surface or a diff is purely internal:
@@ -830,7 +830,7 @@ A fundamental design invariant in `v2.3.0` is **decoupled interpreter isolation*
 
 #### Health Diagnostics: `--doctor` & `--status`
 - **`./install.sh --status`**: Inspects installation topology, active edition (`EN` or `RU`), resolved Python binary, and `hooks.json` hook registration.
-- **`./install.sh --doctor`**: Runs a full 5-stage diagnostic verifying installation status & `agy-mpm-core.env` pin validity, Python environment managers (`uv`, `virtualenv`, `poetry`, `conda`, `pyenv`, stdlib `venv`), Python resolution origin, live `destructive-cmd-guard.py` hook smoke execution, and the unit test suite (`tests/test_guards.py`; **`213` total tests** across `tests/`) *(pass `--check-projects <dir...>` to also inspect project adapter readiness)*.
+- **`./install.sh --doctor`**: Runs a full 5-stage diagnostic verifying installation status & `agy-mpm-core.env` pin validity, Python environment managers (`uv`, `virtualenv`, `poetry`, `conda`, `pyenv`, stdlib `venv`), Python resolution origin, live `destructive-cmd-guard.py` hook smoke execution, and the unit test suite (`tests/test_guards.py`; **`232+` total Python tests** across `tests/`, plus `worker.test.mjs` and `scanner.test.mjs` when Node.js is available) *(pass `--check-projects <dir...>` to also inspect project adapter readiness)*.
 - **`agy plugin validate . --strict` & `agy plugin validate ru --strict`**: Validates both Marketplace-compliant `plugin.json` manifests (`$schema`, `license`, `keywords`, `<=450`-char description, `3` `suggestedPrompts`, `assets/logo.svg`), skills, agents, and `hooks.json` with `0` errors and `0` warnings (`[ok]`).
 
 ---
@@ -839,8 +839,11 @@ A fundamental design invariant in `v2.3.0` is **decoupled interpreter isolation*
 
 ```text
 gemini-mpm/
+├── .github/
+│   └── ISSUE_TEMPLATE/
+│       └── bug_report.yml                          # Structured public GitHub Issue Form fallback for /kit-bugreport
 ├── pyproject.toml                                  # Python packaging & tool metadata (Python >=3.8, optional dev extras)
-├── plugin.json                                     # EN plugin manifest (agy-mpm-core v4.1.0; passes agy plugin validate . --strict)
+├── plugin.json                                     # EN plugin manifest (agy-mpm-core v4.2.0; passes agy plugin validate . --strict)
 ├── hooks.json                                      # PreToolUse Deletion Shield & Stop /swarm coordinator hooks (via ./scripts/mpm-py)
 ├── install.sh                                      # Safe installer & switcher (--lang, --python, --venv, --no-pin, --no-landscape, --status, --doctor, --migrate, --check-projects, --uninstall, --force)
 ├── LICENSE                                         # MIT License + claude-mpm conceptual attribution
@@ -865,8 +868,10 @@ gemini-mpm/
 │   ├── watch_transcript_io.py                      # Per-line JSONL offsets, transcript_full.jsonl reader & noise filters
 │   ├── mpm-live-watch.py                           # Zero-token continuous OS monitor (codes 10..20, --checkpoint, ~1–2s Wakeup)
 │   ├── wiki_sync_workflow.py                       # 3-agent background /kit-wiki-sync workflow (Wiki Analyst on pro)
+│   ├── mpm-bugreport.py                            # 2-step anonymized bug-report packer (preview -> Worker / GitHub / clipboard)
 │   └── business_calc.py                            # Deterministic business/financial calculator CLI (379 LOC: unit-economics, runway-pnl, tam-sam-som)
-├── tests/                                          # Comprehensive test suite (unittest, 213 tests total)
+├── tests/                                          # Comprehensive test suite (unittest, 232+ Python tests)
+│   ├── test_bugreport.py                           # Redaction, draft validation, preview gate, CLI delivery & Worker contract tests
 │   ├── test_guards.py                              # Core guard, stop hook, mktemp, git-guard, live-watch, business_calc & manifest/rule contracts
 │   ├── test_guard_fp_fixes.py                      # AST inline-Python & shell false-positive / S1 regression tests
 │   ├── test_live_watch_noise.py                    # Watchdog error-loop noise-reduction & read_file miss tests
@@ -887,7 +892,7 @@ gemini-mpm/
 │   ├── 27-domain-jvm-and-dotnet.md                 # glob: constructor DI, immutable records, sealed hierarchies, N+1/ORM boundaries
 │   ├── 28-domain-frontend-ui.md                    # glob: <=150-200 LOC components, derived state, cleanup, a11y & Visual/Design Critique Gate
 │   └── 30-domain-business-rigor.md                 # model_decision: provenance tags, business_calc.py, Hypothesis Ledger, PII/SLA guard, business-critic
-├── skills/                                         # Cross-surface slash skills (11 skills: IDE, Antigravity 2.0 App & agy CLI)
+├── skills/                                         # Cross-surface slash skills (12 skills: IDE, Antigravity 2.0 App & agy CLI)
 │   ├── kit-architecture/
 │   │   ├── SKILL.md                                # /kit-architecture [audit | refactor | patterns | lang]
 │   │   └── references/                             # SOLID/design patterns, <=200 LOC God-file refactoring, 12-stack polyglot & stack-deep-dives.md
@@ -897,6 +902,8 @@ gemini-mpm/
 │   │   └── resources/                              # GEMINI.{lite,full}.md, 10/11 rule templates, knowledge/* templates
 │   ├── kit-brainstorm/
 │   │   └── SKILL.md                                # /kit-brainstorm (Elephant Diverge -> Goldfish Fresh-Eyes -> Adaptive Gate -> Converge ADR/HSDF)
+│   ├── kit-bugreport/
+│   │   └── SKILL.md                                # /kit-bugreport (2-step redacted preview -> Worker / GitHub Issue / clipboard)
 │   ├── kit-clients/
 │   │   ├── SKILL.md                                # /kit-clients (30/60/90 TTFV onboarding, Account Health, Save Play, QBR, NDR, Scope-Guard)
 │   │   └── references/retention-and-qbr.md         # 30/60/90, Green/Yellow/Red Health Scorecard, Save Play, QBR & Change Order templates
@@ -926,6 +933,7 @@ gemini-mpm/
 │   ├── incident-verifier.md                        # Context-isolated Stage 3 Incident & Track 6 Forensics Verifier (read-only + Hypothesis Ledger)
 │   └── security-auditor.md                         # Context-isolated OWASP/STRIDE/tenant/secret/supply-chain Checker (read-only)
 ├── companions/
+│   ├── bugreport-worker/                           # Optional Cloudflare Worker receiver forwarding redacted reports to a private GitHub repo (zero embedded secrets)
 │   └── landscape/                                  # Bundled agy-mpm-landscape read-only UI sidecar (zero external npm deps; auto-symlinked unless --no-landscape)
 ├── extras/
 │   └── manual-rules-fallback/                      # Optional zero-skill fallback (trigger: manual, IDE/App @mentions)
@@ -934,12 +942,12 @@ gemini-mpm/
 │       └── 92-playbook-architecture.md
 └── ru/                                             # Complete standalone Russian plugin edition (--lang ru)
     ├── README.md                                   # Russian edition quickstart & Python runtime guide
-    ├── plugin.json                                 # RU plugin manifest (agy-mpm-core-ru v4.1.0; passes agy plugin validate ru --strict)
+    ├── plugin.json                                 # RU plugin manifest (agy-mpm-core-ru v4.2.0; passes agy plugin validate ru --strict)
     ├── hooks.json                                  # RU PreToolUse Deletion Shield (--lang ru) & Stop /swarm hooks
     ├── scripts -> ../scripts                       # Symlink to shared scripts (pure Python stdlib guards & mpm-py)
     ├── assets/logo.svg
     ├── rules/{00..04,20..28,30}-*.md               # Native Russian core, polyglot & business rigor rules (15 rules)
-    ├── skills/{kit-architecture,kit-bootstrap,kit-brainstorm,kit-clients,kit-gtm,kit-handoff,kit-orchestration,kit-research,kit-roles,kit-strategy,kit-wiki-sync}/
+    ├── skills/{kit-architecture,kit-bootstrap,kit-brainstorm,kit-bugreport,kit-clients,kit-gtm,kit-handoff,kit-orchestration,kit-research,kit-roles,kit-strategy,kit-wiki-sync}/
     ├── agents/{business-critic,code-critic,incident-verifier,security-auditor}.md
     └── extras/manual-rules-fallback/{90..92}-*.md  # Native Russian manual playbooks
 ```
@@ -968,6 +976,11 @@ gemini-mpm/
 ## 10. Changelog
 
 > **Changelog Policy**: This Changelog records **MAJOR (`X.0.0`)** and **MINOR (`x.Y.0`)** milestones from tagged releases only. Single bugfixes and **PATCH (`x.y.Z`, `Z > 0`)** releases are excluded.
+
+### `v4.2.0` — Anonymized Bug-Report Packer (`/kit-bugreport`) & Cloudflare Worker Receiver
+- **Skill & Proactive Privacy-Annotated Offer (`skills/kit-bugreport/SKILL.md`, `rules/00-core-guardrails.md`, EN + RU)**: Triggers manually via `/kit-bugreport` or proactively only when a root cause is confirmed inside `gemini-mpm` itself (never user app code), explicitly disclosing that secrets, paths, project/client names, emails, phones, IPs, non-public URLs, and raw files are redacted/anonymized and previewed before sending.
+- **2-Step Preview + Confirm Packer (`scripts/mpm-bugreport.py`)**: Drafts and redacts minimal structural JSON into a full Markdown preview (with the residual-risk caveat), blocking outbound/gh/clipboard actions unless `--confirmed` is supplied after user review. Supports private Worker delivery (`--send-worker --confirmed` via `AGY_MPM_BUGREPORT_URL`), pre-filled public GitHub Issue URL (`--github-url`), `gh issue create` (`--gh-issue --confirmed`), and clipboard/local handoff (`--copy --confirmed`).
+- **Cloudflare Worker Receiver & Public Issue Template (`companions/bugreport-worker/`, `.github/ISSUE_TEMPLATE/bug_report.yml`)**: Ships an optional self-hosted Cloudflare Worker forwarding validated, anonymized reports to a private GitHub repository sink — zero embedded secrets and zero fake deployed Worker URLs — alongside a structured public GitHub Issue Form fallback.
 
 ### `v4.1.0` — Bundled `agy-mpm-landscape` Companion & Auto-Install
 - **Bundled Zero-Dependency UI Sidecar ([`companions/landscape/`](companions/landscape/))**: Ships the read-only `agy-mpm-landscape` auxiliary pane plugin (Node.js ESM + `sidecar_sdk`, zero external npm dependencies) as a first-class bundled companion monitoring `brain/` transcripts and `.system_generated/swarm/` subagent trees with wave-scoped self-calibrating range ETAs and zero chat token overhead.

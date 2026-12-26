@@ -1,0 +1,99 @@
+name: Bug Report (Anonymized)
+description: Report a bug, false-positive guard/watchdog, rule conflict, or Landscape issue inside gemini-mpm.
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for helping improve `gemini-mpm`.
+        **Privacy warning:** Do NOT paste secrets, API keys, tokens, real absolute paths, project/client names, emails, phone numbers, IPs, non-public URLs, raw workspace files, or raw `transcript.jsonl` dumps.
+        Prefer generating a redacted preview with `/kit-bugreport` (`scripts/mpm-bugreport.py`) before submitting.
+
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      description: Which part of gemini-mpm is affected?
+      options:
+        - "hooks / destructive-cmd-guard"
+        - "hooks / swarm-stop-guard"
+        - "scripts / mpm-live-watch"
+        - "scripts / mpm-git-guard"
+        - "scripts / business_calc"
+        - "scripts / mpm-bugreport"
+        - "scripts / mpm-py"
+        - "rules (EN/RU)"
+        - "skills (/kit-*)"
+        - "agents (read-only critics)"
+        - "companions / agy-mpm-landscape"
+        - "companions / bugreport-worker"
+        - "install.sh / packaging"
+        - "other"
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Version & Edition
+      description: Plugin version and active edition (for example, v4.2.0 EN or v4.2.0 RU).
+      placeholder: "v4.2.0 (EN)"
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: Environment (OS / Python / Node)
+      description: Operating system and runtime versions (no hostnames or usernames).
+      placeholder: "macOS 15 / Python 3.12 / Node 22"
+    validations:
+      required: true
+
+  - type: input
+    id: summary
+    attributes:
+      label: Summary
+      description: Concise one-line description of the issue.
+      placeholder: "destructive-cmd-guard flagged safe tmp cleanup as shell_heredoc_write"
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected_actual
+    attributes:
+      label: Expected vs Actual Behavior
+      description: Describe what you expected to happen and what actually happened.
+      placeholder: |
+        Expected: ...
+        Actual: ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro_steps
+    attributes:
+      label: Minimal Reproduction Steps
+      description: Synthetic, anonymized steps to reproduce (replace private values with placeholders).
+      placeholder: |
+        1. Run ...
+        2. Observe ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: structural_trace
+    attributes:
+      label: Anonymized Structural Trace / Preview
+      description: Optional redacted preview from scripts/mpm-bugreport.py (error codes, hook decisions, rule IDs only). No raw transcripts or files.
+      render: markdown
+
+  - type: checkboxes
+    id: privacy_confirm
+    attributes:
+      label: Privacy & Redaction Confirmation
+      description: Automated redaction cannot guarantee 100% — verify every line manually before posting publicly.
+      options:
+        - label: I reviewed the entire report and removed all secrets, real paths, project/client names, emails, phones, IPs, non-public URLs, raw file contents, and raw transcript dumps.
+          required: true

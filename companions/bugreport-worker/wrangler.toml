@@ -1,0 +1,24 @@
+name = "gemini-mpm-bugreport-worker"
+main = "src/index.js"
+compatibility_date = "2025-01-01"
+
+[vars]
+GITHUB_REPO = "YOUR_ORG/gemini-mpm-reports"
+REPORT_LABELS = "bug,auto-report"
+
+# REQUIRED FOR PRODUCTION: enable native Cloudflare Workers Rate Limiting
+# (requires wrangler >= 4.36.0) or Durable Object rate limiting.
+# Uncomment and choose a unique integer namespace_id for your account.
+# When omitted, the Worker falls back to a best-effort in-memory per-isolate
+# limiter (10 requests per 10 minutes per IP or IPv6 /64, max 1000 unexpired
+# keys with new-key shedding on saturation, plus a 60 requests / 10 minutes
+# per-isolate global sink circuit breaker), which does NOT coordinate across
+# edge isolates.
+#
+# [[ratelimits]]
+# name = "RATE_LIMITER"
+# namespace_id = "1001"
+#
+# [ratelimits.simple]
+# limit = 10
+# period = 60
