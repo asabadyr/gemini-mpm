@@ -1,7 +1,9 @@
 (() => {
   'use strict';
 
-  const POLL_INTERVAL_MS = 2500;
+  const POLL_ACTIVE_MS = 1200;
+  const POLL_IDLE_MS = 3500;
+  const FRESHNESS_TICK_MS = 1000;
   const STATUS_LABELS = {
     ACTIVE: 'Active', WAITING_CHILDREN: 'Waiting', STALLED: 'Stalled',
     ERROR: 'Error', DONE: 'Done', IDLE: 'Idle', KILLED: 'Killed',
@@ -11,10 +13,11 @@
     scope: 'all', window: '6h', hideIdle: false,
     currentConvId: resolveCurrentConvId(),
     collapsedIds: new Set(), initializedRootIds: new Set(),
-    pollTimer: null, activeController: null, reqSeq: 0,
+    pollTimer: null, pollIntervalMs: POLL_IDLE_MS, freshnessTimer: null,
+    activeController: null, reqSeq: 0, lastUpdatedAtMs: 0, liveLabelText: 'Live',
     lastTabTitle: null, noticeText: '', noticeTimer: null,
   };
-  let lastSummaryLine = '';
+  let lastCountsLine = '';
   let lastPayload = null;
 
   const dom = {
@@ -100,13 +103,37 @@
     return node;
   }
 
+  function computePollInterval(summary) {
+    return (summary?.active || 0) > 0 || (summary?.waiting || 0) > 0 ? POLL_ACTIVE_MS : POLL_IDLE_MS;
+  }
+
+  function formatUpdatedAgo(updatedAtMs, nowMs) {
+    if (!updatedAtMs || updatedAtMs <= 0) return '';
+    const sec = Math.max(0, Math.floor((nowMs - updatedAtMs) / 1000));
+    if (sec < 60) return `updated ${sec}s ago`;
+    const mins = Math.floor(sec / 60);
+    return mins < 60 ? `updated ${mins}m ago` : `updated ${Math.floor(mins / 60)}h ago`;
+  }
+
   function setLiveState(kind, label) {
     dom.liveIndicator.className = `live is-${kind}`;
     dom.liveLabel.textContent = label;
+    state.liveLabelText = label;
+    renderStatusLine();
   }
 
   function renderStatusLine() {
-    dom.statusLine.textContent = state.noticeText || lastSummaryLine;
+    if (state.noticeText) {
+      dom.statusLine.textContent = state.noticeText;
+      return;
+    }
+    const parts = [];
+    if (state.lastUpdatedAtMs > 0) {
+      parts.push(state.liveLabelText || 'Live');
+      parts.push(formatUpdatedAgo(state.lastUpdatedAtMs, Date.now()));
+    }
+    if (lastCountsLine) parts.push(lastCountsLine);
+    dom.statusLine.textContent = parts.join(' · ');
   }
 
   function setNotice(text) {
@@ -288,8 +315,8 @@
       }
     }
     dom.landscape.replaceChildren(frag);
-    const updatedAt = new Date(nowMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-    lastSummaryLine = `${summary.totalNodes || 0} agents across ${summary.flows || 0} flows · updated ${updatedAt}`;
+    state.pollIntervalMs = computePollInterval(summary);
+    lastCountsLine = `${summary.totalNodes || 0} agents across ${summary.flows || 0} flows`;
     renderStatusLine();
   }
 
@@ -306,16 +333,29 @@
     }
   }
 
+  function stopFreshnessTimer() {
+    if (state.freshnessTimer !== null && typeof clearInterval === 'function') {
+      clearInterval(state.freshnessTimer);
+    }
+    state.freshnessTimer = null;
+  }
+
+  function startFreshnessTimer() {
+    if (document.hidden || state.freshnessTimer !== null || typeof setInterval !== 'function') return;
+    state.freshnessTimer = setInterval(renderStatusLine, FRESHNESS_TICK_MS);
+  }
+
   function scheduleNextPoll() {
     clearPollTimer();
     if (document.hidden) {
+      stopFreshnessTimer();
       setLiveState('paused', 'Paused');
       return;
     }
     state.pollTimer = setTimeout(() => {
       state.pollTimer = null;
       refresh();
-    }, POLL_INTERVAL_MS);
+    }, state.pollIntervalMs);
   }
 
   async function refresh() {
@@ -329,6 +369,7 @@
       if (!res.ok) { setLiveState('error', `HTTP ${res.status}`); return; }
       const data = await res.json();
       if (seq !== state.reqSeq || controller.signal.aborted) return;
+      state.lastUpdatedAtMs = Date.now();
       renderData(data);
       setLiveState('live', 'Live');
     } catch (err) {
@@ -369,16 +410,25 @@
     }
   });
   window.matchMedia?.('(prefers-color-scheme: dark)').addEventListener?.('change', () => syncThemeAttr());
+  window.addEventListener('focus', () => {
+    if (!document.hidden) { startFreshnessTimer(); triggerImmediateRefresh(); }
+  });
+  window.addEventListener('pageshow', (ev) => {
+    if (ev?.persisted && !document.hidden) { startFreshnessTimer(); triggerImmediateRefresh(); }
+  });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
       clearPollTimer();
+      stopFreshnessTimer();
       if (state.activeController) state.activeController.abort();
       setLiveState('paused', 'Paused');
     } else {
+      startFreshnessTimer();
       triggerImmediateRefresh();
     }
   });
 
   syncThemeAttr();
+  startFreshnessTimer();
   triggerImmediateRefresh();
 })();

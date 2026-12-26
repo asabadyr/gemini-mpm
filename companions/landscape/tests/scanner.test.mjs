@@ -1134,3 +1134,196 @@ describe('zero-token range-based ETA estimator & scanner/UI integration', () => 
     assert.equal(protoCal.state.buckets['main:heuristic'].samples, 1);
   });
 });
+
+describe('live refresh caching, symlink containment, adaptive polling, focus & freshness', () => {
+  it('caches ancient inactive convs within 15s TTL, refreshes on expiry/widening, and detects new convs immediately', () => {
+    const appData = createAppData();
+    const now = Date.parse('2026-12-26T02:00:00Z');
+    const sixH = 6 * 3600_000;
+    const twentyFourH = 24 * 3600_000;
+    const ancient = now - 10 * 3600_000;
+
+    writeTranscript(appData, 'ancient-mod', [{ step_index: 0, created_at: ancient, type: 'PLANNER_RESPONSE', status: 'DONE' }], ancient);
+    writeTranscript(appData, 'mid-10h', [{ step_index: 0, created_at: ancient, type: 'PLANNER_RESPONSE', status: 'DONE' }], ancient);
+    writeTranscript(appData, 'ancient-ttl', [{ step_index: 0, created_at: ancient, type: 'PLANNER_RESPONSE', status: 'DONE' }], ancient);
+    assert.equal(buildLandscape({ appDataDirs: [appData], windowMs: sixH, nowMs: now }).flows.length, 0);
+
+    // Updating inner transcript without changing brainDir mtime stays cached until TTL expiry
+    writeTranscript(appData, 'ancient-mod', [{ step_index: 0, created_at: now - 1000, type: 'PLANNER_RESPONSE', status: 'DONE' }], now - 1000);
+    assert.equal(buildLandscape({ appDataDirs: [appData], windowMs: sixH, nowMs: now + 1000 }).flows.length, 0);
+
+    // Widening window 6h -> 24h -> 6h bypasses cache, evicts stale dirInactive entry, and keeps fresh conv visible
+    const wider = buildLandscape({ appDataDirs: [appData], windowMs: twentyFourH, nowMs: now + 1500 });
+    assert.equal(wider.flows.some((f) => f.convId === 'mid-10h'), true);
+    assert.equal(wider.flows.some((f) => f.convId === 'ancient-mod'), true);
+    const backToSix = buildLandscape({ appDataDirs: [appData], windowMs: sixH, nowMs: now + 2000 });
+    assert.equal(backToSix.flows.some((f) => f.convId === 'ancient-mod'), true);
+    assert.equal(backToSix.flows.some((f) => f.convId === 'mid-10h'), false);
+
+    // Pure TTL expiry (15s) re-checks inner files without widening window
+    writeTranscript(appData, 'ancient-ttl', [{ step_index: 0, created_at: now - 1000, type: 'PLANNER_RESPONSE', status: 'DONE' }], now - 1000);
+    assert.equal(buildLandscape({ appDataDirs: [appData], windowMs: sixH, nowMs: now + 2500 }).flows.some((f) => f.convId === 'ancient-ttl'), false);
+    const afterTtl = buildLandscape({ appDataDirs: [appData], windowMs: sixH, nowMs: now + 15_000 });
+    assert.equal(afterTtl.flows.some((f) => f.convId === 'ancient-ttl'), true);
+
+    // Newly created conv updates brainDir mtime and is detected immediately inside the 15s TTL
+    writeTranscript(appData, 'brand-new', [{ step_index: 0, created_at: now + 16_000, type: 'PLANNER_RESPONSE', status: 'DONE' }], now + 16_000);
+    const withNew = buildLandscape({ appDataDirs: [appData], windowMs: sixH, nowMs: now + 16_000 });
+    assert.equal(withNew.flows.some((f) => f.convId === 'brand-new'), true);
+
+    // Empty newly-created conv dir is not suppressed when its transcript appears without brainDir mtime change
+    const emptyDir = join(appData, 'brain', 'new-empty');
+    mkdirSync(emptyDir, { recursive: true });
+    buildLandscape({ appDataDirs: [appData], windowMs: sixH, nowMs: now + 17_000 });
+    writeTranscript(appData, 'new-empty', [{ step_index: 0, created_at: now + 17_500, type: 'PLANNER_RESPONSE', status: 'DONE' }], now + 17_500);
+    const withFilled = buildLandscape({ appDataDirs: [appData], windowMs: sixH, nowMs: now + 18_000 });
+    assert.equal(withFilled.flows.some((f) => f.convId === 'new-empty'), true);
+  });
+
+  it('rejects escaping symlinks swapped onto cached or active convDir, transcript, and swarm paths', () => {
+    const appData = createAppData();
+    const outside = mkdtempSync(join(tmpdir(), 'agy-sym-escape-'));
+    tempDirs.push(outside);
+    const now = Date.parse('2026-12-26T02:00:00Z');
+    const ancient = now - 10 * 3600_000;
+
+    const outsideConv = join(outside, 'secret-conv');
+    const outsideLogs = join(outsideConv, '.system_generated', 'logs');
+    mkdirSync(outsideLogs, { recursive: true });
+    const outsideTx = join(outsideLogs, 'transcript.jsonl');
+    writeFileSync(outsideTx, JSON.stringify({ step_index: 0, created_at: now - 1000, type: 'PLANNER_RESPONSE', status: 'DONE', role: 'LEAK_DIR' }) + '\n');
+    const outsideMembers = join(outside, 'members.json');
+    writeFileSync(outsideMembers, JSON.stringify({ members: { x: { conversation_id: 'secret-sw', role: 'LEAK_SWARM' } } }));
+
+    // Cache two ancient conversations first
+    writeTranscript(appData, 'swap-dir', [{ step_index: 0, created_at: ancient, type: 'PLANNER_RESPONSE', status: 'DONE' }], ancient);
+    writeSwarm(appData, 'swap-inner', { members: { a: { conversation_id: 'swap-inner', role: 'ok' } } }, ancient);
+    buildLandscape({ appDataDirs: [appData], windowMs: 6 * 3600_000, nowMs: now });
+
+    // Swap cached dir to escaping symlink (updates brainDir mtime)
+    const swapDirPath = join(appData, 'brain', 'swap-dir');
+    rmSync(swapDirPath, { recursive: true, force: true });
+    symlinkSync(outsideConv, swapDirPath);
+
+    // Swap cached inner members.json to escaping symlink
+    const innerMembers = join(appData, 'brain', 'swap-inner', '.system_generated', 'swarm', 'members.json');
+    unlinkSync(innerMembers);
+    symlinkSync(outsideMembers, innerMembers);
+
+    // Active symlinked transcript and active symlinked swarm dir
+    const actTxDir = join(appData, 'brain', 'active-sym-tx', '.system_generated', 'logs');
+    mkdirSync(actTxDir, { recursive: true });
+    symlinkSync(outsideTx, join(actTxDir, 'transcript.jsonl'));
+    const actSwParent = join(appData, 'brain', 'active-sym-sw', '.system_generated');
+    mkdirSync(actSwParent, { recursive: true });
+    symlinkSync(outside, join(actSwParent, 'swarm'));
+
+    for (const ts of [now + 1000, now + 16_000]) {
+      const res = buildLandscape({ appDataDirs: [appData], windowMs: 6 * 3600_000, nowMs: ts });
+      const json = JSON.stringify(res);
+      assert.equal(json.includes('LEAK_DIR'), false);
+      assert.equal(json.includes('LEAK_SWARM'), false);
+      assert.equal(res.flows.length, 0);
+    }
+  });
+
+  it('uses adaptive 1200ms/3500ms polling, refreshes on focus/pageshow, and ticks updated Xs ago via textContent', async () => {
+    const src = readFileSync(join(LANDSCAPE_DIR, 'app.js'), 'utf-8');
+    assert.equal(/\binnerHTML\b|\beval\s*\(/.test(src), false);
+    const createdNodes = [];
+    const makeEl = (tag = 'div') => {
+      const node = {
+        tag, id: '', className: '', textContent: '', title: '', hidden: false,
+        value: '6h', checked: false, style: {}, dataset: {}, children: [],
+        classList: { toggle() {}, add() {} }, setAttribute() {}, addEventListener() {},
+        appendChild(c) { node.children.push(c); return c; }, replaceChildren(...a) { node.children = a; },
+      };
+      return node;
+    };
+    const statusLine = makeEl('div');
+    const byId = { 'status-line': statusLine };
+    const winHandlers = {};
+    const docHandlers = {};
+    const timeoutDelays = [];
+    const intervals = new Map();
+    let intSeq = 1;
+    let fakeNow = Date.parse('2026-12-26T02:00:00Z');
+    let fetchCount = 0;
+    let nextPayload = { generatedAt: fakeNow, summary: { active: 0, waiting: 0, stalled: 0, error: 0, flows: 0, totalNodes: 0 }, flows: [] };
+    const FakeDate = class extends Date { static now() { return fakeNow; } };
+    const doc = {
+      hidden: false, body: makeEl(), documentElement: makeEl(),
+      getElementById: (id) => (byId[id] ||= makeEl()),
+      createElement: (tag) => { const n = makeEl(tag); createdNodes.push(n); return n; },
+      createDocumentFragment: () => makeEl('frag'),
+      addEventListener: (evt, fn) => { docHandlers[evt] = fn; },
+    };
+    const sandbox = {
+      console, URLSearchParams, AbortController, Date: FakeDate, navigator: {},
+      window: {
+        location: { search: '' },
+        addEventListener: (evt, fn) => { winHandlers[evt] = fn; },
+        matchMedia: () => ({ matches: false, addEventListener() {} }),
+      },
+      document: doc,
+      getComputedStyle: () => ({ getPropertyValue: () => '#ffffff', backgroundColor: '#ffffff' }),
+      setTimeout: (_fn, ms) => { timeoutDelays.push(ms); return timeoutDelays.length; },
+      clearTimeout() {},
+      setInterval: (fn, ms) => { const id = intSeq++; intervals.set(id, { fn, ms }); return id; },
+      clearInterval: (id) => { intervals.delete(id); },
+      fetch: async () => { fetchCount += 1; return { ok: true, json: async () => nextPayload }; },
+    };
+    const flush = async () => { await new Promise((r) => setImmediate(r)); await new Promise((r) => setImmediate(r)); };
+
+    vm.runInNewContext(src, sandbox);
+    await flush();
+    assert.equal(fetchCount, 1);
+    assert.equal(timeoutDelays.at(-1), 3500);
+    assert.equal(statusLine.textContent, 'Live · updated 0s ago · 0 agents across 0 flows');
+    assert.equal(intervals.size, 1);
+    assert.equal([...intervals.values()][0].ms, 1000);
+
+    // Client-side tick increments freshness with zero extra fetches
+    fakeNow += 3000;
+    [...intervals.values()][0].fn();
+    assert.equal(fetchCount, 1);
+    assert.equal(statusLine.textContent, 'Live · updated 3s ago · 0 agents across 0 flows');
+
+    // Focus triggers immediate refresh and active summary switches poll delay to 1200ms
+    nextPayload = { generatedAt: fakeNow, summary: { active: 1, waiting: 0, stalled: 0, error: 0, flows: 1, totalNodes: 2 }, flows: [] };
+    winHandlers.focus();
+    await flush();
+    assert.equal(fetchCount, 2);
+    assert.equal(timeoutDelays.at(-1), 1200);
+    assert.equal(statusLine.textContent, 'Live · updated 0s ago · 2 agents across 1 flows');
+
+    // Waiting summary also keeps 1200ms; pageshow only refreshes on bfcache restore (persisted: true)
+    nextPayload = { generatedAt: fakeNow, summary: { active: 0, waiting: 2, stalled: 0, error: 0, flows: 1, totalNodes: 3 }, flows: [] };
+    winHandlers.pageshow({ persisted: false });
+    await flush();
+    assert.equal(fetchCount, 2);
+    winHandlers.pageshow({ persisted: true });
+    await flush();
+    assert.equal(fetchCount, 3);
+    assert.equal(timeoutDelays.at(-1), 1200);
+
+    // Hiding document tears down freshness interval and suppresses focus refresh
+    doc.hidden = true;
+    docHandlers.visibilitychange();
+    assert.equal(intervals.size, 0);
+    assert.match(statusLine.textContent, /^Paused · updated 0s ago/);
+    winHandlers.focus();
+    await flush();
+    assert.equal(fetchCount, 3);
+
+    // Becoming visible restarts freshness interval and refreshes with idle 3500ms
+    nextPayload = { generatedAt: fakeNow, summary: { active: 0, waiting: 0, stalled: 0, error: 0, flows: 0, totalNodes: 0 }, flows: [] };
+    doc.hidden = false;
+    docHandlers.visibilitychange();
+    await flush();
+    assert.equal(fetchCount, 4);
+    assert.equal(intervals.size, 1);
+    assert.equal(timeoutDelays.at(-1), 3500);
+    assert.equal(createdNodes.every((n) => !('innerHTML' in n)), true);
+  });
+});

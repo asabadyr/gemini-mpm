@@ -5,12 +5,12 @@
  * thinking text, tool arguments other than bare Role/TypeName/Model for
  * invoke_subagent, filesystem paths, or secrets.
  */
-import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve as resolvePath, sep } from 'node:path';
 import {
   cleanLabel, cleanToken, isValidConvId, lruSet, mergeChildEdge,
-  parseEpochMs, readTranscriptSummary, safeStat,
+  parseEpochMs, readTranscriptSummary,
 } from './transcript_parser.mjs';
 import { buildWaveStats, computeFlowEta, summarizeLandscapeEta } from './eta.mjs';
 import { applyCalibration, createCalibrator } from './eta_calibrator.mjs';
@@ -22,13 +22,16 @@ export const DEFAULT_ACTIVE_MS = 120_000;
 export const DEFAULT_STALLED_MS = 300_000;
 
 const SWARM_MAX_BYTES = 512 * 1024;
+const DIR_CACHE_TTL_MS = 15_000;
 const STATUS_PRIORITY = { ACTIVE: 0, WAITING_CHILDREN: 1, ERROR: 2, STALLED: 3, DONE: 4, IDLE: 5, KILLED: 6 };
 const ACTIVE_SUBTREE_STATUSES = new Set(['ACTIVE', 'WAITING_CHILDREN']);
 const ATTENTION_STATUSES = new Set(['ACTIVE', 'WAITING_CHILDREN', 'STALLED', 'ERROR']);
 const STATUS_SUMMARY_KEY = { ACTIVE: 'active', WAITING_CHILDREN: 'waiting', STALLED: 'stalled', ERROR: 'error', DONE: 'done', KILLED: 'killed' };
 const swarmCache = new Map();
+const dirCache = new Map();
 
 const safeReaddirNames = (dir) => { try { return readdirSync(dir); } catch { return []; } };
+const safeLstat = (p, bigint = false) => { try { return lstatSync(p, bigint ? { bigint: true } : undefined); } catch { return null; } };
 const brainPrefix = (brainReal) => (brainReal.endsWith(sep) ? brainReal : brainReal + sep);
 
 function safeContainedPath(brainReal, convId, ...rel) {
@@ -39,6 +42,25 @@ function safeContainedPath(brainReal, convId, ...rel) {
 
 function isRealPathInside(brainReal, targetPath) {
   try { return realpathSync(targetPath).startsWith(brainPrefix(brainReal)); } catch { return false; }
+}
+
+function safeContainedStat(brainReal, targetPath, expectDir = false) {
+  if (!targetPath) return null;
+  const lst = safeLstat(targetPath);
+  if (!lst || lst.isSymbolicLink() || (expectDir ? !lst.isDirectory() : !lst.isFile())) return null;
+  return isRealPathInside(brainReal, targetPath) ? lst : null;
+}
+
+function loadDirSnapshot(brainReal, nowMs) {
+  const st = safeLstat(brainReal, true);
+  if (!st || !st.isDirectory()) { dirCache.delete(brainReal); return null; }
+  const hit = dirCache.get(brainReal);
+  const fresh = hit && hit.ino === st.ino && hit.mtimeNs === st.mtimeNs && hit.ctimeNs === st.ctimeNs
+    && nowMs >= hit.cachedAt && nowMs - hit.cachedAt < DIR_CACHE_TTL_MS;
+  if (fresh) { lruSet(dirCache, brainReal, hit); return hit; }
+  const snap = { ino: st.ino, mtimeNs: st.mtimeNs, ctimeNs: st.ctimeNs, cachedAt: nowMs, entries: safeReaddirNames(brainReal).filter(isValidConvId), inactive: new Map() };
+  lruSet(dirCache, brainReal, snap);
+  return snap;
 }
 
 function sidecarAppDataOverride(env) {
@@ -67,25 +89,26 @@ export function resolveAppDataDirs(env = process.env) {
 }
 
 function readJsonCapped(brainReal, filePath) {
-  if (!filePath || !isRealPathInside(brainReal, filePath)) return null;
-  const st = safeStat(filePath);
-  if (!st || !st.isFile() || st.size > SWARM_MAX_BYTES) return null;
+  const st = safeContainedStat(brainReal, filePath, false);
+  if (!st || st.size > SWARM_MAX_BYTES) return null;
   try { return JSON.parse(readFileSync(filePath, 'utf-8')); } catch { return null; }
 }
 
-function swarmSignature(brainReal, convId) {
-  const parts = [];
-  let maxMtime = 0;
-  for (const name of ['swarm.json', 'members.json', 'plan.json']) {
-    const p = safeContainedPath(brainReal, convId, '.system_generated', 'swarm', name);
-    if (!p || !isRealPathInside(brainReal, p)) continue;
-    const st = safeStat(p);
-    if (st && st.isFile()) {
-      parts.push(`${name}:${st.mtimeMs}:${st.size}:${st.ino}`);
-      if (st.mtimeMs > maxMtime) maxMtime = st.mtimeMs;
+function swarmSignature(brainReal, convId, sigCache) {
+  const key = `${brainReal}\0${convId}`;
+  if (sigCache?.has(key)) return sigCache.get(key);
+  let res = { sig: '', maxMtime: 0 };
+  if (safeContainedStat(brainReal, safeContainedPath(brainReal, convId, '.system_generated', 'swarm'), true)) {
+    const parts = [];
+    let maxMtime = 0;
+    for (const name of ['swarm.json', 'members.json', 'plan.json']) {
+      const st = safeContainedStat(brainReal, safeContainedPath(brainReal, convId, '.system_generated', 'swarm', name), false);
+      if (st) { parts.push(`${name}:${st.mtimeMs}:${st.size}:${st.ino}`); if (st.mtimeMs > maxMtime) maxMtime = st.mtimeMs; }
     }
+    res = { sig: parts.join('|'), maxMtime };
   }
-  return { sig: parts.join('|'), maxMtime };
+  if (sigCache) sigCache.set(key, res);
+  return res;
 }
 
 function normalizeSwarmMembers(raw) {
@@ -109,9 +132,9 @@ function extractPlanTasks(tasks) {
   return total > 0 ? { done, total } : null;
 }
 
-function readSwarmSummary(brainReal, convId) {
+function readSwarmSummary(brainReal, convId, sigCache) {
   const dirKey = safeContainedPath(brainReal, convId, '.system_generated', 'swarm');
-  const { sig, maxMtime } = swarmSignature(brainReal, convId);
+  const { sig, maxMtime } = swarmSignature(brainReal, convId, sigCache);
   if (!dirKey || !sig) { if (dirKey) swarmCache.delete(dirKey); return null; }
   const hit = swarmCache.get(dirKey);
   if (hit && hit.sig === sig) { lruSet(swarmCache, dirKey, hit); return hit.parsed; }
@@ -158,19 +181,29 @@ function applySwarmMemberMeta(rec, m) {
   if (m.waitSince > 0) rec.swarmWaitSince = m.waitSince;
 }
 
-function convMtimeMs(brainReal, convId, mtimeCache) {
+function convMtimeMs(brainReal, convId, ctx, allowInactive) {
   const key = `${brainReal}\0${convId}`;
-  if (mtimeCache && mtimeCache.has(key)) return mtimeCache.get(key);
-  const txPath = safeContainedPath(brainReal, convId, '.system_generated', 'logs', 'transcript.jsonl');
-  const txStat = txPath && isRealPathInside(brainReal, txPath) ? safeStat(txPath) : null;
-  const mtime = Math.max(txStat?.isFile() ? txStat.mtimeMs : 0, swarmSignature(brainReal, convId).maxMtime || 0);
-  if (mtimeCache) mtimeCache.set(key, mtime);
+  if (ctx.mtimeCache.has(key)) return ctx.mtimeCache.get(key);
+  if (allowInactive && ctx.dirInactive?.has(convId)) {
+    const cached = ctx.dirInactive.get(convId);
+    if (cached < ctx.cutoffMs) { ctx.mtimeCache.set(key, cached); return cached; }
+  }
+  const convStat = safeContainedStat(brainReal, safeContainedPath(brainReal, convId), true);
+  if (!convStat) { ctx.dirInactive?.delete(convId); ctx.mtimeCache.set(key, 0); return 0; }
+  ctx.validConvDirs.add(key);
+  const txStat = safeContainedStat(brainReal, safeContainedPath(brainReal, convId, '.system_generated', 'logs', 'transcript.jsonl'), false);
+  const mtime = Math.max(txStat ? txStat.mtimeMs : 0, swarmSignature(brainReal, convId, ctx.sigCache).maxMtime || 0);
+  ctx.mtimeCache.set(key, mtime);
+  if (ctx.dirInactive && ctx.cutoffMs > 0) {
+    if (mtime >= ctx.cutoffMs) ctx.dirInactive.delete(convId);
+    else if (allowInactive && (mtime > 0 || convStat.mtimeMs < ctx.cutoffMs)) ctx.dirInactive.set(convId, mtime);
+  }
   return mtime;
 }
 
-function withinWindow(brainReal, convId, ctx) {
+function withinWindow(brainReal, convId, ctx, allowInactive = false) {
   if (ctx.cutoffMs <= 0 || convId === ctx.currentConvId) return true;
-  return convMtimeMs(brainReal, convId, ctx.mtimeCache) >= ctx.cutoffMs;
+  return convMtimeMs(brainReal, convId, ctx, allowInactive) >= ctx.cutoffMs;
 }
 
 function applyTranscriptToRecord(rec, brainReal, convId, tx, ctx) {
@@ -209,9 +242,12 @@ function applySwarmToRecord(rec, brainReal, convId, swarm, ctx) {
 }
 
 function ingestConversation(brainReal, convId, ctx) {
+  const key = `${brainReal}\0${convId}`;
+  if (!ctx.validConvDirs.has(key) && !safeContainedStat(brainReal, safeContainedPath(brainReal, convId), true)) return false;
+  ctx.validConvDirs.add(key);
   const txPath = safeContainedPath(brainReal, convId, '.system_generated', 'logs', 'transcript.jsonl');
-  const tx = readTranscriptSummary(txPath, (p) => isRealPathInside(brainReal, p));
-  const swarm = readSwarmSummary(brainReal, convId);
+  const tx = readTranscriptSummary(txPath, (p) => Boolean(safeContainedStat(brainReal, p, false)));
+  const swarm = readSwarmSummary(brainReal, convId, ctx.sigCache);
   if (!tx && !swarm) return false;
   const rec = ensureRecord(ctx.records, convId);
   if (tx) applyTranscriptToRecord(rec, brainReal, convId, tx, ctx);
@@ -219,18 +255,22 @@ function ingestConversation(brainReal, convId, ctx) {
   return true;
 }
 
-function collectRecords(appDataDirs, currentConvId, cutoffMs) {
-  const ctx = { records: new Map(), killedIds: new Set(), childQueue: [], mtimeCache: new Map(), currentConvId, cutoffMs };
+function collectRecords(appDataDirs, currentConvId, cutoffMs, nowMs) {
+  const ctx = { records: new Map(), killedIds: new Set(), childQueue: [], mtimeCache: new Map(), sigCache: new Map(), validConvDirs: new Set(), dirInactive: null, currentConvId, cutoffMs };
   const scanned = new Set();
   for (const appData of appDataDirs) {
     let brainReal;
     try { brainReal = realpathSync(join(appData, 'brain')); } catch { continue; }
-    for (const entry of safeReaddirNames(brainReal)) {
-      if (!isValidConvId(entry) || !withinWindow(brainReal, entry, ctx)) continue;
+    const snap = loadDirSnapshot(brainReal, nowMs);
+    if (!snap) continue;
+    ctx.dirInactive = snap.inactive;
+    for (const entry of snap.entries) {
+      if (!withinWindow(brainReal, entry, ctx, true)) continue;
       const key = `${brainReal}\0${entry}`;
       if (!scanned.has(key)) { scanned.add(key); ingestConversation(brainReal, entry, ctx); }
     }
   }
+  ctx.dirInactive = null;
   while (ctx.childQueue.length > 0) {
     const { brainReal, convId } = ctx.childQueue.shift();
     const key = `${brainReal}\0${convId}`;
@@ -371,7 +411,7 @@ export function buildLandscape({
 } = {}) {
   const safeCurrent = isValidConvId(currentConvId) ? currentConvId : '';
   const safeWindow = Number.isFinite(windowMs) && windowMs > 0 ? windowMs : 0;
-  const records = collectRecords(appDataDirs, safeCurrent, safeWindow > 0 ? nowMs - safeWindow : 0);
+  const records = collectRecords(appDataDirs, safeCurrent, safeWindow > 0 ? nowMs - safeWindow : 0, nowMs);
   const selfStatuses = new Map([...records.entries()].map(([id, rec]) => [id, computeSelfStatus(rec, nowMs, activeMs, stalledMs)]));
   const roots = linkEdgesAndFindRoots(records, safeCurrent);
   const covered = new Set();
