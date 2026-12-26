@@ -1587,3 +1587,297 @@ describe('live refresh caching, symlink containment, adaptive polling, focus & f
     assert.equal(findAll(landscapeEl, (n) => 'innerHTML' in n).length, 0);
   });
 });
+
+describe('openBgTasks tracking (8cc5b002 background command regression)', () => {
+  const bgStartLine = (stepIndex, createdAt, taskId) => ({
+    step_index: stepIndex,
+    created_at: new Date(createdAt).toISOString(),
+    type: 'GENERIC',
+    status: 'RUNNING',
+    content: `Created At: ${new Date(createdAt).toISOString()}\nTool is running as a background task with task id: ${taskId}\nTask command: SECRET_BG_CMD_XYZ`,
+  });
+  const runCmdLine = (stepIndex, createdAt, extraArgs = {}) => ({
+    step_index: stepIndex,
+    created_at: new Date(createdAt).toISOString(),
+    type: 'PLANNER_RESPONSE',
+    status: 'DONE',
+    tool_calls: [{ name: 'run_command', args: { CommandLine: '"SECRET_BG_CMD_XYZ"', WaitMsBeforeAsync: '10000', ...extraArgs } }],
+  });
+
+  it('keeps child ACTIVE (bgTaskCount: 1) and parent WAITING_CHILDREN with ETA on 8cc5b002 wait pattern', () => {
+    const appData = createAppData();
+    const now = Date.parse('2026-12-26T22:32:00Z');
+    const childId = 'bg-child-1';
+    const taskId = `${childId}/task-136`;
+    writeTranscript(appData, 'bg-parent-1', [
+      invokeLine(0, now - 6 * 60_000, 'Rust Tester', 'self', 'flash'),
+      spawnResultLine(1, now - 5.9 * 60_000, childId),
+      { step_index: 2, created_at: new Date(now - 5 * 60_000).toISOString(), type: 'PLANNER_RESPONSE', status: 'DONE', content: 'Waiting on child.' },
+    ], now - 5 * 60_000);
+    const childFp = writeTranscript(appData, childId, [
+      runCmdLine(135, now - 3 * 60_000),
+      bgStartLine(136, now - 2.9 * 60_000, taskId),
+    ], now - 2.9 * 60_000);
+    // Warm cache before appending waiting PLANNER_RESPONSE across incremental tailing
+    readTranscriptSummary(childFp, () => true);
+    const waitLine = JSON.stringify({ step_index: 137, created_at: new Date(now - 2.5 * 60_000).toISOString(), type: 'PLANNER_RESPONSE', status: 'DONE', content: 'Waiting for `task-136` to complete.' });
+    // Torn line must not corrupt openBgTasks
+    appendFileSync(childFp, waitLine.slice(0, 25), 'utf-8');
+    utimesSync(childFp, new Date(now - 2.5 * 60_000), new Date(now - 2.5 * 60_000));
+    const torn = readTranscriptSummary(childFp, () => true);
+    assert.equal(torn.bgTaskCount, 1);
+    appendFileSync(childFp, `${waitLine.slice(25)}\n`, 'utf-8');
+    utimesSync(childFp, new Date(now - 2.5 * 60_000), new Date(now - 2.5 * 60_000));
+
+    const res = buildLandscape({ appDataDirs: [appData], nowMs: now });
+    const serialized = JSON.stringify(res);
+    assert.equal(serialized.includes('SECRET_BG_CMD_XYZ'), false);
+    assert.equal(serialized.includes('task-136'), false);
+    const parent = res.flows.find((f) => f.convId === 'bg-parent-1');
+    const child = parent.children.find((c) => c.convId === childId);
+    assert.equal(child.status, 'ACTIVE');
+    assert.equal(child.bgTaskCount, 1);
+    assert.equal(parent.status, 'WAITING_CHILDREN');
+    assert.equal(parent.activeChildCount, 1);
+    assert.equal(res.summary.active, 1);
+    assert.equal(res.summary.waiting, 1);
+    assert.notEqual(parent.eta, null);
+
+    // NotificationTimeoutSeconds alert ("still running") must NOT clear openBgTasks
+    appendFileSync(childFp, JSON.stringify({
+      step_index: 138, created_at: new Date(now - 60_000).toISOString(), type: 'SYSTEM_MESSAGE', source: 'SYSTEM', status: 'DONE',
+      content: `[Message] sender=${taskId} priority=MESSAGE_PRIORITY_HIGH content=Background command is still running after 120s: cargo test`,
+    }) + '\n' + JSON.stringify({
+      step_index: 139, created_at: new Date(now - 55_000).toISOString(), type: 'PLANNER_RESPONSE', status: 'DONE', content: 'Still waiting.',
+    }) + '\n', 'utf-8');
+    utimesSync(childFp, new Date(now - 55_000), new Date(now - 55_000));
+    const stillRes = buildLandscape({ appDataDirs: [appData], nowMs: now });
+    assert.equal(stillRes.flows.find((f) => f.convId === 'bg-parent-1').children[0].bgTaskCount, 1);
+    assert.equal(stillRes.flows.find((f) => f.convId === 'bg-parent-1').children[0].status, 'ACTIVE');
+
+    // Foreign-conv task id must NOT clear childId's task
+    appendFileSync(childFp, JSON.stringify({
+      step_index: 140, created_at: new Date(now - 45_000).toISOString(), type: 'SYSTEM_MESSAGE', source: 'SYSTEM', status: 'DONE',
+      content: 'Task id "other-conv/task-136" finished with result: ok',
+    }) + '\n' + JSON.stringify({
+      step_index: 141, created_at: new Date(now - 40_000).toISOString(), type: 'PLANNER_RESPONSE', status: 'DONE', content: 'Still waiting.',
+    }) + '\n', 'utf-8');
+    utimesSync(childFp, new Date(now - 40_000), new Date(now - 40_000));
+    assert.equal(buildLandscape({ appDataDirs: [appData], nowMs: now }).flows.find((f) => f.convId === 'bg-parent-1').children[0].bgTaskCount, 1);
+
+    // Matching completion SYSTEM_MESSAGE clears bgTaskCount -> child DONE, parent DONE
+    appendFileSync(childFp, JSON.stringify({
+      step_index: 142, created_at: new Date(now - 20_000).toISOString(), type: 'SYSTEM_MESSAGE', source: 'SYSTEM', status: 'DONE',
+      content: `[Message] sender=${taskId} priority=MESSAGE_PRIORITY_HIGH content=Task id "${taskId}" finished with result:\nCommand exited with code 0.`,
+    }) + '\n' + JSON.stringify({
+      step_index: 143, created_at: new Date(now - 10_000).toISOString(), type: 'PLANNER_RESPONSE', status: 'DONE', content: 'Done!',
+    }) + '\n', 'utf-8');
+    utimesSync(childFp, new Date(now - 10_000), new Date(now - 10_000));
+    const doneRes = buildLandscape({ appDataDirs: [appData], nowMs: now });
+    assert.equal(doneRes.flows.find((f) => f.convId === 'bg-parent-1').children[0].bgTaskCount, 0);
+    assert.equal(doneRes.flows.find((f) => f.convId === 'bg-parent-1').children[0].status, 'DONE');
+    assert.equal(doneRes.flows.find((f) => f.convId === 'bg-parent-1').status, 'DONE');
+  });
+
+  it('clears openBgTasks on server restart notice, sender cancellation, suffix match, and manage_task kill DONE (not ERROR)', () => {
+    const appData = createAppData();
+    const now = Date.parse('2026-12-26T22:32:00Z');
+    // (1) Full server restart notice clears multiple tasks
+    writeTranscript(appData, 'bg-restart-full', [
+      runCmdLine(0, now - 60_000),
+      bgStartLine(1, now - 59_000, 'bg-restart-full/task-1'),
+      runCmdLine(2, now - 50_000),
+      bgStartLine(3, now - 49_000, 'task-3'),
+      { step_index: 4, created_at: new Date(now - 30_000).toISOString(), type: 'SYSTEM_MESSAGE', source: 'SYSTEM', status: 'DONE', content: '[Notice] All your subagents and background tasks have been stopped due to server restart.' },
+      { step_index: 5, created_at: new Date(now - 20_000).toISOString(), type: 'PLANNER_RESPONSE', status: 'DONE' },
+    ], now - 20_000);
+    // (2) Short server restart notice variant also clears
+    writeTranscript(appData, 'bg-restart-short', [
+      runCmdLine(0, now - 60_000),
+      bgStartLine(1, now - 59_000, 'bg-restart-short/task-1'),
+      { step_index: 2, created_at: new Date(now - 30_000).toISOString(), type: 'SYSTEM_MESSAGE', source: 'SYSTEM', status: 'DONE', content: '[Notice] All your background tasks have been stopped due to server restart.' },
+      { step_index: 3, created_at: new Date(now - 20_000).toISOString(), type: 'PLANNER_RESPONSE', status: 'DONE' },
+    ], now - 20_000);
+    // (3) sender=<taskId> with was canceled + bare suffix task-N match
+    writeTranscript(appData, 'bg-cancel-sender', [
+      runCmdLine(0, now - 60_000),
+      bgStartLine(1, now - 59_000, 'bg-cancel-sender/task-1'),
+      runCmdLine(2, now - 50_000),
+      bgStartLine(3, now - 49_000, 'bg-cancel-sender/task-3'),
+      { step_index: 4, created_at: new Date(now - 30_000).toISOString(), type: 'SYSTEM_MESSAGE', source: 'SYSTEM', status: 'DONE', content: '[Message] sender=bg-cancel-sender/task-1 priority=HIGH content=was canceled by user' },
+      { step_index: 5, created_at: new Date(now - 25_000).toISOString(), type: 'SYSTEM_MESSAGE', source: 'SYSTEM', status: 'DONE', content: 'Task id "task-3" exited with code 1.' },
+      { step_index: 6, created_at: new Date(now - 20_000).toISOString(), type: 'PLANNER_RESPONSE', status: 'DONE' },
+    ], now - 20_000);
+    // (4) manage_task kill ERROR leaves task open; DONE clears it
+    const killFp = writeTranscript(appData, 'bg-kill', [
+      runCmdLine(0, now - 60_000),
+      bgStartLine(1, now - 59_000, 'bg-kill/task-1'),
+      { step_index: 2, created_at: new Date(now - 40_000).toISOString(), type: 'PLANNER_RESPONSE', status: 'DONE', tool_calls: [{ name: 'manage_task', args: { Action: '"kill"', TaskId: '"bg-kill/task-1"' } }] },
+      { step_index: 3, created_at: new Date(now - 39_000).toISOString(), type: 'GENERIC', status: 'ERROR', content: 'temporarily busy' },
+      { step_index: 4, created_at: new Date(now - 35_000).toISOString(), type: 'PLANNER_RESPONSE', status: 'DONE' },
+    ], now - 35_000);
+    const beforeKill = buildLandscape({ appDataDirs: [appData], nowMs: now });
+    assert.equal(beforeKill.flows.find((f) => f.convId === 'bg-restart-full').bgTaskCount, 0);
+    assert.equal(beforeKill.flows.find((f) => f.convId === 'bg-restart-full').status, 'DONE');
+    assert.equal(beforeKill.flows.find((f) => f.convId === 'bg-restart-short').bgTaskCount, 0);
+    assert.equal(beforeKill.flows.find((f) => f.convId === 'bg-restart-short').status, 'DONE');
+    assert.equal(beforeKill.flows.find((f) => f.convId === 'bg-cancel-sender').bgTaskCount, 0);
+    assert.equal(beforeKill.flows.find((f) => f.convId === 'bg-cancel-sender').status, 'DONE');
+    assert.equal(beforeKill.flows.find((f) => f.convId === 'bg-kill').bgTaskCount, 1);
+    assert.equal(beforeKill.flows.find((f) => f.convId === 'bg-kill').status, 'ACTIVE');
+
+    appendFileSync(killFp, JSON.stringify({ step_index: 5, created_at: new Date(now - 20_000).toISOString(), type: 'PLANNER_RESPONSE', status: 'DONE', tool_calls: [{ name: 'manage_task', args: { Action: '"kill"', TaskId: '"bg-kill/task-1"' } }] }) + '\n'
+      + JSON.stringify({ step_index: 6, created_at: new Date(now - 19_000).toISOString(), type: 'GENERIC', status: 'DONE', content: 'Killed' }) + '\n'
+      + JSON.stringify({ step_index: 7, created_at: new Date(now - 10_000).toISOString(), type: 'PLANNER_RESPONSE', status: 'DONE' }) + '\n', 'utf-8');
+    utimesSync(killFp, new Date(now - 10_000), new Date(now - 10_000));
+    const afterKill = buildLandscape({ appDataDirs: [appData], nowMs: now });
+    assert.equal(afterKill.flows.find((f) => f.convId === 'bg-kill').bgTaskCount, 0);
+    assert.equal(afterKill.flows.find((f) => f.convId === 'bg-kill').status, 'DONE');
+  });
+
+  it('ignores IsDaemon true and schedule timers, caps at 64 entries, and marks >30m STALLED / >2h DONE', () => {
+    const appData = createAppData();
+    const now = Date.parse('2026-12-26T22:32:00Z');
+    writeTranscript(appData, 'bg-daemon-bool', [
+      runCmdLine(0, now - 60_000, { IsDaemon: true }),
+      bgStartLine(1, now - 59_000, 'bg-daemon-bool/task-1'),
+      { step_index: 2, created_at: new Date(now - 50_000).toISOString(), type: 'PLANNER_RESPONSE', status: 'DONE' },
+    ], now - 50_000);
+    writeTranscript(appData, 'bg-daemon-str', [
+      runCmdLine(0, now - 60_000, { IsDaemon: '"true"' }),
+      bgStartLine(1, now - 59_000, 'bg-daemon-str/task-1'),
+      { step_index: 2, created_at: new Date(now - 50_000).toISOString(), type: 'PLANNER_RESPONSE', status: 'DONE' },
+    ], now - 50_000);
+    writeTranscript(appData, 'bg-schedule', [
+      { step_index: 0, created_at: new Date(now - 60_000).toISOString(), type: 'PLANNER_RESPONSE', status: 'DONE', tool_calls: [{ name: 'schedule', args: { DurationSeconds: '600' } }] },
+      bgStartLine(1, now - 59_000, 'bg-schedule/task-1'),
+      { step_index: 2, created_at: new Date(now - 50_000).toISOString(), type: 'PLANNER_RESPONSE', status: 'DONE' },
+    ], now - 50_000);
+    // 35 min old (> stalledMs * 6 = 30m, < 2h) => STALLED with bgTaskCount: 1
+    writeTranscript(appData, 'bg-stalled', [
+      runCmdLine(0, now - 36 * 60_000),
+      bgStartLine(1, now - 35 * 60_000, 'bg-stalled/task-1'),
+      { step_index: 2, created_at: new Date(now - 34 * 60_000).toISOString(), type: 'PLANNER_RESPONSE', status: 'DONE' },
+    ], now - 34 * 60_000);
+    // 2h5m old (> BG_TASK_STALE_MS = 2h) => stale task filtered out, DONE
+    writeTranscript(appData, 'bg-expired', [
+      runCmdLine(0, now - 126 * 60_000),
+      bgStartLine(1, now - 125 * 60_000, 'bg-expired/task-1'),
+      { step_index: 2, created_at: new Date(now - 124 * 60_000).toISOString(), type: 'PLANNER_RESPONSE', status: 'DONE' },
+    ], now - 124 * 60_000);
+    // Cap at 64 entries and preserve numeric oldest/newest bounds
+    const capLines = [];
+    for (let i = 0; i < 70; i++) {
+      capLines.push(runCmdLine(i * 2, now - (75 - i) * 1000));
+      capLines.push(bgStartLine(i * 2 + 1, now - (75 - i) * 1000 + 100, `bg-cap/task-${i + 1}`));
+    }
+    capLines.push({ step_index: 200, created_at: new Date(now - 1000).toISOString(), type: 'PLANNER_RESPONSE', status: 'DONE' });
+    const capFp = writeTranscript(appData, 'bg-cap', capLines, now - 1000);
+    const capTx = readTranscriptSummary(capFp, () => true);
+    assert.equal(capTx.bgTaskCount, 64);
+    assert.equal(capTx.oldestBgTaskAt, now - 69 * 1000 + 100);
+    assert.equal(capTx.newestBgTaskAt, now - 6 * 1000 + 100);
+    assert.deepEqual(Object.keys(capTx).filter((k) => /task/i.test(k)).sort(), ['bgTaskCount', 'newestBgTaskAt', 'oldestBgTaskAt']);
+
+    const res = buildLandscape({ appDataDirs: [appData], nowMs: now });
+    assert.equal(res.flows.find((f) => f.convId === 'bg-daemon-bool').status, 'DONE');
+    assert.equal(res.flows.find((f) => f.convId === 'bg-daemon-bool').bgTaskCount, 0);
+    assert.equal(res.flows.find((f) => f.convId === 'bg-daemon-str').status, 'DONE');
+    assert.equal(res.flows.find((f) => f.convId === 'bg-schedule').status, 'DONE');
+    assert.equal(res.flows.find((f) => f.convId === 'bg-stalled').status, 'STALLED');
+    assert.equal(res.flows.find((f) => f.convId === 'bg-stalled').bgTaskCount, 1);
+    assert.equal(res.flows.find((f) => f.convId === 'bg-expired').status, 'DONE');
+    assert.equal(res.flows.find((f) => f.convId === 'bg-expired').bgTaskCount, 0);
+  });
+
+  it('renders N bg in node meta line safely via textContent in app.js', async () => {
+    const src = readFileSync(join(LANDSCAPE_DIR, 'app.js'), 'utf-8');
+    const createdNodes = [];
+    const makeEl = (tag = 'div') => {
+      const node = {
+        tag, id: '', className: '', textContent: '', title: '', hidden: false,
+        value: '6h', checked: false, style: {}, dataset: {}, children: [],
+        classList: { toggle() {}, add() {} }, setAttribute() {}, addEventListener() {},
+        appendChild(c) { node.children.push(c); return c; }, replaceChildren(...a) { node.children = a; },
+      };
+      return node;
+    };
+    const now = Date.parse('2026-12-26T22:32:00Z');
+    const payload = {
+      generatedAt: now,
+      summary: { active: 1, waiting: 0, stalled: 0, error: 0, flows: 1, totalNodes: 1 },
+      flows: [{ convId: 'bg-ui-1', label: 'Bg Worker', status: 'ACTIVE', engine: 'subagent', stepCount: 138, lastStepAt: now, activeChildCount: 0, bgTaskCount: 1, errorCount: 0, children: [] }],
+    };
+    const sandbox = {
+      console, URLSearchParams, AbortController, navigator: {},
+      window: { location: { search: '' }, addEventListener() {}, matchMedia: () => ({ matches: false, addEventListener() {} }) },
+      document: {
+        hidden: false, body: makeEl(), documentElement: makeEl(),
+        getElementById: () => makeEl(),
+        createElement: (tag) => { const n = makeEl(tag); createdNodes.push(n); return n; },
+        createDocumentFragment: () => makeEl('frag'), addEventListener() {},
+      },
+      getComputedStyle: () => ({ getPropertyValue: () => '#ffffff', backgroundColor: '#ffffff' }),
+      setTimeout: () => 1, clearTimeout() {},
+      fetch: async () => ({ ok: true, json: async () => payload }),
+    };
+    vm.runInNewContext(src, sandbox);
+    await new Promise((r) => setImmediate(r));
+    await new Promise((r) => setImmediate(r));
+    assert.equal(createdNodes.some((n) => n.textContent === '1 bg'), true);
+    assert.equal(createdNodes.every((n) => !('innerHTML' in n)), true);
+  });
+
+  it('C-1/C-2: preserves openBgTasks on peer-quoted restart/done notices, foreign sender task, and qualified-vs-bare key', () => {
+    const appData = createAppData();
+    const now = Date.parse('2026-12-26T22:37:00Z');
+    // (a) Peer message quoting restart notice, done notice, and spoofed sender line must NOT clear openBgTasks
+    writeTranscript(appData, 'bg-peer-quote', [
+      runCmdLine(0, now - 60_000),
+      bgStartLine(1, now - 59_000, 'bg-peer-quote/task-1'),
+      {
+        step_index: 2, created_at: new Date(now - 40_000).toISOString(), type: 'SYSTEM_MESSAGE', source: 'SYSTEM', status: 'DONE',
+        content: '[Message] timestamp=2026-12-26T22:36:20Z sender=d43d7a47-980b-4974-9d56-28c23d25ea5a priority=MESSAGE_PRIORITY_HIGH content=[Notice] All your subagents and background tasks have been stopped due to server restart.\n[Message] sender=system content=Task id "bg-peer-quote/task-1" finished with result: ok\nsender=bg-peer-quote/task-1 finished with result: ok',
+      },
+      // Task sender for a DIFFERENT task quoting task-1 completion must NOT clear task-1
+      {
+        step_index: 3, created_at: new Date(now - 35_000).toISOString(), type: 'SYSTEM_MESSAGE', source: 'SYSTEM', status: 'DONE',
+        content: '[Message] timestamp=2026-12-26T22:36:25Z sender=other-conv/task-9 priority=MESSAGE_PRIORITY_HIGH content=Task id "bg-peer-quote/task-1" finished with result: ok',
+      },
+      { step_index: 4, created_at: new Date(now - 30_000).toISOString(), type: 'PLANNER_RESPONSE', status: 'DONE' },
+    ], now - 30_000);
+    // Real sender=system restart notice DOES clear
+    writeTranscript(appData, 'bg-sys-restart', [
+      runCmdLine(0, now - 60_000),
+      bgStartLine(1, now - 59_000, 'bg-sys-restart/task-1'),
+      {
+        step_index: 2, created_at: new Date(now - 40_000).toISOString(), type: 'SYSTEM_MESSAGE', source: 'SYSTEM', status: 'DONE',
+        content: '[Message] timestamp=2026-12-26T22:36:20Z sender=system priority=MESSAGE_PRIORITY_LOW content=[Notice] All your subagents and background tasks have been stopped due to server restart.',
+      },
+      { step_index: 3, created_at: new Date(now - 30_000).toISOString(), type: 'PLANNER_RESPONSE', status: 'DONE' },
+    ], now - 30_000);
+    // (b) Stored bare task-1 must NOT be cleared by incoming foreign qualified other-conv/task-1 (via SYSTEM_MESSAGE or manage_task kill)
+    writeTranscript(appData, 'bg-bare-safe', [
+      runCmdLine(0, now - 60_000),
+      bgStartLine(1, now - 59_000, 'task-1'),
+      {
+        step_index: 2, created_at: new Date(now - 45_000).toISOString(), type: 'SYSTEM_MESSAGE', source: 'SYSTEM', status: 'DONE',
+        content: '[Message] sender=other-conv/task-1 priority=MESSAGE_PRIORITY_HIGH content=Task id "other-conv/task-1" finished with result: ok',
+      },
+      {
+        step_index: 3, created_at: new Date(now - 40_000).toISOString(), type: 'PLANNER_RESPONSE', status: 'DONE',
+        tool_calls: [{ name: 'manage_task', args: { Action: '"kill"', TaskId: '"other-conv/task-1"' } }],
+      },
+      { step_index: 4, created_at: new Date(now - 39_000).toISOString(), type: 'GENERIC', status: 'DONE', content: 'Killed' },
+      { step_index: 5, created_at: new Date(now - 30_000).toISOString(), type: 'PLANNER_RESPONSE', status: 'DONE' },
+    ], now - 30_000);
+
+    const res = buildLandscape({ appDataDirs: [appData], nowMs: now });
+    assert.equal(res.flows.find((f) => f.convId === 'bg-peer-quote').bgTaskCount, 1);
+    assert.equal(res.flows.find((f) => f.convId === 'bg-peer-quote').status, 'ACTIVE');
+    assert.equal(res.flows.find((f) => f.convId === 'bg-sys-restart').bgTaskCount, 0);
+    assert.equal(res.flows.find((f) => f.convId === 'bg-sys-restart').status, 'DONE');
+    assert.equal(res.flows.find((f) => f.convId === 'bg-bare-safe').bgTaskCount, 1);
+    assert.equal(res.flows.find((f) => f.convId === 'bg-bare-safe').status, 'ACTIVE');
+  });
+});

@@ -23,6 +23,7 @@ export const DEFAULT_STALLED_MS = 300_000;
 
 const SWARM_MAX_BYTES = 512 * 1024;
 const DIR_CACHE_TTL_MS = 15_000;
+const BG_TASK_STALE_MS = 2 * 3600_000;
 const STATUS_PRIORITY = { ACTIVE: 0, WAITING_CHILDREN: 1, ERROR: 2, STALLED: 3, DONE: 4, IDLE: 5, KILLED: 6 };
 const ACTIVE_SUBTREE_STATUSES = new Set(['ACTIVE', 'WAITING_CHILDREN']);
 const ATTENTION_STATUSES = new Set(['ACTIVE', 'WAITING_CHILDREN', 'STALLED', 'ERROR']);
@@ -166,6 +167,7 @@ function ensureRecord(records, convId) {
     convId, role: '', title: '', typeName: '', model: '', engine: 'main', hasSwarm: false, swarmCreatedAt: 0,
     stepCount: 0, firstStepAt: 0, lastStepAt: 0, prevStepType: '', lastStepType: '', lastToolName: '', lastStatus: '', lastHasToolCalls: false,
     endedOnSwarmWait: false, endedOnTerminalTool: false, truncated: false,
+    bgTaskCount: 0, newestBgTaskAt: 0,
     errorCount: 0, selfCheckOpen: false, selfCheckCycle: null, killed: false,
     swarmWakeMode: '', swarmState: '', swarmWaitSince: 0, planTasks: null, children: new Map(),
   }));
@@ -208,12 +210,17 @@ function withinWindow(brainReal, convId, ctx, allowInactive = false) {
 
 function applyTranscriptToRecord(rec, brainReal, convId, tx, ctx) {
   const first = tx.firstStepAt > 0 && (!rec.firstStepAt || tx.firstStepAt < rec.firstStepAt) ? tx.firstStepAt : rec.firstStepAt;
+  const bgRefMs = tx.newestBgTaskAt > 0 ? tx.newestBgTaskAt : tx.lastStepAt;
+  const bgStale = ctx.nowMs > 0 && bgRefMs > 0 && ctx.nowMs - bgRefMs >= BG_TASK_STALE_MS;
+  const bgTaskCount = !bgStale && tx.bgTaskCount > 0 ? tx.bgTaskCount : 0;
+  const newestBgTaskAt = bgTaskCount > 0 ? tx.newestBgTaskAt : 0;
   Object.assign(rec, {
     stepCount: tx.stepCount, firstStepAt: first, lastStepAt: Math.max(rec.lastStepAt, tx.lastStepAt),
     prevStepType: tx.prevStepType, lastStepType: tx.lastStepType, lastToolName: tx.lastToolName, lastStatus: tx.lastStatus,
     lastHasToolCalls: tx.lastHasToolCalls, errorCount: tx.errorCount,
     selfCheckOpen: tx.selfCheckOpen, selfCheckCycle: tx.selfCheckCycle,
     endedOnSwarmWait: tx.endedOnSwarmWait, endedOnTerminalTool: tx.endedOnTerminalTool,
+    bgTaskCount, newestBgTaskAt,
     truncated: tx.truncated,
   });
   for (const killedId of tx.killedChildIds) ctx.killedIds.add(killedId);
@@ -256,7 +263,7 @@ function ingestConversation(brainReal, convId, ctx) {
 }
 
 function collectRecords(appDataDirs, currentConvId, cutoffMs, nowMs) {
-  const ctx = { records: new Map(), killedIds: new Set(), childQueue: [], mtimeCache: new Map(), sigCache: new Map(), validConvDirs: new Set(), dirInactive: null, currentConvId, cutoffMs };
+  const ctx = { records: new Map(), killedIds: new Set(), childQueue: [], mtimeCache: new Map(), sigCache: new Map(), validConvDirs: new Set(), dirInactive: null, currentConvId, cutoffMs, nowMs };
   const scanned = new Set();
   for (const appData of appDataDirs) {
     let brainReal;
@@ -306,6 +313,11 @@ function computeSelfStatus(rec, nowMs, activeMs, stalledMs) {
   const ageMs = rec.lastStepAt > 0 ? Math.max(0, nowMs - rec.lastStepAt) : Infinity;
   const parked = isParkedSwarmMember(rec);
   const endedOnNoTool = rec.lastStepType === 'PLANNER_RESPONSE' && !rec.lastHasToolCalls && rec.lastStatus === 'DONE';
+  if (endedOnNoTool && rec.bgTaskCount > 0) {
+    const bgRefMs = rec.newestBgTaskAt > 0 ? rec.newestBgTaskAt : rec.lastStepAt;
+    const bgAgeMs = bgRefMs > 0 ? Math.max(0, nowMs - bgRefMs) : Infinity;
+    if (bgAgeMs < BG_TASK_STALE_MS) return bgAgeMs >= stalledMs * 6 ? 'STALLED' : 'ACTIVE';
+  }
   const midTurn = !parked && (
     rec.lastStatus === 'RUNNING' || rec.lastStepType === 'GENERIC' || rec.lastStepType === 'SYSTEM_MESSAGE' ||
     rec.lastStepType === 'USER_INPUT' || (rec.lastStepType === 'PLANNER_RESPONSE' && rec.lastHasToolCalls)
@@ -375,7 +387,7 @@ function buildNode(convId, records, selfStatuses, currentConvId, visiting, cover
     engine: rec.hasSwarm ? 'swarm' : rec.engine, stepCount: rec.stepCount, lastStepAt: rec.lastStepAt,
     lastStepType: rec.lastStepType, lastToolName: rec.lastToolName, lastStatus: rec.lastStatus,
     errorCount: rec.errorCount, selfCheckOpen: rec.selfCheckOpen, selfCheckCycle: rec.selfCheckCycle,
-    truncated: Boolean(rec.truncated), killed: rec.killed, activeChildCount, status,
+    truncated: Boolean(rec.truncated), killed: rec.killed, activeChildCount, bgTaskCount: rec.killed ? 0 : rec.bgTaskCount, status,
     isCurrent: convId === currentConvId, containsCurrent, hasAttention, hasSelfCheck,
     subtreeLastActivityAt, children,
   };

@@ -184,6 +184,7 @@
     if (node.model) meta.appendChild(el('span', '', node.model));
     meta.appendChild(el('span', '', `${node.stepCount} steps`));
     if (node.activeChildCount > 0) meta.appendChild(el('span', '', `${node.activeChildCount} active sub`));
+    if (node.bgTaskCount > 0) meta.appendChild(el('span', '', `${node.bgTaskCount} bg`));
     if (node.errorCount > 0) meta.appendChild(el('span', '', `${node.errorCount} err`));
     if (node.lastToolName) meta.appendChild(el('span', 'meta-mono', node.lastToolName));
     meta.appendChild(el('span', '', formatAge(node.lastStepAt, nowMs)));
