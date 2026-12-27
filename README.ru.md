@@ -6,7 +6,7 @@
 
 **[🇬🇧 English](README.md) | [🇷🇺 Русский](README.ru.md)**
 
-`v4.2.1` · **Лицензия MIT** · **Нативные PreToolUse + Stop хуки и 0 строк внешних CLI-обёрток** · **Стартовый бюджет `~7.5K` токенов Ур. 1 (`~37.4%` лимита `20K`)** · **Редакции EN + RU**
+`v4.2.2` · **Лицензия MIT** · **Нативные PreToolUse + Stop хуки и 0 строк внешних CLI-обёрток** · **Стартовый бюджет `~7.5K` токенов Ур. 1 (`~37.4%` лимита `20K`)** · **Редакции EN + RU**
 
 ---
 
@@ -843,7 +843,7 @@ gemini-mpm/
 │   └── ISSUE_TEMPLATE/
 │       └── bug_report.yml                          # Структурированный шаблон публичного GitHub Issue Form для /kit-bugreport
 ├── pyproject.toml                                  # Метаданные пакета Python (Python >=3.8, опциональные dev-зависимости)
-├── plugin.json                                     # Манифест EN-плагина (agy-mpm-core v4.2.1; проходит agy plugin validate . --strict)
+├── plugin.json                                     # Манифест EN-плагина (agy-mpm-core v4.2.2; проходит agy plugin validate . --strict)
 ├── hooks.json                                      # Хуки PreToolUse Deletion Shield и Stop /swarm (через ./scripts/mpm-py)
 ├── install.sh                                      # Установщик и переключатель (--lang, --python, --venv, --no-pin, --no-landscape, --status, --doctor, --migrate, --check-projects, --uninstall, --force)
 ├── LICENSE                                         # Лицензия MIT + атрибуция концепций claude-mpm
@@ -942,7 +942,7 @@ gemini-mpm/
 │       └── 92-playbook-architecture.md
 └── ru/                                             # Полная автономная русская редакция плагина (--lang ru)
     ├── README.md                                   # Краткий старт и гид по Python-рантайму русской редакции
-    ├── plugin.json                                 # Манифест RU-плагина (agy-mpm-core-ru v4.2.1; проходит agy plugin validate ru --strict)
+    ├── plugin.json                                 # Манифест RU-плагина (agy-mpm-core-ru v4.2.2; проходит agy plugin validate ru --strict)
     ├── hooks.json                                  # Хуки PreToolUse Deletion Shield (--lang ru) и Stop /swarm (swarm-stop-guard.py)
     ├── scripts -> ../scripts                       # Симлинк на общие скрипты (чистый Python stdlib и mpm-py)
     ├── assets/logo.svg

@@ -5361,10 +5361,11 @@ class TestDeepKbOnboardingContract(unittest.TestCase):
     """Verify v3.2.0 metadata, installer compatibility, and Deep KB Onboarding EN + RU contracts."""
 
     def test_v300_version_metadata_and_installer_compatibility(self):
-        """(1) plugin.json, ru/plugin.json, pyproject.toml, and install.sh align on 4.2.0 without breaking legacy repos."""
+        """(1) plugin.json, ru/plugin.json, pyproject.toml, install.sh & READMEs align dynamically without breaking legacy repos."""
         with open(os.path.join(REPO_DIR, "plugin.json"), "r", encoding="utf-8") as f:
             plugin_data = json.load(f)
-        self.assertEqual(plugin_data.get("version"), "4.2.0")
+        expected_ver = plugin_data.get("version", "")
+        self.assertRegex(expected_ver, r"^\d+\.\d+\.\d+$")
         desc = plugin_data.get("description", "")
         self.assertLessEqual(len(desc), 450)
         for token in ("--deep-kb", "/kit-wiki-sync --init", "Cold-Start", "Adaptive Domain-Owner", "Phase 2.5", "<90%", "BRIEF.md", "DEEP-DIVE.md", "/kit-brainstorm", "/kit-research", "/kit-strategy", "/kit-gtm", "/kit-clients", "Track 7", "15 presets", "business-critic"):
@@ -5372,12 +5373,33 @@ class TestDeepKbOnboardingContract(unittest.TestCase):
 
         with open(os.path.join(REPO_DIR, "pyproject.toml"), "r", encoding="utf-8") as f:
             pyproject_src = f.read()
-        self.assertIn('version = "4.2.0"', pyproject_src)
+        self.assertIn(f'version = "{expected_ver}"', pyproject_src)
 
         with open(INSTALL_SCRIPT, "r", encoding="utf-8") as f:
             install_src = f.read()
-        self.assertIn("v4.2.0", install_src)
+        for banner in (
+            f"for Google Antigravity (v{expected_ver}).",
+            f"Installer & Edition Switcher (v{expected_ver})",
+            f"Antigravity MPM Kit Doctor (v{expected_ver})",
+            f"Checking Projects for Antigravity v{expected_ver} Compatibility",
+            f"up to date with v2.3+/v{expected_ver}",
+            f"Antigravity MPM Kit Migration (v{expected_ver})",
+            f"Migration to v{expected_ver} completed successfully!",
+        ):
+            self.assertIn(banner, install_src)
         self.assertNotIn("2.15.0", install_src)
+
+        for rel_readme in ("README.md", "README.ru.md", os.path.join("ru", "README.md")):
+            with open(os.path.join(REPO_DIR, rel_readme), "r", encoding="utf-8") as f:
+                readme_src = f.read()
+            self.assertIn(f"v{expected_ver}", readme_src, f"Missing v{expected_ver} in {rel_readme}")
+            if rel_readme == os.path.join("ru", "README.md"):
+                self.assertIn(f"AGY MPM Core Kit (RU)` (`v{expected_ver}`)", readme_src)
+                self.assertIn(f"`agy-mpm-core-ru`, `v{expected_ver}`", readme_src)
+            else:
+                self.assertIn(f"`v{expected_ver}` ·", readme_src)
+                self.assertIn(f"agy-mpm-core v{expected_ver};", readme_src)
+                self.assertIn(f"agy-mpm-core-ru v{expected_ver};", readme_src)
 
         with tempfile.TemporaryDirectory() as tmp_dir:
             repo_v212 = os.path.join(tmp_dir, "legacy_v212")
@@ -5414,7 +5436,7 @@ class TestDeepKbOnboardingContract(unittest.TestCase):
                 text=True,
             )
             self.assertEqual(p.returncode, 0, p.stderr)
-            self.assertIn("Checking Projects for Antigravity v4.2.0 Compatibility", p.stdout)
+            self.assertIn(f"Checking Projects for Antigravity v{expected_ver} Compatibility", p.stdout)
             self.assertIn(f"[OK]    {repo_v212}", p.stdout)
             self.assertIn(f"[OK]    {repo_v214}", p.stdout)
             self.assertIn(f"[OK]    {repo_v300}", p.stdout)
@@ -5458,7 +5480,7 @@ class TestDeepKbOnboardingContract(unittest.TestCase):
         with open(os.path.join(REPO_DIR, "ru", "plugin.json"), "r", encoding="utf-8") as f:
             ru_plugin = json.load(f)
         self.assertEqual(plugin_data["version"], ru_plugin["version"])
-        self.assertEqual(ru_plugin["version"], "4.2.0")
+        self.assertEqual(ru_plugin["version"], expected_ver)
         ru_desc = ru_plugin.get("description", "")
         self.assertLessEqual(len(ru_desc), 450)
         for token in ("/kit-brainstorm", "/kit-research", "/kit-strategy", "/kit-gtm", "/kit-clients", "Трек 7", "15 пресетов", "business-critic"):
@@ -5594,10 +5616,13 @@ class TestDeepKbOnboardingContract(unittest.TestCase):
         import re
 
         ru_dir = os.path.join(REPO_DIR, "ru")
+        with open(os.path.join(REPO_DIR, "plugin.json"), "r", encoding="utf-8") as f:
+            expected_ver = json.load(f).get("version", "")
+        self.assertRegex(expected_ver, r"^\d+\.\d+\.\d+$")
         ru_plugin_path = os.path.join(ru_dir, "plugin.json")
         with open(ru_plugin_path, "r", encoding="utf-8") as f:
             ru_plugin = json.load(f)
-        self.assertEqual(ru_plugin.get("version"), "4.2.0")
+        self.assertEqual(ru_plugin.get("version"), expected_ver)
         ru_desc = ru_plugin.get("description", "")
         for token in ("--deep-kb", "/kit-wiki-sync --init", "Cold-Start", "Phase 2.5", "<90%", "BRIEF.md", "DEEP-DIVE.md"):
             self.assertIn(token, ru_desc)
@@ -7149,12 +7174,47 @@ class TestV420BugReportContract(unittest.TestCase):
             "100%",
             "transcript.jsonl",
             "gemini-mpm",
+            "80%",
+            "stream interrupted",
+            "install.sh",
+            "guard_*.py",
+            "*_guard*.py",
+            "destructive-cmd-guard.py",
+            "swarm-stop-guard.py",
+            "mpm-live-watch.py",
+            "business_calc.py",
+            "wiki_sync_workflow.py",
+            "rules/00..30",
+            "skills/kit-*",
+            "agents/*",
+            "suspected",
+            "confirmed",
+            "3/3",
+            "ERROR_LOOP",
+            "NO_WRITE_TILT",
+            "/kit-bootstrap",
+            "/kit-wiki-sync",
         )
         for prefix in ((), ("ru",)):
             skill_path, skill_src = self._read(*prefix, "skills", "kit-bugreport", "SKILL.md")
             self.assertRegex(skill_src, r"\A---\r?\n.*?name:\s*kit-bugreport\b", skill_path)
             for tok in required_skill_tokens:
                 self.assertIn(tok, skill_src, f"Missing '{tok}' in {skill_path}")
+            triggers_start = "## Триггеры и строгие анти-триггеры" if prefix else "## Triggers & Strict Anti-Triggers"
+            triggers_end = "## Строгий 2-шаговый процесс" if prefix else "## Strict 2-Step Workflow"
+            self.assertIn(triggers_start, skill_src, f"Missing '{triggers_start}' in {skill_path}")
+            self.assertIn(triggers_end, skill_src, f"Missing '{triggers_end}' in {skill_path}")
+            triggers_slice = skill_src.split(triggers_start, 1)[1].split(triggers_end, 1)[0]
+            skill_slice_tokens = (
+                "код приложения" if prefix else "application code",
+                ".agents/rules/*",
+                "Antigravity",
+                "беспочвенных догадках" if prefix else "ungrounded speculation",
+                "ожидаемой блокировке гарда" if prefix else "expected guard block",
+                "*_guard*.py",
+            )
+            for tok in skill_slice_tokens:
+                self.assertIn(tok, triggers_slice, f"Missing '{tok}' in Triggers section of {skill_path}")
             self.assertIsNone(
                 re.search(r"`trace`|[\"']trace[\"']", skill_src),
                 f"Bare draft JSON key 'trace' found in {skill_path}; use 'structural_trace'",
@@ -7162,8 +7222,27 @@ class TestV420BugReportContract(unittest.TestCase):
             self._assert_only_official_worker_urls(skill_src, skill_path)
 
             r00_path, r00_src = self._read(*prefix, "rules", "00-core-guardrails.md")
-            for tok in ("/kit-bugreport", "gemini-mpm", "Landscape"):
-                self.assertIn(tok, r00_src, f"Missing '{tok}' in {r00_path}")
+            row_lead = "| **Предложение баг-репорта (`/kit-bugreport`)**" if prefix else "| **Plugin Bug-Report Offer (`/kit-bugreport`)**"
+            matching_rows = [line for line in r00_src.splitlines() if line.startswith(row_lead)]
+            self.assertEqual(len(matching_rows), 1, f"Expected 1 '{row_lead}' row in {r00_path}")
+            r00_row = matching_rows[0]
+            r00_tokens = (
+                "/kit-bugreport",
+                "gemini-mpm",
+                "Landscape",
+                "80%",
+                "stream interrupted",
+                "Antigravity",
+                "код приложения пользователя" if prefix else "user app code",
+                ".agents/rules/*",
+                "/kit-bootstrap",
+                "/kit-wiki-sync",
+                "ложный или пропущенный" if prefix else "misfired/missed",
+                "рантайм-потока" if prefix else "runtime-flow investigation",
+                "штатные блокировки гардов" if prefix else "expected guard blocks",
+            )
+            for tok in r00_tokens:
+                self.assertIn(tok, r00_row, f"Missing '{tok}' in bug-report row of {r00_path}")
 
         tpl_path, tpl_src = self._read(".github", "ISSUE_TEMPLATE", "bug_report.yml")
         for tok in (
