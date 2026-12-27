@@ -7,6 +7,7 @@ import io
 import json
 import os
 import socket
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -475,6 +476,57 @@ class TestCliAndSecurity(unittest.TestCase):
         bad_draft.write_text(json.dumps(_make_draft(edition="fr")), encoding="utf-8")
         code2, _, _ = self._run_main(["--input", str(bad_draft)])
         self.assertEqual(code2, 1)
+
+    def test_default_worker_url_and_overrides(self) -> None:
+        self.assertEqual(BR.DEFAULT_WORKER_URL, "https://gemini-mpm-bugreport-worker.icehive.workers.dev/v1/report")
+        ok_ret = (0, {"ok": True, "status": 201, "reportId": "r1", "delivered": True})
+        with mock.patch.object(BR, "send_to_worker", return_value=ok_ret) as m_send:
+            with mock.patch.dict(os.environ, {}, clear=False):
+                os.environ.pop("AGY_MPM_BUGREPORT_URL", None)
+                c1, _, e1 = self._run_main(["--input", str(self.draft_file), "--send-worker", "--confirmed"])
+                self.assertEqual(c1, 0, e1)
+                self.assertEqual(m_send.call_args[0][0], BR.DEFAULT_WORKER_URL)
+
+            with mock.patch.dict(os.environ, {"AGY_MPM_BUGREPORT_URL": "   "}, clear=False):
+                c2, _, e2 = self._run_main(["--input", str(self.draft_file), "--send-worker", "--confirmed"])
+                self.assertEqual(c2, 0, e2)
+                self.assertEqual(m_send.call_args[0][0], BR.DEFAULT_WORKER_URL)
+
+            with mock.patch.dict(os.environ, {"AGY_MPM_BUGREPORT_URL": "https://env.example/v1/report"}, clear=False):
+                c3, _, e3 = self._run_main(["--input", str(self.draft_file), "--send-worker", "--confirmed"])
+                self.assertEqual(c3, 0, e3)
+                self.assertEqual(m_send.call_args[0][0], "https://env.example/v1/report")
+
+                c4, _, e4 = self._run_main([
+                    "--input", str(self.draft_file), "--send-worker", "--worker-url", "https://cli.example/v1/report", "--confirmed",
+                ])
+                self.assertEqual(c4, 0, e4)
+                self.assertEqual(m_send.call_args[0][0], "https://cli.example/v1/report")
+
+    def test_make_ssl_context_strict_and_ca_fallback(self) -> None:
+        real_ctx = BR._make_ssl_context()
+        self.assertEqual(real_ctx.verify_mode, ssl.CERT_REQUIRED)
+        self.assertTrue(real_ctx.check_hostname)
+
+        fake_ctx = mock.MagicMock()
+        fake_ctx.verify_mode = ssl.CERT_REQUIRED
+        fake_ctx.check_hostname = True
+        fake_ctx.cert_store_stats.return_value = {"x509_ca": 0}
+        with mock.patch.object(BR.ssl, "create_default_context", return_value=fake_ctx), \
+             mock.patch.object(BR.importlib, "import_module", side_effect=ImportError("no certifi")), \
+             mock.patch.object(BR.os.path, "isfile", side_effect=lambda p: p == "/etc/ssl/cert.pem"):
+            got = BR._make_ssl_context()
+        self.assertIs(got, fake_ctx)
+        self.assertEqual(got.verify_mode, ssl.CERT_REQUIRED)
+        self.assertTrue(got.check_hostname)
+        fake_ctx.load_verify_locations.assert_called_once_with(cafile="/etc/ssl/cert.pem")
+
+        weak_ctx = mock.MagicMock()
+        weak_ctx.verify_mode = ssl.CERT_NONE
+        weak_ctx.check_hostname = False
+        with mock.patch.object(BR.ssl, "create_default_context", return_value=weak_ctx):
+            with self.assertRaises(ssl.SSLError):
+                BR._make_ssl_context()
 
     def test_github_url_encoding_and_length_cap(self) -> None:
         huge = "A" * 9000

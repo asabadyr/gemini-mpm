@@ -6,7 +6,7 @@
 
 **[🇬🇧 English](README.md) | [🇷🇺 Русский](README.ru.md)**
 
-`v4.2.0` · **Лицензия MIT** · **Нативные PreToolUse + Stop хуки и 0 строк внешних CLI-обёрток** · **Стартовый бюджет `~7.5K` токенов Ур. 1 (`~37.4%` лимита `20K`)** · **Редакции EN + RU**
+`v4.2.1` · **Лицензия MIT** · **Нативные PreToolUse + Stop хуки и 0 строк внешних CLI-обёрток** · **Стартовый бюджет `~7.5K` токенов Ур. 1 (`~37.4%` лимита `20K`)** · **Редакции EN + RU**
 
 ---
 
@@ -20,7 +20,7 @@
 
 - **Хуки и гарды безопасности (`hooks.json` + `scripts/`)**: `PreToolUse` Deletion Shield и гард `shell_heredoc_write` (`destructive-cmd-guard.py` + AST-анализатор инлайн-Python `python_inline_guard.py`, рекурсивные `shell_scan_ops.py`/`shell_subst_guard.py`, безопасная внутрикомандная очистка `mktemp -d` и усиление `${TMPDIR:-/tmp}` / литеральных подкаталогов `/tmp`), детерминированный `Stop`-хук (`swarm-stop-guard.py` + `stop_guard_checks.py` для зависаний `/swarm`, закрытия `Visible Self-Check` и `dangling_question`), переносимый авто-пиннинг Python (`mpm-py`), zero-dependency Git-безопасность (`mpm-git-guard.py`), детерминированный бизнес- и фин-калькулятор (`business_calc.py`) и очищенный от шума вотчдог `mpm-live-watch.py` (`--checkpoint`, `--after-epoch`, коды `10..20` вкл. скользящий `12: ERROR_LOOP`, гибридный `19: NO_WRITE_TILT`, `20: WRITE_REWRITE_LOOP` + `JUSTIFICATION_CHECK`).
 - **Адаптивные правила и оркестрация (`rules/00..04`, `20..28`, `30`)**: сжатые по методу Caveman базовые правила с замкнутым `Visible Self-Check` (`3/3` и веер Контур A/B), режимом повторного ревью (`DELTA_CHECK` / `SKIP` / `FULL_RESET`), событийными диапазонными `ETA` (без 5-мин спама + опциональная локальная боковая панель `agy-mpm-landscape`), `Organic Ideation Gate` и `Pre-Push Changelog Gate`, 3 режимами оркестрации (`T0` inline, точный пиннинг моделей+effort в `teamwork`/`/swarm`, резервный `invoke_subagent`), отводом детерминированных правок 1–3 файлов мимо `teamwork`, tool-first эхо `open_board` + `swarm_pane` + ротация `>150K` в `/swarm`, единая матрица чувствительных доменов `S1`/`S2` (`frontier High`), условная фаза `Post-APPROVE Public Surface Sync` (`Zero-Waste Skip Gate`), предохранитель `T0 Circuit-Breaker`, `Promote-on-Review`, `Zero-Fix-On-Audit`, проактивная уборка субагентов и вложенные ссылки `conversation://`, ограниченный параллелизм `<=60%` CPU/RAM, `Read-Once`, `Knowledge-First Boot`, матрица сравнения и журнал гипотез `Hypothesis Ledger` (`03`), пре-чек зависимостей/lockfile и матрица негативных API-контрактов (`02`/`20`), шлюз визуального и дизайн-критики (`28`), `9` языковых `glob`-пакетов (`20..28`) с `0` токенов в простое и `rules/30-domain-business-rigor.md` (`model_decision`, `0` токенов тела на старте: теги `[VERIFIED]`/`[ESTIMATED]`/`[ASSUMED]`, `business_calc.py`, защита ПДн/SLA/`NON-BINDING PROPOSAL` и шлюз `business-critic`).
-- **Скиллы по требованию (`skills/`, `12` скиллов)**: `/kit-brainstorm` (авто-триггер или ручной запуск, 4-фазное проектирование: `Elephant` -> `Goldfish` -> шлюз владельца -> `3-Gate Nygard ADR`/`generative_ui`/`HSDF`), `/kit-research` (авто-триггер или ручной запуск: 5-фазное исследование рынка, конкурентов, цен и VoC + шлюз `business-critic` + опциональные нулевые мосты Tavily/Firecrawl/Semrush/Notion), `/kit-strategy` (авто-триггер или ручной запуск: Lean/BMC Canvas, JTBD, GTM, OKR/North Star/AARRR, Pre-Mortem и 3-сценарное `S1` финмоделирование Bear/Base/Bull через `business_calc.py` + опциональные мосты Stripe/Sheets/Looker/Databricks), `/kit-gtm` (авто-триггер или ручной запуск: 4 фазы ICP/Anti-ICP, каналы `ICE`/`RICE`, воронка `MEDDPICC`/`BANT`, GM-окупаемость CAC и 4-недельный запуск + шлюз `business-critic` + опциональные мосты Zoho CRM/Bigin/HubSpot/Canva/Docs/Sheets), `/kit-clients` (авто-триггер или ручной запуск: онбординг 30/60/90 с `TTFV`, `Account Health Score` `Green`/`Yellow`/`Red` и `Save-Play`, QBR, `Scope-Guard` / Change Order, `business_calc.py` `NDR` и защита `.agents/rules/11-*` / `business-critic` + опциональные мосты Zoho CRM/Bigin/Atlassian/Any.do/Docs/Sheets), `/kit-bootstrap` (`--lite`, `--full`, `--migrate`, `--deep-kb` с авто-детектом `workspace_profile: code | hybrid | business-repo` и `external_surfaces:`, адаптивным шлюзом владельца `Phase 2.5`, 2-раундовой верификацией БЗ и пост-`APPROVE` `BRIEF.md` / `DEEP-DIVE.md`), `/kit-architecture` (рефакторинг God-файлов и глубокие гайды по 12 стекам), `/kit-orchestration` (Треки 4–7: Деплой, Миграции/Бэкфиллы, Глубокая форензика, Бизнес-кампании + `/swarm` vs `teamwork`), `/kit-roles` (`15` переносимых контрактов `role_preset:` вкл. `qa-user-tester`, `public-surface-sync`, `market-researcher`, `finance-modeler`, `business-critic`, `gtm-growth-strategist`, `client-success-lead` + рецепты `define_subagent`), `/kit-handoff` (очищенный `LATEST.md`), `/kit-bugreport` (упаковка обезличенных баг-репортов о самом `gemini-mpm` с 2-шаговым предпросмотром, Cloudflare Worker и фоллбэком GitHub Issue) и `/kit-wiki-sync` (фоновая 3-агентная синхронизация вики с `Wiki Analyst` на `pro` + алиас `--init` для глубокого онбординга БЗ).
+- **Скиллы по требованию (`skills/`, `12` скиллов)**: `/kit-brainstorm` (авто-триггер или ручной запуск, 4-фазное проектирование: `Elephant` -> `Goldfish` -> шлюз владельца -> `3-Gate Nygard ADR`/`generative_ui`/`HSDF`), `/kit-research` (авто-триггер или ручной запуск: 5-фазное исследование рынка, конкурентов, цен и VoC + шлюз `business-critic` + опциональные нулевые мосты Tavily/Firecrawl/Semrush/Notion), `/kit-strategy` (авто-триггер или ручной запуск: Lean/BMC Canvas, JTBD, GTM, OKR/North Star/AARRR, Pre-Mortem и 3-сценарное `S1` финмоделирование Bear/Base/Bull через `business_calc.py` + опциональные мосты Stripe/Sheets/Looker/Databricks), `/kit-gtm` (авто-триггер или ручной запуск: 4 фазы ICP/Anti-ICP, каналы `ICE`/`RICE`, воронка `MEDDPICC`/`BANT`, GM-окупаемость CAC и 4-недельный запуск + шлюз `business-critic` + опциональные мосты Zoho CRM/Bigin/HubSpot/Canva/Docs/Sheets), `/kit-clients` (авто-триггер или ручной запуск: онбординг 30/60/90 с `TTFV`, `Account Health Score` `Green`/`Yellow`/`Red` и `Save-Play`, QBR, `Scope-Guard` / Change Order, `business_calc.py` `NDR` и защита `.agents/rules/11-*` / `business-critic` + опциональные мосты Zoho CRM/Bigin/Atlassian/Any.do/Docs/Sheets), `/kit-bootstrap` (`--lite`, `--full`, `--migrate`, `--deep-kb` с авто-детектом `workspace_profile: code | hybrid | business-repo` и `external_surfaces:`, адаптивным шлюзом владельца `Phase 2.5`, 2-раундовой верификацией БЗ и пост-`APPROVE` `BRIEF.md` / `DEEP-DIVE.md`), `/kit-architecture` (рефакторинг God-файлов и глубокие гайды по 12 стекам), `/kit-orchestration` (Треки 4–7: Деплой, Миграции/Бэкфиллы, Глубокая форензика, Бизнес-кампании + `/swarm` vs `teamwork`), `/kit-roles` (`15` переносимых контрактов `role_preset:` вкл. `qa-user-tester`, `public-surface-sync`, `market-researcher`, `finance-modeler`, `business-critic`, `gtm-growth-strategist`, `client-success-lead` + рецепты `define_subagent`), `/kit-handoff` (очищенный `LATEST.md`), `/kit-bugreport` (упаковка обезличенных баг-репортов о самом `gemini-mpm` с 2-шаговым предпросмотром, безопасной шифрованной анонимной отправкой и фоллбэком GitHub Issue) и `/kit-wiki-sync` (фоновая 3-агентная синхронизация вики с `Wiki Analyst` на `pro` + алиас `--init` для глубокого онбординга БЗ).
 - **Контекстно-изолированные read-only критики (`agents/`, `4` агента)**: четыре субагента с маской инструментов (`code-critic.md`, `incident-verifier.md`, `security-auditor.md`, `business-critic.md`), ограниченные инструментами чтения/проверки с нулевыми правами записи в репозиторий, фильтром уверенности `>=80%` и непредвзятым аудитом диффов, фактов и математики.
 
 Поставляется с **нативными редакциями `EN` (корень) и `RU` (`./ru/`)**, переключаемыми одним симлинком (`./install.sh --lang en|ru`) без задвоения правил, с управлением в 1 клик через `/plugin`.
@@ -29,7 +29,7 @@
 
 ![PreToolUse Deletion Shield & Doctor Live Output](assets/demo-pretooluse-guard.gif)
 
-*Детерминированный stdlib-гард `PreToolUse` блокирует `git clean`, `git push --force` и `shell_heredoc_write` до выполнения, а `--doctor` и набор тестов подтверждают живые проверки (`232+` Python-тестов в `tests/`, плюс `worker.test.mjs` и `scanner.test.mjs`).*
+*Детерминированный stdlib-гард `PreToolUse` блокирует `git clean`, `git push --force` и `shell_heredoc_write` до выполнения, а `--doctor` и набор тестов подтверждают живые проверки (`232+` Python-тестов в `tests/`, плюс тесты канала обратной связи и `scanner.test.mjs`).*
 
 ![AGY MPM Kit v3.2.0 Pipeline](assets/demo-orchestration-cycle.png)
 
@@ -830,7 +830,7 @@ Antigravity запускает хуки жизненного цикла `PreTool
 
 #### Диагностика здоровья: `--doctor` и `--status`
 - **`./install.sh --status`**: Выводит топологию установки, активную редакцию (`EN` или `RU`), запиненный Python и статус регистрации хуков `hooks.json`.
-- **`./install.sh --doctor`**: Запускает полную 5-этапную диагностику: проверяет статус установки и валидность пина `agy-mpm-core.env`, доступные менеджеры окружений Python (`uv`, `virtualenv`, `poetry`, `conda`, `pyenv`, stdlib `venv`), источник резолва Python, живой smoke-тест хука `destructive-cmd-guard.py` и сьют юнит-тестов (`tests/test_guards.py`; всего **`232+` Python-тестов** в `tests/`, плюс `worker.test.mjs` и `scanner.test.mjs` при наличии Node.js) *(для проверки готовности проектных адаптеров используйте `--check-projects <dir...>`)*.
+- **`./install.sh --doctor`**: Запускает полную 5-этапную диагностику: проверяет статус установки и валидность пина `agy-mpm-core.env`, доступные менеджеры окружений Python (`uv`, `virtualenv`, `poetry`, `conda`, `pyenv`, stdlib `venv`), источник резолва Python, живой smoke-тест хука `destructive-cmd-guard.py` и сьют юнит-тестов (`tests/test_guards.py`; всего **`232+` Python-тестов** в `tests/`, плюс тесты канала обратной связи и `scanner.test.mjs` при наличии Node.js) *(для проверки готовности проектных адаптеров используйте `--check-projects <dir...>`)*.
 - **`agy plugin validate . --strict` и `agy plugin validate ru --strict`**: Проверяют оба манифеста `plugin.json` на соответствие схеме Marketplace (`$schema`, `license`, `keywords`, описание `<=450` символов, `3` `suggestedPrompts`, `assets/logo.svg`), скиллы, агенты и `hooks.json` с `0` ошибок и `0` предупреждений (`[ok]`).
 
 ---
@@ -843,7 +843,7 @@ gemini-mpm/
 │   └── ISSUE_TEMPLATE/
 │       └── bug_report.yml                          # Структурированный шаблон публичного GitHub Issue Form для /kit-bugreport
 ├── pyproject.toml                                  # Метаданные пакета Python (Python >=3.8, опциональные dev-зависимости)
-├── plugin.json                                     # Манифест EN-плагина (agy-mpm-core v4.2.0; проходит agy plugin validate . --strict)
+├── plugin.json                                     # Манифест EN-плагина (agy-mpm-core v4.2.1; проходит agy plugin validate . --strict)
 ├── hooks.json                                      # Хуки PreToolUse Deletion Shield и Stop /swarm (через ./scripts/mpm-py)
 ├── install.sh                                      # Установщик и переключатель (--lang, --python, --venv, --no-pin, --no-landscape, --status, --doctor, --migrate, --check-projects, --uninstall, --force)
 ├── LICENSE                                         # Лицензия MIT + атрибуция концепций claude-mpm
@@ -868,7 +868,7 @@ gemini-mpm/
 │   ├── mpm-git-guard.py                            # CLI-хелпер: snapshot, audit, restore, secret-scan
 │   ├── mpm-live-watch.py                           # Нулевой по токенам сессионный вотчдог ОС (коды 10..20, --checkpoint/--after-epoch, --deliverable)
 │   ├── wiki_sync_workflow.py                       # Фоновый 3-агентный воркфлоу kit-wiki-sync (Wiki Analyst pro)
-│   ├── mpm-bugreport.py                            # 2-шаговый упаковщик обезличенных баг-репортов (предпросмотр -> Worker / GitHub / буфер)
+│   ├── mpm-bugreport.py                            # 2-шаговый упаковщик обезличенных баг-репортов (предпросмотр -> безопасная анонимная отправка / GitHub / буфер)
 │   └── business_calc.py                            # Детерминированный бизнес/фин-калькулятор CLI (379 LOC: unit-economics, runway-pnl, tam-sam-som)
 ├── tests/                                          # Комплексный набор тестов (unittest, 232+ Python-тестов)
 │   ├── test_bugreport.py                           # Тесты редакции, валидации черновика, предпросмотра, CLI-доставки и контракта Worker
@@ -903,7 +903,7 @@ gemini-mpm/
 │   ├── kit-brainstorm/
 │   │   └── SKILL.md                                # /kit-brainstorm (Elephant Diverge -> Goldfish Fresh-Eyes -> Шлюз -> ADR/HSDF)
 │   ├── kit-bugreport/
-│   │   └── SKILL.md                                # /kit-bugreport (2-шаговый очищенный предпросмотр -> Worker / GitHub Issue / буфер)
+│   │   └── SKILL.md                                # /kit-bugreport (2-шаговый очищенный предпросмотр -> безопасная анонимная отправка / GitHub Issue / буфер)
 │   ├── kit-clients/
 │   │   ├── SKILL.md                                # /kit-clients (онбординг 30/60/90 с TTFV, Account Health, Save-Play, QBR, NDR, Scope-Guard)
 │   │   └── references/retention-and-qbr.md         # Шаблоны 30/60/90, Green/Yellow/Red Health, Save-Play, QBR и Change Order
@@ -933,7 +933,7 @@ gemini-mpm/
 │   ├── incident-verifier.md                        # Контекстно-изолированный верификатор Этапа 3 / Трека 6 (read-only + Hypothesis Ledger)
 │   └── security-auditor.md                         # Контекстно-изолированный аудитор OWASP/STRIDE/тенантов/секретов/цепочки поставок (read-only)
 ├── companions/
-│   ├── bugreport-worker/                           # Опциональный приёмник Cloudflare Worker для отправки очищенных отчётов в приватный GitHub-репо (ноль зашитых секретов)
+│   ├── bugreport-worker/                           # Опциональный self-hosted приёмник для безопасного анонимного приёма баг-репортов (ноль зашитых секретов)
 │   └── landscape/                                  # Встроенный read-only UI-сайдкар agy-mpm-landscape (0 внешних npm-зависимостей; авто-симлинк без --no-landscape)
 ├── extras/
 │   └── manual-rules-fallback/                      # Опциональный фоллбэк без скиллов (trigger: manual, @упоминания в IDE/App)
@@ -942,7 +942,7 @@ gemini-mpm/
 │       └── 92-playbook-architecture.md
 └── ru/                                             # Полная автономная русская редакция плагина (--lang ru)
     ├── README.md                                   # Краткий старт и гид по Python-рантайму русской редакции
-    ├── plugin.json                                 # Манифест RU-плагина (agy-mpm-core-ru v4.2.0; проходит agy plugin validate ru --strict)
+    ├── plugin.json                                 # Манифест RU-плагина (agy-mpm-core-ru v4.2.1; проходит agy plugin validate ru --strict)
     ├── hooks.json                                  # Хуки PreToolUse Deletion Shield (--lang ru) и Stop /swarm (swarm-stop-guard.py)
     ├── scripts -> ../scripts                       # Симлинк на общие скрипты (чистый Python stdlib и mpm-py)
     ├── assets/logo.svg
@@ -977,10 +977,10 @@ gemini-mpm/
 
 > **Политика Changelog**: в истории изменений фиксируются только **MAJOR (`X.0.0`)** и **MINOR (`x.Y.0`)** вехи по реальным git-тегам. Единичные багфиксы и **PATCH-релизы (`x.y.Z`, `Z > 0`)** в список не включаются.
 
-### `v4.2.0` — Упаковщик обезличенных баг-репортов (`/kit-bugreport`) и приёмник Cloudflare Worker
+### `v4.2.0` — Упаковщик безопасных анонимных баг-репортов (`/kit-bugreport`)
 - **Скилл и проактивное предложение с уведомлением о приватности (`skills/kit-bugreport/SKILL.md`, `rules/00-core-guardrails.md`, EN + RU)**: вызывается вручную через `/kit-bugreport` или проактивно только при подтверждённой первопричине внутри самого `gemini-mpm` (никогда для кода проекта пользователя), с явным предупреждением о редакции/анонимизации секретов, путей, имён проектов/клиентов, email, телефонов, IP, непубличных URL и сырых файлов и обязательном предпросмотре перед отправкой.
-- **2-шаговый упаковщик с подтверждением (`scripts/mpm-bugreport.py`)**: очищает минимальный структурный JSON в полный Markdown-предпросмотр (с оговоркой об остаточном риске) и блокирует внешнюю отправку, вызов `gh` и копирование в буфер без флага `--confirmed` после ревью пользователя. Поддерживает приватный Worker (`--send-worker --confirmed` через `AGY_MPM_BUGREPORT_URL`), предзаполненный публичный URL GitHub Issue (`--github-url`), `gh issue create` (`--gh-issue --confirmed`) и локальный файл / буфер обмена (`--copy --confirmed`).
-- **Приёмник Cloudflare Worker и шаблон публичного Issue (`companions/bugreport-worker/`, `.github/ISSUE_TEMPLATE/bug_report.yml`)**: добавлен опциональный self-hosted Cloudflare Worker для пересылки проверенных обезличенных отчётов в приватный GitHub-репозиторий (ноль зашитых секретов и ноль фиктивных задеплоенных URL) и структурированный шаблон формы GitHub Issue.
+- **2-шаговый упаковщик с подтверждением (`scripts/mpm-bugreport.py`)**: очищает минимальный структурный JSON в полный Markdown-предпросмотр (с оговоркой об остаточном риске) и блокирует внешнюю отправку, вызов `gh` и копирование в буфер без флага `--confirmed` после ревью пользователя. Поддерживает безопасную, шифрованную, анонимную отправку (`--send-worker --confirmed` через `AGY_MPM_BUGREPORT_URL`), предзаполненный публичный URL GitHub Issue (`--github-url`), `gh issue create` (`--gh-issue --confirmed`) и локальный файл / буфер обмена (`--copy --confirmed`).
+- **Безопасный приём и шаблон публичного Issue (`companions/bugreport-worker/`, `.github/ISSUE_TEMPLATE/bug_report.yml`)**: добавлен опциональный self-hosted приёмник проверенных обезличенных отчётов — ноль зашитых секретов — и структурированный шаблон формы GitHub Issue.
 
 ### `v4.1.0` — Встроенный компаньон `agy-mpm-landscape` и автоустановка
 - **Встроенный UI-сайдкар без внешних зависимостей ([`companions/landscape/`](companions/landscape/))**: поставляется read-only боковая панель `agy-mpm-landscape` (Node.js ESM + `sidecar_sdk`, ноль внешних npm-зависимостей), отслеживающая транскрипты `brain/` и деревья субагентов `.system_generated/swarm/` с самокалибрующимися диапазонными ETA по волнам и нулевым расходом токенов в чате.

@@ -45,12 +45,12 @@ Only **after** explicit user confirmation of the reviewed preview, run the singl
 
 | Channel | Command | When to Use |
 |---|---|---|
-| **Private Cloudflare Worker** | `<mpm-scripts>/mpm-py <mpm-scripts>/mpm-bugreport.py --input <scratch>/bugreport-draft.json --send-worker --confirmed` | Preferred private path when `AGY_MPM_BUGREPORT_URL` is configured in the user's environment (posts the anonymized payload to the maintainer's private sink instead of a public issue). |
+| **Secure anonymous submission** | `<mpm-scripts>/mpm-py <mpm-scripts>/mpm-bugreport.py --input <scratch>/bugreport-draft.json --send-worker --confirmed` | Preferred path: safely sends the anonymized report over encrypted HTTPS with zero sensitive data to the official intake endpoint (`https://gemini-mpm-bugreport-worker.icehive.workers.dev/v1/report`); set `AGY_MPM_BUGREPORT_URL` (or pass `--worker-url`) to override with a self-hosted endpoint. |
 | **Pre-filled Public GitHub Issue URL** | `<mpm-scripts>/mpm-py <mpm-scripts>/mpm-bugreport.py --input <scratch>/bugreport-draft.json --github-url` | Generates a pre-filled public GitHub Issue URL for manual review and submission in a browser (no automatic POST). |
 | **GitHub CLI Issue (`gh issue create`)** | `<mpm-scripts>/mpm-py <mpm-scripts>/mpm-bugreport.py --input <scratch>/bugreport-draft.json --gh-issue --confirmed` | Creates a public GitHub issue via authenticated `gh` CLI after explicit confirmation. |
 | **Clipboard / Local File** | `<mpm-scripts>/mpm-py <mpm-scripts>/mpm-bugreport.py --input <scratch>/bugreport-draft.json --out <scratch>/bugreport-preview.md --copy --confirmed` | Zero-network handoff: copies the redacted Markdown preview to clipboard (requires `--confirmed`; or keep `<scratch>/bugreport-preview.md` from Step 1). |
 
 > [!CAUTION]
-> - Never invent, guess, or hardcode a Worker URL; rely solely on `AGY_MPM_BUGREPORT_URL` configured by the user or maintainer.
+> - Never invent, guess, or hardcode any other intake URL; `--send-worker --confirmed` sends strictly to the official encrypted HTTPS intake endpoint (`https://gemini-mpm-bugreport-worker.icehive.workers.dev/v1/report`) by default, and `AGY_MPM_BUGREPORT_URL` (or `--worker-url`) overrides it for a self-hosted endpoint.
 > - Public fallback template lives in `.github/ISSUE_TEMPLATE/bug_report.yml` inside the `gemini-mpm` repository.
 > - Clean up or leave draft/preview strictly inside `<scratch>/` — never create report files in the user's repository root.

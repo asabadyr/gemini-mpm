@@ -45,12 +45,12 @@ description: "Упаковка обезличенного баг-репорта 
 
 | Канал | Команда | Когда использовать |
 |---|---|---|
-| **Приватный Cloudflare Worker** | `<mpm-scripts>/mpm-py <mpm-scripts>/mpm-bugreport.py --input <scratch>/bugreport-draft.json --send-worker --confirmed` | Предпочтительный приватный путь, когда в окружении задан `AGY_MPM_BUGREPORT_URL` (отправляет анонимизированный отчёт в приватный приёмник мейнтейнера вместо публичного issue). |
+| **Безопасная анонимная отправка** | `<mpm-scripts>/mpm-py <mpm-scripts>/mpm-bugreport.py --input <scratch>/bugreport-draft.json --send-worker --confirmed` | Предпочтительный путь: безопасно отправляет обезличенный отчёт по шифрованному HTTPS без чувствительных данных на официальный приёмник (`https://gemini-mpm-bugreport-worker.icehive.workers.dev/v1/report`); `AGY_MPM_BUGREPORT_URL` (или `--worker-url`) переопределяет адрес для self-hosted приёмника. |
 | **Предзаполненный URL публичного GitHub Issue** | `<mpm-scripts>/mpm-py <mpm-scripts>/mpm-bugreport.py --input <scratch>/bugreport-draft.json --github-url` | Формирует ссылку на публичный GitHub Issue для ручной проверки и отправки в браузере (без автоматического POST). |
 | **Создание Issue через GitHub CLI (`gh issue create`)** | `<mpm-scripts>/mpm-py <mpm-scripts>/mpm-bugreport.py --input <scratch>/bugreport-draft.json --gh-issue --confirmed` | Создаёт публичный GitHub Issue через авторизованный `gh` CLI после явного подтверждения. |
 | **Буфер обмена / локальный файл** | `<mpm-scripts>/mpm-py <mpm-scripts>/mpm-bugreport.py --input <scratch>/bugreport-draft.json --out <scratch>/bugreport-preview.md --copy --confirmed` | Передача без сети: копирует очищенный Markdown-предпросмотр в буфер обмена (требует `--confirmed`; либо оставляет `<scratch>/bugreport-preview.md` из Шага 1). |
 
 > [!CAUTION]
-> - Никогда не придумывай, не угадывай и не хардкодь URL Worker — используй только переменную `AGY_MPM_BUGREPORT_URL`, заданную пользователем или мейнтейнером.
+> - Никогда не придумывай, не угадывай и не хардкодь никакой другой адрес приёмника — `--send-worker --confirmed` по умолчанию безопасно отправляет по шифрованному HTTPS только на официальный приёмник (`https://gemini-mpm-bugreport-worker.icehive.workers.dev/v1/report`), а `AGY_MPM_BUGREPORT_URL` (или `--worker-url`) переопределяет его для self-hosted приёмника.
 > - Публичный шаблон-фоллбэк находится в `.github/ISSUE_TEMPLATE/bug_report.yml` в репозитории `gemini-mpm`.
 > - Храни черновик и предпросмотр строго в `<scratch>/` — никогда не создавай файлы отчётов в корне репозитория пользователя.

@@ -27,7 +27,7 @@ body:
         - "skills (/kit-*)"
         - "agents (read-only critics)"
         - "companions / agy-mpm-landscape"
-        - "companions / bugreport-worker"
+        - "bugreport / feedback intake"
         - "install.sh / packaging"
         - "other"
     validations:

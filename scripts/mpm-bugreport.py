@@ -2,6 +2,7 @@
 """Stdlib-only anonymized bug-report packer and delivery CLI for AGY MPM Kit."""
 
 import argparse
+import importlib
 import ipaddress
 import json
 import os
@@ -27,6 +28,7 @@ from guard_common import SECRET_PATTERNS  # noqa: E402
 DISCLAIMER = "Automated redaction removes known patterns but cannot guarantee 100% anonymization — please review before sending."
 GITHUB_REPO = "asabadyr/gemini-mpm"
 GITHUB_ISSUE_URL = f"https://github.com/{GITHUB_REPO}/issues/new"
+DEFAULT_WORKER_URL = "https://gemini-mpm-bugreport-worker.icehive.workers.dev/v1/report"
 MAX_JSON_BYTES = 61440
 MAX_WORKER_BYTES = 65536
 MAX_DRAFT_BYTES = 2 * 1024 * 1024
@@ -35,10 +37,7 @@ MAX_GH_BODY_CHARS = 5800
 MAX_GH_URL_CHARS = 7800
 TRUNC_SUFFIX = "... [truncated]"
 GH_TRUNC_NOTE = "\n\n[Truncated for GitHub URL length limit; attach full redacted report.]"
-GENERIC_CWD_NAMES = frozenset({
-    "app", "bin", "build", "code", "dev", "dist", "docs", "etc", "home", "lib", "main", "opt", "project",
-    "projects", "repo", "root", "scripts", "src", "test", "tests", "tmp", "users", "usr", "var", "work", "workspace",
-})
+GENERIC_CWD_NAMES = frozenset({"app", "bin", "build", "code", "dev", "dist", "docs", "etc", "home", "lib", "main", "opt", "project", "projects", "repo", "root", "scripts", "src", "test", "tests", "tmp", "users", "usr", "var", "work", "workspace"})
 FIELD_CAPS: Dict[str, int] = {"title": 160, "component": 64, "error_code": 64, "summary": 4000, "expected": 2000, "actual": 2000, "structural_trace": 12000, "user_note": 2000}
 REQUIRED_FIELDS = ("component", "title", "summary")
 OPTIONAL_STR_FIELDS = ("expected", "actual", "error_code", "structural_trace", "user_note")
@@ -53,23 +52,13 @@ _TOKEN_BODY = (
     r"|glpat-[A-Za-z0-9_-]{12,}|(?:hf|r8)_[A-Za-z0-9]{16,}|\d{8,12}:AA[A-Za-z0-9_-]{30,}"
     r"|ey(?:J|Ai)[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]*)"
 )
-_BEARER_BASIC_BODY = (
-    r"(?:Bearer\s+[A-Za-z0-9._~+/=-]{12,}"
-    r"|Basic\s+(?=[A-Za-z0-9+/=]{12,4096}(?![A-Za-z0-9+/=]))(?=[A-Za-z]*[0-9+/=])[A-Za-z0-9+/=]{12,4096})"
-)
+_BEARER_BASIC_BODY = r"(?:Bearer\s+[A-Za-z0-9._~+/=-]{12,}|Basic\s+(?=[A-Za-z0-9+/=]{12,4096}(?![A-Za-z0-9+/=]))(?=[A-Za-z]*[0-9+/=])[A-Za-z0-9+/=]{12,4096})"
 _PEM_BLOCK_RE = re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?-----END [A-Z0-9 ]*PRIVATE KEY-----", re.DOTALL)
 _PEM_OPEN_RE = re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[^\n]*(?:\n(?![ \t]*$)[^\n]*)*")
 _SECRET_PREFIX_RE = re.compile(_LEAD + _TOKEN_BODY)
-_AUTH_HDR_RE = re.compile(
-    r"(?i)" + _HDR_LEAD + r"(?P<k>[\"']?(?:(?:proxy-)?authorization|(?:set-)?cookie)[\"']?\s*[:=]\s*)"
-    r"(?:\"(?P<dq>(?:\\.|[^\"\\\r\n])*)\"|'(?P<sq>(?:\\.|[^'\\\r\n])*)'|(?P<uv>[^\r\n]+))"
-)
+_AUTH_HDR_RE = re.compile(r"(?i)" + _HDR_LEAD + r"(?P<k>[\"']?(?:(?:proxy-)?authorization|(?:set-)?cookie)[\"']?\s*[:=]\s*)(?:\"(?P<dq>(?:\\.|[^\"\\\r\n])*)\"|'(?P<sq>(?:\\.|[^'\\\r\n])*)'|(?P<uv>[^\r\n]+))")
 _BEARER_BASIC_RE = re.compile(_LEAD + _BEARER_BASIC_BODY)
-_ASSIGN_RE = re.compile(
-    r"(?i)" + _HDR_LEAD + r"(?P<k>[\"']?[A-Za-z0-9_-]{0,64}"
-    r"(?:api[_-]?key|secret[_-]?access[_-]?key|access[_-]?key|client[_-]?secret|secret|token|password|passwd)"
-    r"[\"']?\s*[:=]\s*)(?:\"(?P<dq>(?:\\.|[^\"\\\r\n])*)\"|'(?P<sq>(?:\\.|[^'\\\r\n])*)'|(?P<uv>[^\s\"',;}{)\]]+))"
-)
+_ASSIGN_RE = re.compile(r"(?i)" + _HDR_LEAD + r"(?P<k>[\"']?[A-Za-z0-9_-]{0,64}(?:api[_-]?key|secret[_-]?access[_-]?key|access[_-]?key|client[_-]?secret|secret|token|password|passwd)[\"']?\s*[:=]\s*)(?:\"(?P<dq>(?:\\.|[^\"\\\r\n])*)\"|'(?P<sq>(?:\\.|[^'\\\r\n])*)'|(?P<uv>[^\s\"',;}{)\]]+))")
 _HOME_POSIX_RE = re.compile(r"/(?:Users|home)/[^/\s\"'`,;:)\]]+")
 _HOME_WIN_RE = re.compile(r"[A-Za-z]:[\\/]Users[\\/][^\\/\s\"'`,;:)\]]+")
 _URL_RE = re.compile(r"(?:https?|wss?|s?ftp|ssh|postgres(?:ql)?|mysql|redis|mongodb(?:\+srv)?)://[^\s\"'<>]+", re.IGNORECASE)
@@ -77,21 +66,11 @@ _EMAIL_RE = re.compile(r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@(?:[A-Za-z0-9-]+
 _IPV4_RE = re.compile(r"\b(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\b")
 _IPV6_RE = re.compile(r"(?<![A-Za-z0-9:])([0-9A-Fa-f:]{2,39}(?:%[A-Za-z0-9._-]+)?)(?![A-Za-z0-9:])")
 _UUID_RE = re.compile(r"(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b")
-_PHONE_INTL_RE = re.compile(
-    r"(?<!\w)\+\d{1,3}(?:[\s.-]?\(\d{1,4}\)[\s.-]?\d{2,4}[\s.-]?\d{2,4}(?:[\s.-]\d{2})?"
-    r"|[\s.-]\d{1,4}[\s.-]\d{2,6}(?:[\s.-]\d{2,4})?(?:[\s.-]\d{2})?|\d{7,14})(?!\w)"
-)
+_PHONE_INTL_RE = re.compile(r"(?<!\w)\+\d{1,3}(?:[\s.-]?\(\d{1,4}\)[\s.-]?\d{2,4}[\s.-]?\d{2,4}(?:[\s.-]\d{2})?|[\s.-]\d{1,4}[\s.-]\d{2,6}(?:[\s.-]\d{2,4})?(?:[\s.-]\d{2})?|\d{7,14})(?!\w)")
 _PHONE_NA_RE = re.compile(r"(?<!\w)(?:\(\d{3}\)[\s.-]?\d{3}[\s.-]\d{4}|\d{3}[\s.-]\d{3}[\s.-]\d{4})(?!\w)")
 _CTRL_LINE_RE = re.compile(r"[\r\n]+")
-_AUTH_SCAN_RE = re.compile(
-    r"(?i)" + _HDR_LEAD + r"(?:(?:proxy-)?authorization|(?:set-)?cookie)(?:\\?[\"'])?\s*[:=]\s*"
-    r"(?:\\?[\"'](?!<REDACTED:|(?:none|null|true|false|redacted)(?:\\?[\"']|\s*[,;}]|$))[^\s\"',;\\]+"
-    r"|(?!(?:\\?[\"'])|<REDACTED:|(?:none|null|true|false|redacted)(?:\s*[,;}]|$))[^\s\"',;]+)"
-)
-ALL_SECRET_PATTERNS: List[Tuple[str, Pattern[str]]] = [
-    (lbl, re.compile(_LEAD + pat.pattern[2:], pat.flags) if pat.pattern.startswith(r"\b") else pat)
-    for lbl, pat in SECRET_PATTERNS
-] + [("Token Prefix", _SECRET_PREFIX_RE), ("Bearer/Basic Credential", _BEARER_BASIC_RE), ("Auth/Cookie Header", _AUTH_SCAN_RE)]
+_AUTH_SCAN_RE = re.compile(r"(?i)" + _HDR_LEAD + r"(?:(?:proxy-)?authorization|(?:set-)?cookie)(?:\\?[\"'])?\s*[:=]\s*(?:\\?[\"'](?!<REDACTED:|(?:none|null|true|false|redacted)(?:\\?[\"']|\s*[,;}]|$))[^\s\"',;\\]+|(?!(?:\\?[\"'])|<REDACTED:|(?:none|null|true|false|redacted)(?:\s*[,;}]|$))[^\s\"',;]+)")
+ALL_SECRET_PATTERNS: List[Tuple[str, Pattern[str]]] = [(lbl, re.compile(_LEAD + pat.pattern[2:], pat.flags) if pat.pattern.startswith(r"\b") else pat) for lbl, pat in SECRET_PATTERNS] + [("Token Prefix", _SECRET_PREFIX_RE), ("Bearer/Basic Credential", _BEARER_BASIC_RE), ("Auth/Cookie Header", _AUTH_SCAN_RE)]
 
 def create_redact_context(redact_terms: Optional[Sequence[str]] = None, cwd_basename: Optional[str] = None) -> Dict[str, Any]:
     """Create a deterministic redaction context shared across all report fields."""
@@ -103,7 +82,6 @@ def create_redact_context(redact_terms: Optional[Sequence[str]] = None, cwd_base
     terms = [t for t in raw if not (t.lower() in seen or seen.add(t.lower()))]
     terms.sort(key=lambda s: (-len(s), s.lower()))
     return {"uuids": {}, "projects": {}, "terms": terms}
-
 
 def _redact_assignment(match: Match[str]) -> str:
     dq, sq = match.group("dq"), match.group("sq")
@@ -273,8 +251,8 @@ def collect_environment(edition: str, plugin_root: Path) -> Dict[str, Any]:
     os_label = f"{sys_name} {rel_match.group(1) if rel_match else platform.machine()}"
     node_ver = _detect_node_version()
     return {
-        "schema_version": 1, "plugin_version": _cap_str(plugin_version, 32), "edition": edition,
-        "os": _cap_str(os_label.strip(), 80), "hooks_active": [_cap_str(h, 64) for h in hooks_active[:20]],
+        "schema_version": 1, "plugin_version": _cap_str(plugin_version, 32), "edition": edition, "os": _cap_str(os_label.strip(), 80),
+        "hooks_active": [_cap_str(h, 64) for h in hooks_active[:20]],
         "python_version": _cap_str(f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}", 32),
         "node_version": _cap_str(node_ver, 32) if node_ver else None,
     }
@@ -366,20 +344,20 @@ class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
 
 def _validate_worker_url(url: str) -> Optional[str]:
     if not url:
-        return "Worker URL not configured (pass --worker-url or set AGY_MPM_BUGREPORT_URL)."
+        return "Intake URL not configured (pass --worker-url or set AGY_MPM_BUGREPORT_URL)."
     if url != url.strip() or any(ord(ch) < 32 or ord(ch) == 127 for ch in url):
-        return "Worker URL must not contain leading/trailing whitespace or control characters."
+        return "Intake URL must not contain leading/trailing whitespace or control characters."
     try:
         parsed = urllib.parse.urlsplit(url)
         _ = parsed.port
     except ValueError:
-        return "Worker URL is malformed."
+        return "Intake URL is malformed."
     host, scheme = (parsed.hostname or "").lower(), parsed.scheme.lower()
     if parsed.username or parsed.password or not host:
-        return "Worker URL must not contain credentials and must include a valid host."
+        return "Intake URL must not contain credentials and must include a valid host."
     if scheme == "https" or (scheme == "http" and host in ("127.0.0.1", "localhost")):
         return None
-    return "Worker URL must use https:// (http:// allowed only for 127.0.0.1 or localhost)."
+    return "Intake URL must use https:// (http:// allowed only for 127.0.0.1 or localhost)."
 
 def _safe_http_error_msg(exc: urllib.error.HTTPError) -> str:
     try:
@@ -391,19 +369,37 @@ def _safe_http_error_msg(exc: urllib.error.HTTPError) -> str:
         pass
     return f"HTTP {exc.code}: {exc.reason}"
 
+def _make_ssl_context() -> ssl.SSLContext:
+    """Create a strict TLS context, loading a system CA bundle when the default store is empty."""
+    ctx = ssl.create_default_context()
+    if ctx.verify_mode != ssl.CERT_REQUIRED or not ctx.check_hostname:
+        raise ssl.SSLError("TLS verification must remain enabled.")
+    if ctx.cert_store_stats().get("x509_ca", 0) == 0:
+        cands: List[str] = []
+        try:
+            cands.append(str(importlib.import_module("certifi").where()))
+        except (ImportError, OSError, ValueError, AttributeError):
+            pass
+        for cafile in cands + ["/etc/ssl/cert.pem", "/etc/ssl/certs/ca-certificates.crt"]:
+            if cafile and os.path.isfile(cafile):
+                try:
+                    ctx.load_verify_locations(cafile=cafile); break
+                except (OSError, ssl.SSLError):
+                    continue
+    if ctx.verify_mode != ssl.CERT_REQUIRED or not ctx.check_hostname:
+        raise ssl.SSLError("TLS verification must remain enabled.")
+    return ctx
+
 def send_to_worker(url: str, body: bytes, plugin_version: str) -> Tuple[int, Dict[str, Any]]:
-    """POST redacted JSON to CF Worker endpoint without redirects or retries."""
+    """POST redacted JSON to the secure anonymous intake endpoint without redirects or retries."""
     err = _validate_worker_url(url) or ("Payload exceeds 64 KiB." if len(body) > MAX_WORKER_BYTES else None)
     if err:
         return 1, {"ok": False, "status": None, "reportId": None, "delivered": False, "error": err}
-    req = urllib.request.Request(url, data=body, method="POST", headers={
-        "Content-Type": "application/json", "X-Report-Client": "gemini-mpm",
-        "User-Agent": f"gemini-mpm-bugreport/{plugin_version}",
-    })
+    req = urllib.request.Request(url, data=body, method="POST", headers={"Content-Type": "application/json", "X-Report-Client": "gemini-mpm", "User-Agent": f"gemini-mpm-bugreport/{plugin_version}"})
     handlers: List[Any] = [_NoRedirectHandler()]
-    if urllib.parse.urlsplit(url).scheme.lower() == "https":
-        handlers.append(urllib.request.HTTPSHandler(context=ssl.create_default_context()))
     try:
+        if urllib.parse.urlsplit(url).scheme.lower() == "https":
+            handlers.append(urllib.request.HTTPSHandler(context=_make_ssl_context()))
         with urllib.request.build_opener(*handlers).open(req, timeout=15) as resp:
             status = getattr(resp, "status", resp.getcode())
             data = json.loads(resp.read(4096).decode("utf-8", errors="replace") or "{}")
@@ -446,8 +442,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--json-out", help="Write redacted JSON payload to this path.")
     p.add_argument("--format", choices=("md", "json"), default="md", help="Stdout preview format.")
     p.add_argument("--confirmed", action="store_true", help="Confirm outbound delivery/gh/clipboard action.")
-    p.add_argument("--send-worker", action="store_true", help="POST redacted JSON to CF Worker.")
-    p.add_argument("--worker-url", help="Override AGY_MPM_BUGREPORT_URL for --send-worker.")
+    p.add_argument("--send-worker", action="store_true", help="POST redacted JSON to the secure anonymous intake endpoint.")
+    p.add_argument("--worker-url", help="Override default secure anonymous intake endpoint / AGY_MPM_BUGREPORT_URL for --send-worker.")
     p.add_argument("--github-url", action="store_true", help="Print safe URL-encoded GitHub issue URL.")
     p.add_argument("--gh-issue", action="store_true", help="Create GitHub issue via gh CLI.")
     p.add_argument("--copy", action="store_true", help="Copy Markdown preview to clipboard.")
@@ -461,7 +457,7 @@ def _execute_actions(args: argparse.Namespace, payload: Dict[str, Any], markdown
     for path, content in ((args.out, markdown), (args.json_out, serialized + "\n")):
         if path:
             Path(path).parent.mkdir(parents=True, exist_ok=True); Path(path).write_text(content, encoding="utf-8")
-    url = args.worker_url if args.worker_url is not None else os.environ.get("AGY_MPM_BUGREPORT_URL", "")
+    url = args.worker_url if args.worker_url is not None else (os.environ.get("AGY_MPM_BUGREPORT_URL", "").strip() or DEFAULT_WORKER_URL)
     plan: List[Tuple[bool, Callable[[], int]]] = [
         (args.copy, lambda: _emit_status(*copy_to_clipboard(markdown))),
         (args.gh_issue, lambda: _emit_status(*create_gh_issue(_inline_md(payload["title"]), markdown))),

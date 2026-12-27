@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import urllib.parse
 
 REPO_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 HOOKS_JSON = os.path.join(REPO_DIR, "hooks.json")
@@ -7102,7 +7103,26 @@ class TestV410BundledLandscapeContract(unittest.TestCase):
 class TestV420BugReportContract(unittest.TestCase):
     """Verify v4.2.0 /kit-bugreport skill, rules/00 pointers, issue template, packer/worker structure, caps & sterility."""
 
-    FAKE_WORKER_URL_RE = re.compile(r"https://[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev\b", re.IGNORECASE)
+    WORKER_URL_RE = re.compile(r"https?://[^\s\"'`<>()\[\],;]*\.workers\.dev[^\s\"'`<>()\[\],;]*", re.IGNORECASE)
+    OFFICIAL_WORKER_HOST = "gemini-mpm-bugreport-worker.icehive.workers.dev"
+
+    def _assert_only_official_worker_urls(self, text, path):
+        for match in self.WORKER_URL_RE.finditer(text):
+            raw_url = match.group(0)
+            try:
+                parsed = urllib.parse.urlsplit(raw_url)
+                port = parsed.port
+            except ValueError as exc:
+                self.fail(f"Malformed workers.dev URL '{raw_url}' in {path}: {exc}")
+            self.assertEqual(parsed.scheme.lower(), "https", f"Non-https workers.dev URL '{raw_url}' in {path}")
+            self.assertIsNone(parsed.username, f"Userinfo in workers.dev URL '{raw_url}' in {path}")
+            self.assertIsNone(parsed.password, f"Password in workers.dev URL '{raw_url}' in {path}")
+            self.assertIsNone(port, f"Custom port in workers.dev URL '{raw_url}' in {path}")
+            self.assertEqual(
+                (parsed.hostname or "").lower(),
+                self.OFFICIAL_WORKER_HOST,
+                f"Unauthorized/fake workers.dev URL '{raw_url}' found in {path}",
+            )
 
     def _read(self, *parts):
         path = os.path.join(REPO_DIR, *parts)
@@ -7139,7 +7159,7 @@ class TestV420BugReportContract(unittest.TestCase):
                 re.search(r"`trace`|[\"']trace[\"']", skill_src),
                 f"Bare draft JSON key 'trace' found in {skill_path}; use 'structural_trace'",
             )
-            self.assertIsNone(self.FAKE_WORKER_URL_RE.search(skill_src), f"Fake workers.dev URL found in {skill_path}")
+            self._assert_only_official_worker_urls(skill_src, skill_path)
 
             r00_path, r00_src = self._read(*prefix, "rules", "00-core-guardrails.md")
             for tok in ("/kit-bugreport", "gemini-mpm", "Landscape"):
@@ -7163,7 +7183,19 @@ class TestV420BugReportContract(unittest.TestCase):
             "100%",
         ):
             self.assertIn(tok, tpl_src, f"Missing '{tok}' in {tpl_path}")
-        self.assertIsNone(self.FAKE_WORKER_URL_RE.search(tpl_src), f"Fake workers.dev URL found in {tpl_path}")
+        self.assertIsNone(self.WORKER_URL_RE.search(tpl_src), f"Fake workers.dev URL found in {tpl_path}")
+
+        for spoof in (
+            f"https://{self.OFFICIAL_WORKER_HOST}.evil.com/v1/report",
+            f"https://{self.OFFICIAL_WORKER_HOST}-evil.com/v1/report",
+            f"https://{self.OFFICIAL_WORKER_HOST}@evil.com/v1/report",
+            f"https://{self.OFFICIAL_WORKER_HOST}:8443/v1/report",
+            f"https://evil.{self.OFFICIAL_WORKER_HOST}/v1/report",
+            "https://a.b.c.workers.dev/v1/report",
+            "http://evil.icehive.workers.dev/v1/report",
+        ):
+            with self.assertRaises(AssertionError, msg=f"Expected rejection for spoof: {spoof}"):
+                self._assert_only_official_worker_urls(spoof, "<spoof-vector>")
 
         for rdir in (os.path.join(REPO_DIR, "rules"), os.path.join(REPO_DIR, "ru", "rules")):
             for fname in sorted(os.listdir(rdir)):
@@ -7227,10 +7259,17 @@ class TestV420BugReportContract(unittest.TestCase):
         )
         self.assertEqual(scan_proc.returncode, 0, f"secret-scan failed: {scan_proc.stdout}\n{scan_proc.stderr}")
 
+        with open(packer_path, "r", encoding="utf-8") as f:
+            self._assert_only_official_worker_urls(f.read(), packer_path)
+
+        worker_file_set = set(worker_files)
         for doc_path in (*release_docs, *worker_files):
             with open(doc_path, "r", encoding="utf-8") as f:
                 doc_text = f.read()
-            self.assertIsNone(self.FAKE_WORKER_URL_RE.search(doc_text), f"Fake workers.dev URL found in {doc_path}")
+            if doc_path in worker_file_set or doc_path.endswith(os.path.join("ISSUE_TEMPLATE", "bug_report.yml")):
+                self.assertIsNone(self.WORKER_URL_RE.search(doc_text), f"Live/fake workers.dev URL found in {doc_path}")
+            else:
+                self._assert_only_official_worker_urls(doc_text, doc_path)
 
         for doc_path in (*release_docs, *non_test_worker_files):
             with open(doc_path, "r", encoding="utf-8") as f:
