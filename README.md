@@ -6,7 +6,7 @@
 
 **[🇬🇧 English](README.md) | [🇷🇺 Русский](README.ru.md)**
 
-`v4.3.0` · **MIT License** · **Native PreToolUse + Stop Hooks & 0 Daemon Overhead** · **`~7.5K` Startup Tokens (`~37.4%` Budget)** · **EN + RU Editions**
+`v4.4.0` · **MIT License** · **Native PreToolUse + Stop Hooks & 0 Daemon Overhead** · **`~7.5K` Startup Tokens (`~37.4%` Budget)** · **EN + RU Editions**
 
 ---
 
@@ -843,7 +843,7 @@ gemini-mpm/
 │   └── ISSUE_TEMPLATE/
 │       └── bug_report.yml                          # Structured public GitHub Issue Form fallback for /kit-bugreport
 ├── pyproject.toml                                  # Python packaging & tool metadata (Python >=3.8, optional dev extras)
-├── plugin.json                                     # EN plugin manifest (agy-mpm-core v4.3.0; passes agy plugin validate . --strict)
+├── plugin.json                                     # EN plugin manifest (agy-mpm-core v4.4.0; passes agy plugin validate . --strict)
 ├── hooks.json                                      # PreToolUse Deletion Shield & Stop /swarm coordinator hooks (via ./scripts/mpm-py)
 ├── install.sh                                      # Safe installer & switcher (--lang, --python, --venv, --no-pin, --no-landscape, --status, --doctor, --migrate, --check-projects, --uninstall, --force)
 ├── LICENSE                                         # MIT License + claude-mpm conceptual attribution
@@ -863,7 +863,7 @@ gemini-mpm/
 │   ├── destructive-cmd-guard.py                    # PreToolUse hook script (hard-deny destructive git/rm, heredoc guard, AST python, force-ask)
 │   ├── stop_guard_checks.py                        # Visible Self-Check & dangling-question Stop-hook analyzers
 │   ├── swarm-stop-guard.py                         # Stop hook script (/swarm coordinator stalls, Visible Self-Check, dangling_question)
-│   ├── mpm-git-guard.py                            # CLI helper: snapshot, audit, restore, secret-scan
+│   ├── mpm-git-guard.py                            # CLI helper: snapshot, audit, restore, secret-scan, review-trailer, review-config, review-log
 │   ├── watch_helpers.py                            # Transcript JSON arg decoder, error classifier (--max-errors 3), LOC & checkpoint helpers
 │   ├── watch_transcript_io.py                      # Per-line JSONL offsets, transcript_full.jsonl reader & noise filters
 │   ├── mpm-live-watch.py                           # Zero-token continuous OS monitor (codes 10..20, --checkpoint, ~1–2s Wakeup)
@@ -942,7 +942,7 @@ gemini-mpm/
 │       └── 92-playbook-architecture.md
 └── ru/                                             # Complete standalone Russian plugin edition (--lang ru)
     ├── README.md                                   # Russian edition quickstart & Python runtime guide
-    ├── plugin.json                                 # RU plugin manifest (agy-mpm-core-ru v4.3.0; passes agy plugin validate ru --strict)
+    ├── plugin.json                                 # RU plugin manifest (agy-mpm-core-ru v4.4.0; passes agy plugin validate ru --strict)
     ├── hooks.json                                  # RU PreToolUse Deletion Shield (--lang ru) & Stop /swarm hooks
     ├── scripts -> ../scripts                       # Symlink to shared scripts (pure Python stdlib guards & mpm-py)
     ├── assets/logo.svg
@@ -976,6 +976,11 @@ gemini-mpm/
 ## 10. Changelog
 
 > **Changelog Policy**: This Changelog records **MAJOR (`X.0.0`)** and **MINOR (`x.Y.0`)** milestones from tagged releases only. Single bugfixes and **PATCH (`x.y.Z`, `Z > 0`)** releases are excluded.
+
+### `v4.4.0` — Per-Project Trailer Opt-In & Always-On Local Review Log (`review-config`, `review-log`)
+- **Per-Project Opt-In (`scripts/mpm-git-guard.py review-config`)**: Reads and atomically persists `.agents/mpm-config.json` (`review_trailers_in_commit: null | true | false`, states `unset | on | off`), preserving existing dict keys, rejecting malformed/non-dict/non-bool values and symlink escapes, and reporting `audit_gitignored` + `gitignore_hint` without mutating `.gitignore`.
+- **Always-On Local Audit Log (`scripts/mpm-git-guard.py review-log`)**: Appends sanitized single-line reviewer-only JSONL records to `.agents/audit/review-log.jsonl` (gitignored) regardless of commit trailer opt-in, and supports `--query` filtering (`--commit` prefix, normalized `--role`, `--limit`, newest-first, explicit `corrupt_lines` count). Reuses reviewer allowlisting, deduplication, and secret scanning with zero maker/worker metadata.
+- **Ask-Once Governance & Tests (`rules/00`, `rules/02` EN + RU, `tests/test_review_trailer.py`, `tests/test_guards.py`)**: Prompts once per project when `unset` before the first commit/PR/merge and persists the choice while always logging locally; adds unit, symlink-escape, filter, and contract/byte-cap coverage.
 
 ### `v4.3.0` — Reviewer-Only Audit Trailers (`mpm-git-guard.py review-trailer`)
 - **Pure-Stdlib `review-trailer` CLI (`scripts/mpm-git-guard.py`)**: Validates and emits sanitized RFC-822/Git reviewer-only trailers (`Reviewed-By-Model: <role> | <model> (<effort>)`, `Review-Verdict: APPROVE`, optional `Review-Round: <N>`) in `text` or `json` (`trailers` + `git_args`) format, with strict reviewer role allowlisting, order-preserving deduplication, control-char/pipe/length checks, `--round` (`1..99`), and `SECRET_PATTERNS` scanning.

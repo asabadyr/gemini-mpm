@@ -7359,7 +7359,7 @@ class TestV420BugReportContract(unittest.TestCase):
 
 
 class TestV430ReviewTrailersContract(unittest.TestCase):
-    """Verify v4.3.0 reviewer-only audit trailer rules, byte caps, and version consistency."""
+    """Verify v4.4.0 reviewer-only trailer opt-in, local audit log rules, byte caps, and version parity."""
 
     def _read(self, *parts):
         path = os.path.join(REPO_DIR, *parts)
@@ -7371,9 +7371,21 @@ class TestV430ReviewTrailersContract(unittest.TestCase):
         for prefix in ((), ("ru",)):
             ban_tok = "maker/исполнителя" if prefix else "maker/implementer"
             never_tok = "НИКОГДА" if prefix else "NEVER"
+            ask_tok = "спроси" if prefix else "ask the user once"
             for rel_rule in ("00-core-guardrails.md", "02-code-debug-and-critic.md"):
                 path, src = self._read(*prefix, "rules", rel_rule)
-                for tok in ("Reviewed-By-Model", "Review-Verdict", "review-trailer", ban_tok, never_tok):
+                for tok in (
+                    "Reviewed-By-Model",
+                    "Review-Verdict",
+                    "review-trailer",
+                    "review-config",
+                    "review-log",
+                    ".agents/mpm-config.json",
+                    ".agents/audit/review-log.jsonl",
+                    ask_tok,
+                    ban_tok,
+                    never_tok,
+                ):
                     self.assertIn(tok, src, f"Missing '{tok}' in {path}")
         for rdir in (os.path.join(REPO_DIR, "rules"), os.path.join(REPO_DIR, "ru", "rules")):
             for fname in sorted(os.listdir(rdir)):
@@ -7385,15 +7397,20 @@ class TestV430ReviewTrailersContract(unittest.TestCase):
                         self.assertLessEqual(size_b, 18500, f"EN 01-orchestration.md exceeds 18,500 B ({size_b})")
 
     def test_v430_version_and_changelog_parity(self):
+        expected = "4.4.0"
         for manifest in (("plugin.json",), ("ru", "plugin.json")):
             path, src = self._read(*manifest)
-            self.assertEqual(json.loads(src).get("version"), "4.3.0", path)
+            self.assertEqual(json.loads(src).get("version"), expected, path)
         _, pyproject = self._read("pyproject.toml")
-        self.assertIn('version = "4.3.0"', pyproject)
-        for rel in (("install.sh",), ("README.md",), ("README.ru.md",), ("ru", "README.md")):
+        self.assertIn(f'version = "{expected}"', pyproject)
+        install_path, install_src = self._read("install.sh")
+        self.assertIn(f"v{expected}", install_src, install_path)
+        self.assertNotIn("v4.3.0", install_src, f"Stale v4.3.0 found in {install_path}")
+        for rel in (("README.md",), ("README.ru.md",), ("ru", "README.md")):
             path, src = self._read(*rel)
-            self.assertIn("v4.3.0", src, path)
+            self.assertIn(f"v{expected}", src, path)
             self.assertNotIn("v4.2.2", src, f"Stale v4.2.2 found in {path}")
+            self.assertLess(src.index(f"### `v{expected}`"), src.index("### `v4.3.0`"), path)
 
 
 if __name__ == "__main__":

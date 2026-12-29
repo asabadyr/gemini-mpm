@@ -6,7 +6,7 @@
 
 **[🇬🇧 English](README.md) | [🇷🇺 Русский](README.ru.md)**
 
-`v4.3.0` · **Лицензия MIT** · **Нативные PreToolUse + Stop хуки и 0 строк внешних CLI-обёрток** · **Стартовый бюджет `~7.5K` токенов Ур. 1 (`~37.4%` лимита `20K`)** · **Редакции EN + RU**
+`v4.4.0` · **Лицензия MIT** · **Нативные PreToolUse + Stop хуки и 0 строк внешних CLI-обёрток** · **Стартовый бюджет `~7.5K` токенов Ур. 1 (`~37.4%` лимита `20K`)** · **Редакции EN + RU**
 
 ---
 
@@ -843,7 +843,7 @@ gemini-mpm/
 │   └── ISSUE_TEMPLATE/
 │       └── bug_report.yml                          # Структурированный шаблон публичного GitHub Issue Form для /kit-bugreport
 ├── pyproject.toml                                  # Метаданные пакета Python (Python >=3.8, опциональные dev-зависимости)
-├── plugin.json                                     # Манифест EN-плагина (agy-mpm-core v4.3.0; проходит agy plugin validate . --strict)
+├── plugin.json                                     # Манифест EN-плагина (agy-mpm-core v4.4.0; проходит agy plugin validate . --strict)
 ├── hooks.json                                      # Хуки PreToolUse Deletion Shield и Stop /swarm (через ./scripts/mpm-py)
 ├── install.sh                                      # Установщик и переключатель (--lang, --python, --venv, --no-pin, --no-landscape, --status, --doctor, --migrate, --check-projects, --uninstall, --force)
 ├── LICENSE                                         # Лицензия MIT + атрибуция концепций claude-mpm
@@ -865,7 +865,7 @@ gemini-mpm/
 │   ├── destructive-cmd-guard.py                    # Скрипт хука PreToolUse (жёсткий отказ destructive git/rm, AST-Python, force-ask, безопасный mktemp -d)
 │   ├── stop_guard_checks.py                        # Анализаторы Visible Self-Check и dangling_question для Stop-хука
 │   ├── swarm-stop-guard.py                         # Скрипт хука Stop (/swarm зависания координатора, Visible Self-Check, dangling_question)
-│   ├── mpm-git-guard.py                            # CLI-хелпер: snapshot, audit, restore, secret-scan
+│   ├── mpm-git-guard.py                            # CLI-хелпер: snapshot, audit, restore, secret-scan, review-trailer, review-config, review-log
 │   ├── mpm-live-watch.py                           # Нулевой по токенам сессионный вотчдог ОС (коды 10..20, --checkpoint/--after-epoch, --deliverable)
 │   ├── wiki_sync_workflow.py                       # Фоновый 3-агентный воркфлоу kit-wiki-sync (Wiki Analyst pro)
 │   ├── mpm-bugreport.py                            # 2-шаговый упаковщик обезличенных баг-репортов (предпросмотр -> безопасная анонимная отправка / GitHub / буфер)
@@ -942,7 +942,7 @@ gemini-mpm/
 │       └── 92-playbook-architecture.md
 └── ru/                                             # Полная автономная русская редакция плагина (--lang ru)
     ├── README.md                                   # Краткий старт и гид по Python-рантайму русской редакции
-    ├── plugin.json                                 # Манифест RU-плагина (agy-mpm-core-ru v4.3.0; проходит agy plugin validate ru --strict)
+    ├── plugin.json                                 # Манифест RU-плагина (agy-mpm-core-ru v4.4.0; проходит agy plugin validate ru --strict)
     ├── hooks.json                                  # Хуки PreToolUse Deletion Shield (--lang ru) и Stop /swarm (swarm-stop-guard.py)
     ├── scripts -> ../scripts                       # Симлинк на общие скрипты (чистый Python stdlib и mpm-py)
     ├── assets/logo.svg
@@ -976,6 +976,11 @@ gemini-mpm/
 ## 10. История изменений (Changelog)
 
 > **Политика Changelog**: в истории изменений фиксируются только **MAJOR (`X.0.0`)** и **MINOR (`x.Y.0`)** вехи по реальным git-тегам. Единичные багфиксы и **PATCH-релизы (`x.y.Z`, `Z > 0`)** в список не включаются.
+
+### `v4.4.0` — Проектный opt-in для трейлеров и локальный журнал аудита (`review-config`, `review-log`)
+- **Проектный opt-in (`scripts/mpm-git-guard.py review-config`)**: читает и атомарно сохраняет `.agents/mpm-config.json` (`review_trailers_in_commit: null | true | false`, состояния `unset | on | off`), сохраняя прочие ключи объекта, отвергая битый JSON/не-bool/выход через симлинк и выводя `audit_gitignored` + `gitignore_hint` без молчаливой правки `.gitignore`.
+- **Всегда включённый локальный лог (`scripts/mpm-git-guard.py review-log`)**: дописывает однострочные записи только ревьюера в `.agents/audit/review-log.jsonl` (в `.gitignore`) независимо от флага трейлеров и поддерживает поиск `--query` (`--commit` префикс, нормализованный `--role`, `--limit`, от новых к старым, явный счётчик `corrupt_lines`). Переиспользует белый список ролей, дедупликацию и проверку секретов без метаданных maker/воркера.
+- **Правило одного вопроса и тесты (`rules/00`, `rules/02` EN + RU, `tests/test_review_trailer.py`, `tests/test_guards.py`)**: при `unset` один раз спрашивает пользователя до первого коммита/PR/мерджа и сохраняет выбор, всегда ведя локальный лог; добавлены модульные тесты, проверки симлинков, фильтров и контрактов байт-лимитов.
 
 ### `v4.3.0` — Трейлеры аудита только ревьюера (`mpm-git-guard.py review-trailer`)
 - **Pure-stdlib подкоманда `review-trailer` (`scripts/mpm-git-guard.py`)**: валидирует и выводит очищенные RFC-822/Git-трейлеры только ревьюера (`Reviewed-By-Model: <role> | <model> (<effort>)`, `Review-Verdict: APPROVE`, опционально `Review-Round: <N>`) в форматах `text` или `json` (`trailers` + `git_args`), с жёстким белым списком ролей ревьюера, дедупликацией, проверкой управляющих символов/`|`/длины, `--round` (`1..99`) и сканированием `SECRET_PATTERNS`.

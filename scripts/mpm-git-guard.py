@@ -7,17 +7,21 @@ Subcommands:
   restore      Recover deleted files from baseline tarball without clobbering new work.
   secret-scan     Audit changed files for secret and credential patterns.
   review-trailer  Emit sanitized reviewer-only commit/PR/merge audit trailers.
+  review-config   Read or persist per-project .agents/mpm-config.json trailer opt-in.
+  review-log      Append or query local .agents/audit/review-log.jsonl audit entries.
 
 Pure Python 3 standard library only.
 """
 
 import argparse
+from datetime import datetime, timezone
 import json
 import os
 import re
 import subprocess
 import sys
 import tarfile
+import tempfile
 import unicodedata
 from typing import Any, Dict, FrozenSet, List, Optional, Set, Tuple
 
@@ -39,36 +43,22 @@ from guard_common import (  # noqa: E402
 def verify_git_repo(repo: str) -> None:
     """Verify repo directory is a valid git repository or exit with error."""
     if not os.path.isdir(repo):
-        sys.stderr.write(f"Error: Repository directory '{repo}' does not exist.\n")
-        sys.exit(1)
-    code, out, _ = run_git(repo, ["rev-parse", "--is-inside-work-tree"])
-    if code != 0 or out.strip() != "true":
-        sys.stderr.write(f"Error: '{repo}' is not inside a git work tree.\n")
-        sys.exit(1)
+        _die_error(ValueError(f"Repository directory '{repo}' does not exist."))
+    if not _is_git_repo(repo):
+        _die_error(ValueError(f"'{repo}' is not inside a git work tree."))
 
 
 def get_git_head_and_branch(repo: str) -> Tuple[Optional[str], str]:
     """Get HEAD commit SHA (or None if 0 commits) and current branch name."""
     code, out, _ = run_git(repo, ["rev-parse", "--verify", "HEAD"])
-    head_sha = out.strip() if code == 0 else None
-
     code_br, out_br, _ = run_git(repo, ["symbolic-ref", "--short", "HEAD"])
-    branch = out_br.strip() if code_br == 0 else "HEAD"
-    return head_sha, branch
+    return (out.strip() if code == 0 else None), (out_br.strip() if code_br == 0 else "HEAD")
 
 
 def get_untracked_files(repo: str) -> List[str]:
-    """Get list of untracked non-ignored files in repository."""
-    cmd = ["git", "-C", repo, "ls-files", "--others", "--exclude-standard", "-z"]
-    res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    raw = res.stdout.split(b"\0")
-    files: List[str] = []
-    for item in raw:
-        decoded = item.decode("utf-8", errors="replace").strip()
-        if decoded:
-            files.append(decoded)
-    files.sort()
-    return files
+    """Get sorted list of untracked non-ignored files in repository."""
+    res = subprocess.run(["git", "-C", repo, "ls-files", "--others", "--exclude-standard", "-z"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    return sorted(p for raw in res.stdout.split(b"\0") for p in [raw.decode("utf-8", errors="replace").strip()] if p)
 
 
 def get_modified_tracked_files(repo: str) -> List[str]:
@@ -91,46 +81,26 @@ def build_backup_tarball(repo: str, files_to_backup: List[str], tar_path: str) -
 
 def cmd_snapshot(args: argparse.Namespace) -> None:
     """Create a pre-wave baseline backup with untracked/modified files and metadata."""
-    repo = os.path.abspath(args.repo)
-    out_dir = os.path.abspath(args.out)
+    repo, out_dir = os.path.abspath(args.repo), os.path.abspath(args.out)
     verify_git_repo(repo)
     os.makedirs(out_dir, exist_ok=True)
-
     head_sha, branch = get_git_head_and_branch(repo)
-    untracked = get_untracked_files(repo)
-    modified = get_modified_tracked_files(repo)
-
+    untracked, modified = get_untracked_files(repo), get_modified_tracked_files(repo)
     stash_sha: Optional[str] = None
     if head_sha:
         code, out, _ = run_git(repo, ["stash", "create"])
-        if code == 0 and out.strip():
-            stash_sha = out.strip()
-
-    untracked_txt_path = os.path.join(out_dir, "baseline-untracked.txt")
-    with open(untracked_txt_path, "w", encoding="utf-8") as f:
-        for p in untracked:
-            f.write(p + "\n")
-
-    combined_files = sorted(list(set(untracked + modified)))
-    tar_path = os.path.join(out_dir, "pre-wave-backup.tar.gz")
-    archived_count = build_backup_tarball(repo, combined_files, tar_path)
-
+        stash_sha = out.strip() if code == 0 and out.strip() else None
+    with open(os.path.join(out_dir, "baseline-untracked.txt"), "w", encoding="utf-8") as f:
+        f.write("".join(p + "\n" for p in untracked))
+    archived_count = build_backup_tarball(repo, sorted(set(untracked + modified)), os.path.join(out_dir, "pre-wave-backup.tar.gz"))
     _, status_out, _ = run_git(repo, ["status", "--short"])
     meta = {
-        "repo": repo,
-        "head": head_sha,
-        "branch": branch,
-        "stash_sha": stash_sha,
-        "untracked_count": len(untracked),
-        "modified_count": len(modified),
-        "archived_count": archived_count,
-        "status_lines": [line for line in status_out.splitlines() if line.strip()],
+        "repo": repo, "head": head_sha, "branch": branch, "stash_sha": stash_sha,
+        "untracked_count": len(untracked), "modified_count": len(modified),
+        "archived_count": archived_count, "status_lines": [ln for ln in status_out.splitlines() if ln.strip()],
     }
-
-    meta_path = os.path.join(out_dir, "baseline-meta.json")
-    with open(meta_path, "w", encoding="utf-8") as f:
+    with open(os.path.join(out_dir, "baseline-meta.json"), "w", encoding="utf-8") as f:
         json.dump(meta, f, indent=2)
-
     print(f"[SNAPSHOT] Baseline created in {out_dir}")
     print(f"  Head: {head_sha or '0-commit (EMPTY)'} | Branch: {branch}")
     print(f"  Untracked: {len(untracked)} | Modified: {len(modified)} | Archived: {archived_count}")
@@ -146,58 +116,35 @@ def check_tracked_deletions(repo: str, allowed: Set[str]) -> List[str]:
 
 def check_transcript_commands(transcript_path: str) -> List[Dict[str, str]]:
     """Scan recent run_command tool calls in transcript for dangerous patterns."""
-    hits: List[Dict[str, str]] = []
     if not os.path.isfile(transcript_path):
-        return hits
-
+        return []
     try:
         with open(transcript_path, "r", encoding="utf-8") as f:
-            lines = f.readlines()
+            lines = f.readlines()[-50:]
     except Exception:
-        return hits
-
-    for line in lines[-50:]:
-        line = line.strip()
-        if not line:
-            continue
+        return []
+    hits: List[Dict[str, str]] = []
+    for line in lines:
         try:
-            entry = json.loads(line)
+            entry = json.loads(line.strip()) if line.strip() else {}
         except Exception:
             continue
-        calls = entry.get("tool_calls", [])
-        for call in calls:
+        for call in entry.get("tool_calls", []):
             cmd = call.get("args", {}).get("CommandLine", "")
-            for label, pattern in DANGEROUS_PATTERNS:
-                if pattern.search(cmd):
-                    hits.append({"pattern": label, "command": cmd})
+            hits.extend({"pattern": lbl, "command": cmd} for lbl, pat in DANGEROUS_PATTERNS if pat.search(cmd))
     return hits
 
 
 def cmd_audit(args: argparse.Namespace) -> None:
     """Audit working tree against baseline for deletions and missing files."""
-    repo = os.path.abspath(args.repo)
-    baseline_dir = os.path.abspath(args.baseline)
+    repo, baseline_dir = os.path.abspath(args.repo), os.path.abspath(args.baseline)
     verify_git_repo(repo)
-
     allowed = set(args.allowed_deletes or [])
-    baseline_untracked = load_baseline_untracked(baseline_dir)
-
     deleted_tracked = check_tracked_deletions(repo, allowed)
-    missing_untracked = check_missing_untracked(repo, baseline_untracked, allowed)
-
-    transcript_hits: List[Dict[str, str]] = []
-    if args.transcript:
-        transcript_hits = check_transcript_commands(os.path.abspath(args.transcript))
-
+    missing_untracked = check_missing_untracked(repo, load_baseline_untracked(baseline_dir), allowed)
+    transcript_hits = check_transcript_commands(os.path.abspath(args.transcript)) if args.transcript else []
     is_clean = not deleted_tracked and not missing_untracked and not transcript_hits
-    report = {
-        "status": "PASS" if is_clean else "FAIL",
-        "deleted_tracked": deleted_tracked,
-        "missing_untracked": missing_untracked,
-        "transcript_hits": transcript_hits,
-    }
-
-    print(json.dumps(report, indent=2))
+    print(json.dumps({"status": "PASS" if is_clean else "FAIL", "deleted_tracked": deleted_tracked, "missing_untracked": missing_untracked, "transcript_hits": transcript_hits}, indent=2))
     if not is_clean:
         print("\n[FAIL] Deletions or dangerous operations detected!", file=sys.stderr)
         if deleted_tracked:
@@ -207,7 +154,6 @@ def cmd_audit(args: argparse.Namespace) -> None:
         if transcript_hits:
             print(f"  Dangerous commands in transcript: {len(transcript_hits)}", file=sys.stderr)
         sys.exit(2)
-
     print("\n[PASS] Working tree audit clean: zero unapproved deletions.", file=sys.stdout)
     sys.exit(0)
 
@@ -277,6 +223,12 @@ REVIEWER_ROLES: FrozenSet[str] = frozenset({
 })
 _MAX_MODEL_LEN = 64
 _MAX_EFFORT_LEN = 24
+_MAX_BRANCH_LEN = 128
+_CONFIG_REL = (".agents", "mpm-config.json")
+_AUDIT_LOG_REL = (".agents", "audit", "review-log.jsonl")
+_GITIGNORE_HINT = ".agents/audit/"
+_HEX_SHA_RE = re.compile(r"\A[0-9a-fA-F]{7,40}\Z")
+_HEX_PREFIX_RE = re.compile(r"\A[0-9a-fA-F]{4,40}\Z")
 _FORBIDDEN_UNICODE_CATEGORIES: FrozenSet[str] = frozenset({"Cc", "Cf", "Zl", "Zp"})
 _FORBIDDEN_DELIMITERS: FrozenSet[str] = frozenset({"|", "(", ")"})
 
@@ -299,9 +251,7 @@ def _validate_trailer_field(field: str, value: str, max_len: int) -> str:
         raise ValueError(f"Delimiters '|', '(', and ')' are not allowed in {field}.")
     if len(value) > max_len:
         raise ValueError(f"{field} exceeds maximum length of {max_len} characters.")
-    for label, pattern in SECRET_PATTERNS:
-        if pattern.search(value):
-            raise ValueError(f"Potential secret detected in {field} [{label}].")
+    _check_secret_free(field, value)
     return value
 
 
@@ -338,23 +288,224 @@ def _parse_reviewer_spec(spec: str) -> Tuple[str, str, str]:
     )
 
 
+def _dedup_reviewers(reviewers: List[Tuple[str, str, str]]) -> List[Tuple[str, str, str]]:
+    """Deduplicate parsed (role, model, effort) tuples preserving first-seen order."""
+    seen: Set[Tuple[str, str, str]] = set()
+    return [entry for entry in reviewers if not (entry in seen or seen.add(entry))]
+
+
 def _build_review_trailers(
     reviewers: List[Tuple[str, str, str]], verdict: str, round_num: Optional[int]
 ) -> List[str]:
     """Build deduplicated RFC-822/Git trailer lines preserving reviewer order."""
     validated_round = _validate_round(round_num)
-    seen: Set[Tuple[str, str, str]] = set()
-    trailers: List[str] = []
-    for entry in reviewers:
-        if entry in seen:
-            continue
-        seen.add(entry)
-        role, model, effort = entry
-        trailers.append(f"Reviewed-By-Model: {role} | {model} ({effort})")
+    trailers = [f"Reviewed-By-Model: {r} | {m} ({e})" for r, m, e in _dedup_reviewers(reviewers)]
     trailers.append(f"Review-Verdict: {verdict}")
     if validated_round is not None:
         trailers.append(f"Review-Round: {validated_round}")
     return trailers
+
+
+def _resolve_safe_path(repo: str, rel_parts: Tuple[str, ...]) -> str:
+    """Resolve repo/rel_parts rejecting symlinks on any segment that escape repo."""
+    repo_real = os.path.realpath(repo)
+    cur = repo
+    for part in rel_parts:
+        cur = os.path.join(cur, part)
+        real = os.path.realpath(cur)
+        if os.path.commonpath([repo_real, real]) != repo_real or real == repo_real:
+            raise ValueError(f"Path '{os.path.join(*rel_parts)}' escapes repository via symlink.")
+    return cur
+
+
+def _check_secret_free(field: str, value: str) -> None:
+    """Raise ValueError if value matches any credential pattern."""
+    for label, pattern in SECRET_PATTERNS:
+        if pattern.search(value):
+            raise ValueError(f"Potential secret detected in {field} [{label}].")
+
+
+def _is_git_repo(repo: str) -> bool:
+    code, out, _ = run_git(repo, ["rev-parse", "--is-inside-work-tree"])
+    return code == 0 and out.strip() == "true"
+
+
+def _is_audit_gitignored(repo: str) -> bool:
+    """Return True if .agents/audit/review-log.jsonl is ignored by git or .gitignore."""
+    if _is_git_repo(repo):
+        return run_git(repo, ["check-ignore", "-q", "/".join(_AUDIT_LOG_REL)])[0] == 0
+    gi = os.path.join(repo, ".gitignore")
+    accepted = {".agents", ".agents/", "/.agents", "/.agents/", ".agents/audit", ".agents/audit/", "/.agents/audit", "/.agents/audit/"}
+    if not os.path.isfile(gi):
+        return False
+    with open(gi, "r", encoding="utf-8", errors="replace") as f:
+        return any(line.strip() in accepted for line in f)
+
+
+def _load_review_config(repo: str) -> Tuple[str, Dict[str, Any], Optional[bool]]:
+    """Read and validate .agents/mpm-config.json -> (path, data, opt_in_or_None)."""
+    cfg_path = _resolve_safe_path(repo, _CONFIG_REL)
+    if not os.path.exists(cfg_path) and not os.path.islink(cfg_path):
+        return cfg_path, {}, None
+    if not os.path.isfile(cfg_path):
+        raise ValueError(f"Config path '{cfg_path}' is not a regular file.")
+    with open(cfg_path, "r", encoding="utf-8") as f:
+        data = json.load(f)
+    if not isinstance(data, dict):
+        raise ValueError("Config file '.agents/mpm-config.json' must contain a JSON object.")
+    val = data.get("review_trailers_in_commit")
+    if val is not None and not isinstance(val, bool):
+        raise ValueError("'review_trailers_in_commit' must be a JSON boolean or null.")
+    return cfg_path, data, val
+
+
+def _atomic_write_json(path: str, data: Dict[str, Any]) -> None:
+    """Atomically write JSON dict (0o644, UTF-8, trailing newline)."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=".mpm-config.", suffix=".tmp", dir=os.path.dirname(path))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2, ensure_ascii=False)
+            f.write("\n")
+            f.flush()
+            os.fsync(f.fileno())
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, path)
+    except Exception:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
+
+
+def _die_error(exc: Exception) -> None:
+    sys.stderr.write(f"Error: {exc}\n")
+    sys.exit(1)
+
+
+def cmd_review_config(args: argparse.Namespace) -> None:
+    """Read or persist per-project .agents/mpm-config.json trailer opt-in state."""
+    repo = os.path.abspath(args.repo)
+    try:
+        if not os.path.isdir(repo):
+            raise ValueError(f"Repository directory '{repo}' does not exist.")
+        cfg_path, data, val = _load_review_config(repo)
+        if args.trailers is not None:
+            val = args.trailers == "on"
+            data["review_trailers_in_commit"] = val
+            _atomic_write_json(cfg_path, data)
+        ignored = _is_audit_gitignored(repo)
+    except (ValueError, OSError, json.JSONDecodeError) as exc:
+        _die_error(exc)
+    out: Dict[str, Any] = {
+        "repo": repo, "config_path": cfg_path, "review_trailers_in_commit": val,
+        "state": "unset" if val is None else ("on" if val else "off"), "audit_gitignored": ignored,
+    }
+    if not ignored:
+        out["gitignore_hint"] = _GITIGNORE_HINT
+    print(json.dumps(out, indent=2, ensure_ascii=False))
+
+
+def _resolve_commit_and_branch(repo: str, commit_arg: Optional[str], branch_arg: Optional[str]) -> Tuple[Optional[str], str]:
+    git_head, git_branch = get_git_head_and_branch(repo) if _is_git_repo(repo) else (None, "")
+    commit = git_head.lower() if git_head else None
+    if commit_arg is not None:
+        if not _HEX_SHA_RE.match(commit_arg):
+            raise ValueError("--commit must be a 7..40 character hex SHA.")
+        commit = commit_arg.lower()
+    branch = git_branch if branch_arg is None else branch_arg.strip()
+    if _has_control_chars(branch) or len(branch) > _MAX_BRANCH_LEN:
+        raise ValueError(f"--branch must be single-line and <= {_MAX_BRANCH_LEN} characters.")
+    _check_secret_free("--branch", branch)
+    return commit, branch
+
+
+def _cmd_review_log_record(repo: str, args: argparse.Namespace) -> None:
+    round_num = _validate_round(args.round)
+    reviewers = _dedup_reviewers([_parse_reviewer_spec(s) for s in args.reviewer])
+    commit, branch = _resolve_commit_and_branch(repo, args.commit, args.branch)
+    trailers_flag = (args.trailers_in_commit == "true") if args.trailers_in_commit is not None else (_load_review_config(repo)[2] is True)
+    log_path = _resolve_safe_path(repo, _AUDIT_LOG_REL)
+    if os.path.islink(log_path) or (os.path.exists(log_path) and not os.path.isfile(log_path)):
+        raise ValueError(f"Audit log path '{log_path}' must be a regular non-symlink file.")
+    entry: Dict[str, Any] = {
+        "ts": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "commit": commit, "branch": branch,
+        "reviewers": [{"role": r, "model": m, "effort": e} for r, m, e in reviewers],
+        "verdict": args.verdict, "round": round_num, "trailers_in_commit": trailers_flag,
+    }
+    os.makedirs(os.path.dirname(log_path), exist_ok=True)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0)
+    with os.fdopen(os.open(log_path, flags, 0o644), "a", encoding="utf-8") as f:
+        f.write(json.dumps(entry, ensure_ascii=False, separators=(",", ":")) + "\n")
+        f.flush()
+        os.fsync(f.fileno())
+    print(json.dumps(entry, indent=2, ensure_ascii=False))
+
+
+def _matches_log_filters(obj: Dict[str, Any], commit_prefix: Optional[str], role_filter: Optional[str]) -> bool:
+    if commit_prefix and not str(obj.get("commit") or "").lower().startswith(commit_prefix):
+        return False
+    if role_filter:
+        revs = obj.get("reviewers")
+        return isinstance(revs, list) and any(
+            isinstance(rv, dict) and str(rv.get("role") or "").strip().lower().replace("_", "-") == role_filter
+            for rv in revs
+        )
+    return True
+
+
+def _read_log_entries(log_path: str, commit_prefix: Optional[str], role_filter: Optional[str]) -> Tuple[List[Dict[str, Any]], int]:
+    matched: List[Dict[str, Any]] = []
+    corrupt = 0
+    with open(log_path, "r", encoding="utf-8", errors="replace") as f:
+        for raw in f:
+            line = raw.strip()
+            if not line:
+                continue
+            try:
+                obj = json.loads(line)
+            except json.JSONDecodeError:
+                corrupt += 1
+                continue
+            if not isinstance(obj, dict):
+                corrupt += 1
+            elif _matches_log_filters(obj, commit_prefix, role_filter):
+                matched.append(obj)
+    return matched, corrupt
+
+
+def _cmd_review_log_query(repo: str, args: argparse.Namespace) -> None:
+    if not (1 <= args.limit <= 500):
+        raise ValueError("--limit must be between 1 and 500.")
+    if args.commit is not None and not _HEX_PREFIX_RE.match(args.commit):
+        raise ValueError("--commit prefix in --query mode must be 4..40 hex characters.")
+    role_filter = None if args.role is None else args.role.strip().lower().replace("_", "-")
+    if role_filter is not None and (not role_filter or _has_control_chars(role_filter)):
+        raise ValueError("--role must be a non-empty single-line string.")
+    log_path = _resolve_safe_path(repo, _AUDIT_LOG_REL)
+    if not os.path.exists(log_path) and not os.path.islink(log_path):
+        print(json.dumps({"count": 0, "total_matched": 0, "corrupt_lines": 0, "entries": []}, indent=2))
+        return
+    if not os.path.isfile(log_path):
+        raise ValueError(f"Audit log path '{log_path}' is not a regular file.")
+    matched, corrupt = _read_log_entries(log_path, args.commit.lower() if args.commit else None, role_filter)
+    if corrupt:
+        sys.stderr.write(f"Warning: Skipped {corrupt} corrupt line(s) in '{log_path}'.\n")
+    matched.reverse()
+    page = matched[:args.limit]
+    print(json.dumps({"count": len(page), "total_matched": len(matched), "corrupt_lines": corrupt, "entries": page}, indent=2, ensure_ascii=False))
+
+
+def cmd_review_log(args: argparse.Namespace) -> None:
+    """Append a reviewer-only audit entry or query .agents/audit/review-log.jsonl."""
+    repo = os.path.abspath(args.repo)
+    try:
+        if not os.path.isdir(repo):
+            raise ValueError(f"Repository directory '{repo}' does not exist.")
+        if bool(args.query) == bool(args.reviewer):
+            raise ValueError("Specify exactly one mode: --reviewer (record) or --query (query).")
+        (_cmd_review_log_query if args.query else _cmd_review_log_record)(repo, args)
+    except (ValueError, OSError, json.JSONDecodeError) as exc:
+        _die_error(exc)
 
 
 def cmd_review_trailer(args: argparse.Namespace) -> None:
@@ -363,70 +514,68 @@ def cmd_review_trailer(args: argparse.Namespace) -> None:
         round_num = _validate_round(args.round)
         reviewers = [_parse_reviewer_spec(spec) for spec in args.reviewer]
     except ValueError as exc:
-        sys.stderr.write(f"Error: {exc}\n")
-        sys.exit(1)
+        _die_error(exc)
     trailers = _build_review_trailers(reviewers, args.verdict, round_num)
     if args.format == "json":
-        git_args: List[str] = []
-        for line in trailers:
-            git_args.extend(["--trailer", line])
+        git_args = [tok for line in trailers for tok in ("--trailer", line)]
         print(json.dumps({"trailers": trailers, "git_args": git_args}, indent=2))
     else:
         print("\n".join(trailers))
-    sys.exit(0)
+
+
+def _add_reviewer_args(parser: argparse.ArgumentParser, required: bool) -> None:
+    parser.add_argument("--reviewer", action="append", required=required, help="Approving reviewer ROLE:MODEL:EFFORT (repeatable)")
+    parser.add_argument("--verdict", default="APPROVE", choices=("APPROVE",), help="Review verdict (APPROVE)")
+    parser.add_argument("--round", type=int, default=None, help="Optional review round number (1..99)")
 
 
 def build_parser() -> argparse.ArgumentParser:
     """Build CLI argument parser for git-guard subcommands."""
     parser = argparse.ArgumentParser(description="MPM Git Guard & Deletion Shield")
     subparsers = parser.add_subparsers(dest="command", required=True)
-
     snap = subparsers.add_parser("snapshot", help="Create pre-wave baseline backup")
     snap.add_argument("--repo", required=True, help="Repository root directory")
     snap.add_argument("--out", required=True, help="Output scratch directory")
-
     audit = subparsers.add_parser("audit", help="Audit working tree against baseline")
     audit.add_argument("--repo", required=True, help="Repository root directory")
     audit.add_argument("--baseline", required=True, help="Baseline directory containing snapshot")
     audit.add_argument("--allowed-deletes", nargs="*", help="File paths approved for deletion")
     audit.add_argument("--transcript", help="Path to transcript.jsonl for command auditing")
-
     restore = subparsers.add_parser("restore", help="Restore files from baseline backup")
     restore.add_argument("--repo", required=True, help="Repository root directory")
     restore.add_argument("--baseline", required=True, help="Baseline directory containing snapshot")
     restore.add_argument("--only-missing", action="store_true", default=True, help="Restore only missing files (default)")
     restore.add_argument("--force", dest="only_missing", action="store_false", help="Force overwrite existing files")
-
     scan = subparsers.add_parser("secret-scan", help="Scan specified files for secrets")
     scan.add_argument("--repo", required=True, help="Repository root directory")
     scan.add_argument("--files", nargs="+", required=True, help="File paths to scan")
-
     trailer = subparsers.add_parser("review-trailer", help="Emit sanitized reviewer-only audit trailers")
-    trailer.add_argument(
-        "--reviewer", action="append", required=True, help="Approving reviewer as ROLE:MODEL:EFFORT (repeatable)"
-    )
-    trailer.add_argument("--verdict", default="APPROVE", choices=("APPROVE",), help="Review verdict (strictly APPROVE)")
-    trailer.add_argument("--round", type=int, default=None, help="Optional review round number (1..99)")
+    _add_reviewer_args(trailer, required=True)
     trailer.add_argument("--format", default="text", choices=("text", "json"), help="Output format: text or json")
-
+    rcfg = subparsers.add_parser("review-config", help="Read or set .agents/mpm-config.json trailer opt-in")
+    rcfg.add_argument("--repo", default=".", help="Repository root directory")
+    rcfg.add_argument("--trailers", choices=("on", "off"), default=None, help="Persist review_trailers_in_commit")
+    rlog = subparsers.add_parser("review-log", help="Append or query .agents/audit/review-log.jsonl")
+    rlog.add_argument("--repo", default=".", help="Repository root directory")
+    _add_reviewer_args(rlog, required=False)
+    rlog.add_argument("--commit", default=None, help="Hex commit SHA (record: 7..40; query prefix: 4..40)")
+    rlog.add_argument("--branch", default=None, help="Branch name (record mode; defaults to active branch)")
+    rlog.add_argument("--trailers-in-commit", choices=("true", "false"), default=None, help="Override config flag")
+    rlog.add_argument("--query", action="store_true", help="Query existing audit log entries")
+    rlog.add_argument("--role", default=None, help="Filter query results by reviewer role")
+    rlog.add_argument("--limit", type=int, default=20, help="Max query results (1..500, default 20)")
     return parser
 
 
 def main() -> None:
     """Main CLI entrypoint for mpm-git-guard."""
-    parser = build_parser()
-    args = parser.parse_args()
-
-    if args.command == "snapshot":
-        cmd_snapshot(args)
-    elif args.command == "audit":
-        cmd_audit(args)
-    elif args.command == "restore":
-        cmd_restore(args)
-    elif args.command == "secret-scan":
-        cmd_secret_scan(args)
-    elif args.command == "review-trailer":
-        cmd_review_trailer(args)
+    args = build_parser().parse_args()
+    dispatch = {
+        "snapshot": cmd_snapshot, "audit": cmd_audit, "restore": cmd_restore,
+        "secret-scan": cmd_secret_scan, "review-trailer": cmd_review_trailer,
+        "review-config": cmd_review_config, "review-log": cmd_review_log,
+    }
+    dispatch[args.command](args)
 
 
 if __name__ == "__main__":
