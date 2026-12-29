@@ -5,7 +5,8 @@ Subcommands:
   snapshot     Capture pre-wave baseline (untracked files, modified files, stash, metadata).
   audit        Detect tracked/untracked deletions, missing baseline files, or dangerous tool calls.
   restore      Recover deleted files from baseline tarball without clobbering new work.
-  secret-scan  Audit changed files for secret and credential patterns.
+  secret-scan     Audit changed files for secret and credential patterns.
+  review-trailer  Emit sanitized reviewer-only commit/PR/merge audit trailers.
 
 Pure Python 3 standard library only.
 """
@@ -17,7 +18,8 @@ import re
 import subprocess
 import sys
 import tarfile
-from typing import Any, Dict, List, Optional, Set, Tuple
+import unicodedata
+from typing import Any, Dict, FrozenSet, List, Optional, Set, Tuple
 
 # Ensure scripts directory is on sys.path for guard_common
 SCRIPTS_DIR = os.path.abspath(os.path.dirname(__file__))
@@ -264,6 +266,116 @@ def cmd_secret_scan(args: argparse.Namespace) -> None:
     sys.exit(0)
 
 
+REVIEWER_ROLES: FrozenSet[str] = frozenset({
+    "code-critic",
+    "security-auditor",
+    "incident-verifier",
+    "business-critic",
+    "victory-auditor",
+    "reviewer",
+    "challenger",
+})
+_MAX_MODEL_LEN = 64
+_MAX_EFFORT_LEN = 24
+_FORBIDDEN_UNICODE_CATEGORIES: FrozenSet[str] = frozenset({"Cc", "Cf", "Zl", "Zp"})
+_FORBIDDEN_DELIMITERS: FrozenSet[str] = frozenset({"|", "(", ")"})
+
+
+def _has_control_chars(value: str) -> bool:
+    """Return True if value contains control, format/bidi, or Unicode line/paragraph separator chars."""
+    return any(
+        ord(ch) < 32 or ord(ch) == 127 or unicodedata.category(ch) in _FORBIDDEN_UNICODE_CATEGORIES
+        for ch in value
+    )
+
+
+def _validate_trailer_field(field: str, value: str, max_len: int) -> str:
+    """Validate a single trailer field for emptiness, control chars, delimiters, length, and secrets."""
+    if not value:
+        raise ValueError(f"Empty {field} in --reviewer spec.")
+    if _has_control_chars(value):
+        raise ValueError(f"Invalid control character in {field}.")
+    if any(ch in _FORBIDDEN_DELIMITERS for ch in value):
+        raise ValueError(f"Delimiters '|', '(', and ')' are not allowed in {field}.")
+    if len(value) > max_len:
+        raise ValueError(f"{field} exceeds maximum length of {max_len} characters.")
+    for label, pattern in SECRET_PATTERNS:
+        if pattern.search(value):
+            raise ValueError(f"Potential secret detected in {field} [{label}].")
+    return value
+
+
+def _validate_round(round_num: Optional[int]) -> Optional[int]:
+    """Validate optional review round integer (1..99), explicitly rejecting booleans."""
+    if round_num is None:
+        return None
+    if isinstance(round_num, bool) or not isinstance(round_num, int) or not (1 <= round_num <= 99):
+        raise ValueError(f"--round must be an integer between 1 and 99 (got {round_num!r}).")
+    return round_num
+
+
+def _parse_reviewer_spec(spec: str) -> Tuple[str, str, str]:
+    """Parse and validate a ROLE:MODEL:EFFORT reviewer specification."""
+    if _has_control_chars(spec):
+        raise ValueError("Reviewer spec must be single-line without control characters.")
+    parts = spec.split(":")
+    if len(parts) != 3:
+        raise ValueError(
+            f"Invalid --reviewer format (got {len(parts)} colon-separated fields; expected ROLE:MODEL:EFFORT)."
+        )
+    role = parts[0].strip().lower().replace("_", "-")
+    model, effort = parts[1].strip(), parts[2].strip()
+    if role not in REVIEWER_ROLES:
+        allowed = ", ".join(sorted(REVIEWER_ROLES))
+        raise ValueError(
+            f"Rejected non-reviewer role '{role}': maker/worker/implementer/orchestrator metadata "
+            f"is banned in commit/PR/merge trailers. Allowed roles: {allowed}."
+        )
+    return (
+        role,
+        _validate_trailer_field("model", model, _MAX_MODEL_LEN),
+        _validate_trailer_field("effort", effort, _MAX_EFFORT_LEN),
+    )
+
+
+def _build_review_trailers(
+    reviewers: List[Tuple[str, str, str]], verdict: str, round_num: Optional[int]
+) -> List[str]:
+    """Build deduplicated RFC-822/Git trailer lines preserving reviewer order."""
+    validated_round = _validate_round(round_num)
+    seen: Set[Tuple[str, str, str]] = set()
+    trailers: List[str] = []
+    for entry in reviewers:
+        if entry in seen:
+            continue
+        seen.add(entry)
+        role, model, effort = entry
+        trailers.append(f"Reviewed-By-Model: {role} | {model} ({effort})")
+    trailers.append(f"Review-Verdict: {verdict}")
+    if validated_round is not None:
+        trailers.append(f"Review-Round: {validated_round}")
+    return trailers
+
+
+def cmd_review_trailer(args: argparse.Namespace) -> None:
+    """Validate and emit reviewer-only audit trailers for commits, PRs, or merges."""
+    try:
+        round_num = _validate_round(args.round)
+        reviewers = [_parse_reviewer_spec(spec) for spec in args.reviewer]
+    except ValueError as exc:
+        sys.stderr.write(f"Error: {exc}\n")
+        sys.exit(1)
+    trailers = _build_review_trailers(reviewers, args.verdict, round_num)
+    if args.format == "json":
+        git_args: List[str] = []
+        for line in trailers:
+            git_args.extend(["--trailer", line])
+        print(json.dumps({"trailers": trailers, "git_args": git_args}, indent=2))
+    else:
+        print("\n".join(trailers))
+    sys.exit(0)
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Build CLI argument parser for git-guard subcommands."""
     parser = argparse.ArgumentParser(description="MPM Git Guard & Deletion Shield")
@@ -289,6 +401,14 @@ def build_parser() -> argparse.ArgumentParser:
     scan.add_argument("--repo", required=True, help="Repository root directory")
     scan.add_argument("--files", nargs="+", required=True, help="File paths to scan")
 
+    trailer = subparsers.add_parser("review-trailer", help="Emit sanitized reviewer-only audit trailers")
+    trailer.add_argument(
+        "--reviewer", action="append", required=True, help="Approving reviewer as ROLE:MODEL:EFFORT (repeatable)"
+    )
+    trailer.add_argument("--verdict", default="APPROVE", choices=("APPROVE",), help="Review verdict (strictly APPROVE)")
+    trailer.add_argument("--round", type=int, default=None, help="Optional review round number (1..99)")
+    trailer.add_argument("--format", default="text", choices=("text", "json"), help="Output format: text or json")
+
     return parser
 
 
@@ -305,6 +425,8 @@ def main() -> None:
         cmd_restore(args)
     elif args.command == "secret-scan":
         cmd_secret_scan(args)
+    elif args.command == "review-trailer":
+        cmd_review_trailer(args)
 
 
 if __name__ == "__main__":

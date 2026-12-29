@@ -6,7 +6,7 @@
 
 **[🇬🇧 English](README.md) | [🇷🇺 Русский](README.ru.md)**
 
-`v4.2.2` · **MIT License** · **Native PreToolUse + Stop Hooks & 0 Daemon Overhead** · **`~7.5K` Startup Tokens (`~37.4%` Budget)** · **EN + RU Editions**
+`v4.3.0` · **MIT License** · **Native PreToolUse + Stop Hooks & 0 Daemon Overhead** · **`~7.5K` Startup Tokens (`~37.4%` Budget)** · **EN + RU Editions**
 
 ---
 
@@ -843,7 +843,7 @@ gemini-mpm/
 │   └── ISSUE_TEMPLATE/
 │       └── bug_report.yml                          # Structured public GitHub Issue Form fallback for /kit-bugreport
 ├── pyproject.toml                                  # Python packaging & tool metadata (Python >=3.8, optional dev extras)
-├── plugin.json                                     # EN plugin manifest (agy-mpm-core v4.2.2; passes agy plugin validate . --strict)
+├── plugin.json                                     # EN plugin manifest (agy-mpm-core v4.3.0; passes agy plugin validate . --strict)
 ├── hooks.json                                      # PreToolUse Deletion Shield & Stop /swarm coordinator hooks (via ./scripts/mpm-py)
 ├── install.sh                                      # Safe installer & switcher (--lang, --python, --venv, --no-pin, --no-landscape, --status, --doctor, --migrate, --check-projects, --uninstall, --force)
 ├── LICENSE                                         # MIT License + claude-mpm conceptual attribution
@@ -942,7 +942,7 @@ gemini-mpm/
 │       └── 92-playbook-architecture.md
 └── ru/                                             # Complete standalone Russian plugin edition (--lang ru)
     ├── README.md                                   # Russian edition quickstart & Python runtime guide
-    ├── plugin.json                                 # RU plugin manifest (agy-mpm-core-ru v4.2.2; passes agy plugin validate ru --strict)
+    ├── plugin.json                                 # RU plugin manifest (agy-mpm-core-ru v4.3.0; passes agy plugin validate ru --strict)
     ├── hooks.json                                  # RU PreToolUse Deletion Shield (--lang ru) & Stop /swarm hooks
     ├── scripts -> ../scripts                       # Symlink to shared scripts (pure Python stdlib guards & mpm-py)
     ├── assets/logo.svg
@@ -976,6 +976,11 @@ gemini-mpm/
 ## 10. Changelog
 
 > **Changelog Policy**: This Changelog records **MAJOR (`X.0.0`)** and **MINOR (`x.Y.0`)** milestones from tagged releases only. Single bugfixes and **PATCH (`x.y.Z`, `Z > 0`)** releases are excluded.
+
+### `v4.3.0` — Reviewer-Only Audit Trailers (`mpm-git-guard.py review-trailer`)
+- **Pure-Stdlib `review-trailer` CLI (`scripts/mpm-git-guard.py`)**: Validates and emits sanitized RFC-822/Git reviewer-only trailers (`Reviewed-By-Model: <role> | <model> (<effort>)`, `Review-Verdict: APPROVE`, optional `Review-Round: <N>`) in `text` or `json` (`trailers` + `git_args`) format, with strict reviewer role allowlisting, order-preserving deduplication, control-char/pipe/length checks, `--round` (`1..99`), and `SECRET_PATTERNS` scanning.
+- **Reviewer-Only Governance (`rules/00-core-guardrails.md`, `rules/02-code-debug-and-critic.md`, EN + RU)**: Requires authorized post-`APPROVE` commits, PRs, and merges to record approving reviewer model/effort trailers while strictly banning maker/implementer/worker/orchestrator metadata or narratives (Mode 3 records actual dispatched alias + effort header without fabricating names).
+- **Regression & End-to-End Tests (`tests/test_review_trailer.py`, `tests/test_guards.py`)**: Adds unit and real `git commit --trailer` verification plus EN+RU contract/byte-cap checks (`TestV430ReviewTrailersContract`).
 
 ### `v4.2.0` — Secure Anonymous Bug-Report Packer (`/kit-bugreport`)
 - **Skill & Proactive Privacy-Annotated Offer (`skills/kit-bugreport/SKILL.md`, `rules/00-core-guardrails.md`, EN + RU)**: Triggers manually via `/kit-bugreport` or proactively only when a root cause is confirmed inside `gemini-mpm` itself (never user app code), explicitly disclosing that secrets, paths, project/client names, emails, phones, IPs, non-public URLs, and raw files are redacted/anonymized and previewed before sending.

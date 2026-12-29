@@ -7358,5 +7358,43 @@ class TestV420BugReportContract(unittest.TestCase):
                 self.assertIsNone(m, f"Potential OSS leakage '{m.group(0) if m else ''}' in {doc_path}")
 
 
+class TestV430ReviewTrailersContract(unittest.TestCase):
+    """Verify v4.3.0 reviewer-only audit trailer rules, byte caps, and version consistency."""
+
+    def _read(self, *parts):
+        path = os.path.join(REPO_DIR, *parts)
+        self.assertTrue(os.path.isfile(path), f"Missing expected file: {path}")
+        with open(path, "r", encoding="utf-8") as f:
+            return path, f.read()
+
+    def test_v430_review_trailer_rules_and_byte_caps(self):
+        for prefix in ((), ("ru",)):
+            ban_tok = "maker/исполнителя" if prefix else "maker/implementer"
+            never_tok = "НИКОГДА" if prefix else "NEVER"
+            for rel_rule in ("00-core-guardrails.md", "02-code-debug-and-critic.md"):
+                path, src = self._read(*prefix, "rules", rel_rule)
+                for tok in ("Reviewed-By-Model", "Review-Verdict", "review-trailer", ban_tok, never_tok):
+                    self.assertIn(tok, src, f"Missing '{tok}' in {path}")
+        for rdir in (os.path.join(REPO_DIR, "rules"), os.path.join(REPO_DIR, "ru", "rules")):
+            for fname in sorted(os.listdir(rdir)):
+                if fname.endswith(".md"):
+                    fpath = os.path.join(rdir, fname)
+                    size_b = os.path.getsize(fpath)
+                    self.assertLess(size_b, 24000, f"{fpath} exceeds 24,000 B ({size_b})")
+                    if rdir == os.path.join(REPO_DIR, "rules") and fname == "01-orchestration.md":
+                        self.assertLessEqual(size_b, 18500, f"EN 01-orchestration.md exceeds 18,500 B ({size_b})")
+
+    def test_v430_version_and_changelog_parity(self):
+        for manifest in (("plugin.json",), ("ru", "plugin.json")):
+            path, src = self._read(*manifest)
+            self.assertEqual(json.loads(src).get("version"), "4.3.0", path)
+        _, pyproject = self._read("pyproject.toml")
+        self.assertIn('version = "4.3.0"', pyproject)
+        for rel in (("install.sh",), ("README.md",), ("README.ru.md",), ("ru", "README.md")):
+            path, src = self._read(*rel)
+            self.assertIn("v4.3.0", src, path)
+            self.assertNotIn("v4.2.2", src, f"Stale v4.2.2 found in {path}")
+
+
 if __name__ == "__main__":
     unittest.main()

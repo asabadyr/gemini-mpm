@@ -1,6 +1,6 @@
 # `agy-mpm-core-ru` — Нативная русскоязычная редакция `agy-mpm-kit`
 
-Каталог `ru/` содержит полную нативную русскоязычную редакцию плагина **`AGY MPM Core Kit (RU)` (`v4.2.2`)** для **Google Antigravity** (IDE, Antigravity 2.0 App и `agy` CLI): все универсальные, предметные и бизнес-правила (`rules/`), слэш-скиллы и шаблоны (`skills/`), контекстно-изолированные read-only субагенты-проверяющие (`agents/code-critic.md`, `incident-verifier.md`, `security-auditor.md`, `business-critic.md`), хуки жизненного цикла (`hooks.json` `PreToolUse` + `Stop`), симлинк на скрипты (`scripts/ -> ../scripts`) и фоллбэк-плейбуки (`extras/manual-rules-fallback/`).
+Каталог `ru/` содержит полную нативную русскоязычную редакцию плагина **`AGY MPM Core Kit (RU)` (`v4.3.0`)** для **Google Antigravity** (IDE, Antigravity 2.0 App и `agy` CLI): все универсальные, предметные и бизнес-правила (`rules/`), слэш-скиллы и шаблоны (`skills/`), контекстно-изолированные read-only субагенты-проверяющие (`agents/code-critic.md`, `incident-verifier.md`, `security-auditor.md`, `business-critic.md`), хуки жизненного цикла (`hooks.json` `PreToolUse` + `Stop`), симлинк на скрипты (`scripts/ -> ../scripts`) и фоллбэк-плейбуки (`extras/manual-rules-fallback/`).
 
 - 📖 **[Полная документация на русском](../README.ru.md)**
 - 🌐 **[English Documentation](../README.md)**
@@ -136,7 +136,7 @@ agy plugin validate ru --strict     # Валидация RU-манифеста, 
 
 ## Состав русскоязычного пакета (`ru/`)
 
-- **`plugin.json` + `assets/logo.svg`** — манифест (`agy-mpm-core-ru`, `v4.2.2`, `$schema` Marketplace v1, `license: MIT`, `keywords`, описание `<=450` символов, `3` промпта; проходит `agy plugin validate ru --strict`) и иконка плагина.
+- **`plugin.json` + `assets/logo.svg`** — манифест (`agy-mpm-core-ru`, `v4.3.0`, `$schema` Marketplace v1, `license: MIT`, `keywords`, описание `<=450` символов, `3` промпта; проходит `agy plugin validate ru --strict`) и иконка плагина.
 - **`hooks.json`** — нативные хуки жизненного цикла (`./scripts/mpm-py`):
   - `PreToolUse` (`scripts/destructive-cmd-guard.py --lang ru`): Deletion Shield и гард `shell_heredoc_write` на `run_command` (фиксы `v2.3.1` против ложных `parse_failure` на `#`, `\`, `<<EOF`, bash-массивах, безопасных glob `/tmp/prefix_*` и недеструктивных командах; блокировка шелл-записи через heredoc в `v2.6.0`; поддержка `${TMPDIR:-/tmp}` для `mktemp -d` и паритет кавычек heredoc в `v2.11.1`; сохранение инлайн-самоприсваиваний `VAR="$VAR"`, поддержка литеральных подкаталогов системного `/tmp` с блокировкой удаления корня temp и усиление правил проб/очистки в `v2.12.1`).
   - `Stop` (`scripts/swarm-stop-guard.py`, `v2.12.0`): детерминированная защита корневого координатора `/swarm` от пропущенных вызовов `swarm(add)`/`swarm_wait` (`0` токенов на чистых ходах; fail-open на Q&A, финальных итогах и воркерах).
@@ -217,6 +217,11 @@ agy plugin validate ru --strict     # Валидация RU-манифеста, 
 ## История изменений (Changelog)
 
 > **Политика Changelog**: фиксируются только **MAJOR (`X.0.0`)** и **MINOR (`x.Y.0`)** вехи по реальным git-тегам; единичные багфиксы и **PATCH-релизы (`x.y.Z`, `Z > 0`)** исключаются. Полная история версий доступна в [README.ru.md](../README.ru.md#10-история-изменений-changelog).
+
+### `v4.3.0` — Трейлеры аудита только ревьюера (`mpm-git-guard.py review-trailer`)
+- **Pure-stdlib `review-trailer` (`scripts/mpm-git-guard.py`)**: RFC-822/Git-трейлеры только ревьюера (`Reviewed-By-Model: <role> | <model> (<effort>)`, `Review-Verdict: APPROVE`, опционально `Review-Round: <N>`) в форматах `text` / `json`, с белым списком ролей, дедупликацией, проверкой управляющих символов/`|`/длины, `--round` (`1..99`) и `SECRET_PATTERNS`.
+- **Правила (`rules/00`, `rules/02`, EN + RU)**: обязательный формат для санкционированных коммитов/PR/мерджей после `APPROVE` и строгий запрет метаданных maker/исполнителя/воркера/оркестратора.
+- **Тесты (`tests/test_review_trailer.py`, `tests/test_guards.py`)**: сквозной `git commit --trailer` и контракты EN+RU (`TestV430ReviewTrailersContract`).
 
 ### `v4.2.0` — Упаковщик безопасных анонимных баг-репортов (`/kit-bugreport`)
 - **Скилл и правило (`skills/kit-bugreport/SKILL.md`, `rules/00-core-guardrails.md`, EN + RU)**: ручной `/kit-bugreport` и проактивное предложение только при дефекте внутри самого `gemini-mpm` (с явным уведомлением об анонимизации и обязательным предпросмотром).

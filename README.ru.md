@@ -6,7 +6,7 @@
 
 **[🇬🇧 English](README.md) | [🇷🇺 Русский](README.ru.md)**
 
-`v4.2.2` · **Лицензия MIT** · **Нативные PreToolUse + Stop хуки и 0 строк внешних CLI-обёрток** · **Стартовый бюджет `~7.5K` токенов Ур. 1 (`~37.4%` лимита `20K`)** · **Редакции EN + RU**
+`v4.3.0` · **Лицензия MIT** · **Нативные PreToolUse + Stop хуки и 0 строк внешних CLI-обёрток** · **Стартовый бюджет `~7.5K` токенов Ур. 1 (`~37.4%` лимита `20K`)** · **Редакции EN + RU**
 
 ---
 
@@ -843,7 +843,7 @@ gemini-mpm/
 │   └── ISSUE_TEMPLATE/
 │       └── bug_report.yml                          # Структурированный шаблон публичного GitHub Issue Form для /kit-bugreport
 ├── pyproject.toml                                  # Метаданные пакета Python (Python >=3.8, опциональные dev-зависимости)
-├── plugin.json                                     # Манифест EN-плагина (agy-mpm-core v4.2.2; проходит agy plugin validate . --strict)
+├── plugin.json                                     # Манифест EN-плагина (agy-mpm-core v4.3.0; проходит agy plugin validate . --strict)
 ├── hooks.json                                      # Хуки PreToolUse Deletion Shield и Stop /swarm (через ./scripts/mpm-py)
 ├── install.sh                                      # Установщик и переключатель (--lang, --python, --venv, --no-pin, --no-landscape, --status, --doctor, --migrate, --check-projects, --uninstall, --force)
 ├── LICENSE                                         # Лицензия MIT + атрибуция концепций claude-mpm
@@ -942,7 +942,7 @@ gemini-mpm/
 │       └── 92-playbook-architecture.md
 └── ru/                                             # Полная автономная русская редакция плагина (--lang ru)
     ├── README.md                                   # Краткий старт и гид по Python-рантайму русской редакции
-    ├── plugin.json                                 # Манифест RU-плагина (agy-mpm-core-ru v4.2.2; проходит agy plugin validate ru --strict)
+    ├── plugin.json                                 # Манифест RU-плагина (agy-mpm-core-ru v4.3.0; проходит agy plugin validate ru --strict)
     ├── hooks.json                                  # Хуки PreToolUse Deletion Shield (--lang ru) и Stop /swarm (swarm-stop-guard.py)
     ├── scripts -> ../scripts                       # Симлинк на общие скрипты (чистый Python stdlib и mpm-py)
     ├── assets/logo.svg
@@ -976,6 +976,11 @@ gemini-mpm/
 ## 10. История изменений (Changelog)
 
 > **Политика Changelog**: в истории изменений фиксируются только **MAJOR (`X.0.0`)** и **MINOR (`x.Y.0`)** вехи по реальным git-тегам. Единичные багфиксы и **PATCH-релизы (`x.y.Z`, `Z > 0`)** в список не включаются.
+
+### `v4.3.0` — Трейлеры аудита только ревьюера (`mpm-git-guard.py review-trailer`)
+- **Pure-stdlib подкоманда `review-trailer` (`scripts/mpm-git-guard.py`)**: валидирует и выводит очищенные RFC-822/Git-трейлеры только ревьюера (`Reviewed-By-Model: <role> | <model> (<effort>)`, `Review-Verdict: APPROVE`, опционально `Review-Round: <N>`) в форматах `text` или `json` (`trailers` + `git_args`), с жёстким белым списком ролей ревьюера, дедупликацией, проверкой управляющих символов/`|`/длины, `--round` (`1..99`) и сканированием `SECRET_PATTERNS`.
+- **Правило только ревьюера (`rules/00-core-guardrails.md`, `rules/02-code-debug-and-critic.md`, EN + RU)**: закрепляет добавление трейлеров одобрившего ревьюера в санкционированные коммиты, PR и мерджи после `APPROVE` при строгом запрете любых метаданных или нарратива maker/исполнителя/воркера/оркестратора (в Mode 3 указывается фактический алиас + заголовок effort без выдумывания имён).
+- **Тесты и сквозная проверка (`tests/test_review_trailer.py`, `tests/test_guards.py`)**: добавлены модульные тесты, сквозная проверка `git commit --trailer` и контракты EN+RU с лимитами байт (`TestV430ReviewTrailersContract`).
 
 ### `v4.2.0` — Упаковщик безопасных анонимных баг-репортов (`/kit-bugreport`)
 - **Скилл и проактивное предложение с уведомлением о приватности (`skills/kit-bugreport/SKILL.md`, `rules/00-core-guardrails.md`, EN + RU)**: вызывается вручную через `/kit-bugreport` или проактивно только при подтверждённой первопричине внутри самого `gemini-mpm` (никогда для кода проекта пользователя), с явным предупреждением о редакции/анонимизации секретов, путей, имён проектов/клиентов, email, телефонов, IP, непубличных URL и сырых файлов и обязательном предпросмотре перед отправкой.
