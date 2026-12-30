@@ -6,15 +6,13 @@
 
 Native safety hooks, context-isolated code review, and dynamic multi-agent workflows for **Google Antigravity** (IDE, App & `agy` CLI) — inspired by [`claude-mpm`](https://github.com/bobmatnyc/claude-mpm), with **zero daemons or external CLI wrappers**.
 
-**[🇬🇧 English](README.md) | [🇷🇺 Русский](README.ru.md)**
-
-`v4.6.0` · **MIT License** · **Native PreToolUse + Stop Hooks & 0 Daemon Overhead** · **`~7.5K` EN / `~9.3K` RU Startup Tokens (`20K` Budget)** · **EN + RU Editions**
+`v4.6.0` · **MIT License** · **Native PreToolUse + Stop Hooks & 0 Daemon Overhead** · **`~7.5K` Startup Tokens (`20K` Budget)**
 
 ```bash
 agy plugin install https://github.com/asabadyr/gemini-mpm
 ```
 
-> **Full documentation lives in the [GitHub Wiki](https://github.com/asabadyr/gemini-mpm/wiki)** — Quick Start Guide, Architecture & Token Budget, Orchestration & Roles, Safety Hooks & Privacy, Business Suite, Installation Topologies, and complete Changelog (EN + RU). First command in any project: `/kit-help` or `/kit-bootstrap`.
+> **Full documentation lives in the [GitHub Wiki](https://github.com/asabadyr/gemini-mpm/wiki)** — Quick Start Guide, Architecture & Token Budget, Orchestration & Roles, Safety Hooks & Privacy, Business Suite, Installation Topologies, and complete Changelog. First command in any project: `/kit-help` or `/kit-bootstrap`.
 
 ---
 
@@ -23,7 +21,7 @@ agy plugin install https://github.com/asabadyr/gemini-mpm
 1. **Blocks destructive commands before they run** — native `PreToolUse` AST & shell guards stop `rm`, `git clean`, `git reset --hard`, `git push --force`, and sneaky inline scripts/heredocs before execution (without spamming false prompts on safe scratch cleanups).
 2. **Stops agents from grading their own homework** — 4 read-only reviewers (`code-critic`, `security-auditor`, `incident-verifier`, `business-critic`) audit diffs with zero write access and without seeing the maker's excuses.
 3. **Uses the right model for each job** — dynamic 3-slot registry (`FAST` / `WORKHORSE` / `FRONTIER`) keeps fast models on collection & coding and reserves heavyweights for reviews & critical code (auto-refreshes every 7 days, or force via `/kit-models refresh`).
-4. **Never drops unfinished review items or bloats context** — closes open self-check items automatically (`3/3` breaker), keeps startup lean at **`~7.5K` EN / `~9.3K` RU tokens**, and ships `/kit-handoff` for clean session pauses.
+4. **Never drops unfinished review items or bloats context** — closes open self-check items automatically (`3/3` breaker), keeps startup lean at **`~7.5K` tokens**, and ships `/kit-handoff` for clean session pauses.
 5. **Gives you real visibility & commercial workflows** — includes the zero-token [`companions/landscape/`](companions/landscape/) live subagent panel, opt-in reviewer-only Git audit trails (`Reviewed-By-Model`), `/kit-help`, `/kit-bugreport`, and research/strategy/GTM/client skills.
 
 ---
@@ -40,12 +38,12 @@ agy plugin install https://github.com/asabadyr/gemini-mpm
 
 ---
 
-## 3-Tier Loading & Token Budget (`~7.5K` EN / `~9.3K` RU of `20K`)
+## 3-Tier Loading & Token Budget (`~7.5K` of `20K`)
 
 Instead of loading a monolithic prompt into every turn, `gemini-mpm` splits instructions into three native Antigravity tiers:
 
 ```text
-Tier 1 (~7.5K EN / ~9.3K RU of 20K budget)
+Tier 1 (~7.5K of 20K budget)
   ├── rules/00..01 (always_on: Core Guardrails, Orchestration)
   └── rules/02..04 (model_decision, description-only at startup: Maker-Checker, Forensics, Knowledge)
 Tier 2 (0 startup tokens — lazy glob & model_decision triggers)
@@ -62,25 +60,24 @@ Hooks & Companions (0 chat tokens — OS-level enforcement & live UI)
 
 ## 2-Minute Quick Start
 
-**1-Command CLI Install (EN edition, no `git clone`):**
+**1-Command CLI Install (no `git clone`):**
 
 ```bash
 agy plugin install https://github.com/asabadyr/gemini-mpm
 ```
 
-**Full Installer (Single-Symlink `EN`/`RU` Switching, Python Pinning & `agy-mpm-landscape`):**
+**Full Installer (Python Pinning & `agy-mpm-landscape`):**
 
 ```bash
 git clone https://github.com/asabadyr/gemini-mpm.git ~/Projects/gemini-mpm
 cd ~/Projects/gemini-mpm
 
-./install.sh --lang en                  # Default EN core + agy-mpm-landscape UI sidecar
-# ./install.sh --lang ru                # Native Russian core + agy-mpm-landscape
-# ./install.sh --lang en --no-landscape # Core rules/hooks only (skip UI sidecar)
+./install.sh                            # Core rules/hooks + agy-mpm-landscape UI sidecar
+# ./install.sh --no-landscape           # Core rules/hooks only (skip UI sidecar)
 ./install.sh --doctor                   # Verify symlinks, Python shim & guard/landscape health
 ```
 
-> `./install.sh --lang en|ru` manages a single active edition symlink (`agy-mpm-core`) to prevent double-loading, pins the resolved Python interpreter (`~/.gemini/config/agy-mpm-core.env`) for GUI Dock launches, and symlinks `companions/landscape/` unless `--no-landscape` is passed. Restart the Antigravity App once after enabling `agy-mpm-landscape`. Need a quick tour or model sync? Run `/kit-help` anytime or `/kit-models refresh` to force-refresh the 7-day model registry.
+> `./install.sh` manages the `agy-mpm-core` plugin symlink to prevent double-loading, pins the resolved Python interpreter (`~/.gemini/config/agy-mpm-core.env`) for GUI Dock launches, and symlinks `companions/landscape/` unless `--no-landscape` is passed. Restart the Antigravity App once after enabling `agy-mpm-landscape`. Need a quick tour or model sync? Run `/kit-help` anytime or `/kit-models refresh` to force-refresh the 7-day model registry.
 
 ### Which Command Should I Run First?
 
@@ -116,13 +113,13 @@ See the full [Quick Start Guide](https://github.com/asabadyr/gemini-mpm/wiki/Qui
 
 ## Documentation & Full Guides (GitHub Wiki)
 
-Detailed architecture diagrams, token budgets, 15 role presets, hook internals, and installation topologies live in the bilingual GitHub Wiki:
+Detailed architecture diagrams, token budgets, 15 role presets, hook internals, and installation topologies live in the GitHub Wiki:
 
 | Guide | Topics Covered |
 |---|---|
-| **[Home & Overview](https://github.com/asabadyr/gemini-mpm/wiki)** | Core philosophy, key capabilities, audience routing, skill/agent quick reference, and EN/RU map |
+| **[Home & Overview](https://github.com/asabadyr/gemini-mpm/wiki)** | Core philosophy, key capabilities, audience routing, and skill/agent quick reference |
 | **[Quick Start Guide](https://github.com/asabadyr/gemini-mpm/wiki/Quick-Start-Guide)** | CLI/full install, `/kit-bootstrap` modes, `--deep-kb` pipeline, `--doctor`, day-to-day commands |
-| **[Architecture & Token Budget](https://github.com/asabadyr/gemini-mpm/wiki/Architecture-and-Token-Budget)** | Monolith vs tiered loading, `~7.5K` EN / `~9.3K` RU budget breakdown, 3-level contract pyramid, `S1`/`S2` matrix |
+| **[Architecture & Token Budget](https://github.com/asabadyr/gemini-mpm/wiki/Architecture-and-Token-Budget)** | Monolith vs tiered loading, `~7.5K` budget breakdown, 3-level contract pyramid, `S1`/`S2` matrix |
 | **[Orchestration & Roles](https://github.com/asabadyr/gemini-mpm/wiki/Orchestration-and-Roles)** | 3 execution modes, `teamwork`/`/swarm`, `Closed-Loop Visible Self-Check`, `DELTA_CHECK`, 15 `/kit-roles` presets |
 | **[Safety Hooks & Privacy](https://github.com/asabadyr/gemini-mpm/wiki/Safety-Hooks-and-Privacy)** | `PreToolUse` Deletion Shield, AST/shell guards, `Stop` hook, `mpm-live-watch`, `review-config`/`review-log`, `/kit-bugreport` |
 | **[Business Suite](https://github.com/asabadyr/gemini-mpm/wiki/Business-Suite)** | `/kit-research`, `/kit-strategy`, `/kit-gtm`, `/kit-clients`, Track 7, `business_calc.py`, `business-critic` |
@@ -139,9 +136,9 @@ Detailed architecture diagrams, token budgets, 15 role presets, hook internals, 
 | **Skills (`14`)** | `skills/kit-*/` | `/kit-bootstrap`, `/kit-brainstorm`, `/kit-architecture`, `/kit-orchestration`, `/kit-roles` (`15` presets), `/kit-handoff`, `/kit-wiki-sync`, `/kit-models`, `/kit-help`, `/kit-research`, `/kit-strategy`, `/kit-gtm`, `/kit-clients`, `/kit-bugreport` |
 | **Critics (`4`)** | `agents/*.md` | Tool-masked read-only reviewers: `code-critic`, `security-auditor`, `incident-verifier`, `business-critic` (`>=80%` confidence filter) |
 | **Hooks & Tools** | `hooks.json`, `scripts/`, `companions/landscape/` | `destructive-cmd-guard.py` + AST/shell scanners, `swarm-stop-guard.py`, `mpm-live-watch.py`, `mpm-git-guard.py`, `business_calc.py`, `mpm-bugreport.py`, `agy-mpm-landscape` UI sidecar |
-| **Editions** | `plugin.json`, `ru/plugin.json` | Native EN + RU editions (`agy-mpm-core v4.6.0; agy-mpm-core-ru v4.6.0; MIT`), single-symlink switching via `./install.sh --lang en\|ru` |
+| **Manifest** | `plugin.json` | `agy-mpm-core v4.6.0; agy-mpm-core-ru v4.6.0; MIT` |
 
-For native Russian plugin details see [`ru/README.md`](ru/README.md); for the zero-dependency live subagent/ETA panel see [`companions/landscape/`](companions/landscape/).
+For the zero-dependency live subagent/ETA panel see [`companions/landscape/`](companions/landscape/).
 
 ### Context-Isolated Read-Only Critics (`agents/`, `4` Agents)
 
@@ -157,7 +154,7 @@ For native Russian plugin details see [`ru/README.md`](ru/README.md); for the ze
 ## Upgrading, Diagnostics & Test Verification
 
 ```bash
-git pull origin main && ./install.sh --lang en   # Refresh symlinks after pulling updates
+git pull origin main && ./install.sh             # Refresh symlinks after pulling updates
 ./install.sh --status                             # Show active edition, Python pin & landscape status
 ./install.sh --doctor                             # Validate hooks, shims & run landscape node --test
 ./install.sh --check-projects ~/Projects/*        # Audit existing repo adapters for compatibility
@@ -176,7 +173,7 @@ python3 -m unittest discover -s tests -p "test_*.py"  # Run all 320 Python guard
 - **`/kit-help` Skill & Post-Install Onboarding Card**: Adds a goal-grouped plain-language guide to all `14` skills (`/kit-help [topic]`) plus quick-command onboarding prompts in `install.sh` and `/kit-bootstrap`.
 
 ### `v4.5.0` — Dynamic 3-Slot Model Registry (`mpm-models.py`)
-- **Zero-Hardcoded-Model 3-Slot Architecture (`FAST` / `WORKHORSE` / `FRONTIER`)**: Replaces static model literals across EN + RU `rules/`, `skills/`, and `agents/` with portable tier slots and fail-closed `FRONTIER` locks for `S1`/`S2` and critic roles.
+- **Zero-Hardcoded-Model 3-Slot Architecture (`FAST` / `WORKHORSE` / `FRONTIER`)**: Replaces static model literals across `rules/`, `skills/`, and `agents/` with portable tier slots and fail-closed `FRONTIER` locks for `S1`/`S2` and critic roles.
 - **Pure-Stdlib Registry CLI (`scripts/mpm-models.py`)**: Manages `~/.gemini/config/mpm-models.json` (`init | ingest | approve | override | resolve | status | diff`) with a `7d` TTL, transitive `replaces` deprecation resolution, and `user_overrides`.
 - **Verification Coverage (`tests/test_mpm_models.py`)**: Adds `13` unit and security tests (`319` total Python tests) covering schema validation, fail-closed locks, and override/deprecation resolution.
 
@@ -186,7 +183,7 @@ python3 -m unittest discover -s tests -p "test_*.py"  # Run all 320 Python guard
 
 ### `v4.3.0` — Reviewer-Only Audit Trailers (`mpm-git-guard.py review-trailer`)
 - **Pure-Stdlib `review-trailer` CLI**: Validates and emits sanitized RFC-822/Git trailers (`Reviewed-By-Model`, `Review-Verdict: APPROVE`, optional `Review-Round`) with strict reviewer role allowlisting and `SECRET_PATTERNS` scanning.
-- **Reviewer-Only Governance (`rules/00`, `rules/02`, EN + RU)**: Records approving reviewer model/effort on authorized commits, PRs, and merges while strictly banning maker/worker/orchestrator metadata.
+- **Reviewer-Only Governance (`rules/00`, `rules/02`)**: Records approving reviewer model/effort on authorized commits, PRs, and merges while strictly banning maker/worker/orchestrator metadata.
 
 ### `v4.2.0` — Secure Anonymous Bug-Report Packer (`/kit-bugreport`)
 - **2-Step Preview-Gated Packer (`skills/kit-bugreport`, `scripts/mpm-bugreport.py`)**: Triggers manually or on confirmed `gemini-mpm` defects, redacting secrets, paths, emails, IPs, and project names into a full Markdown preview requiring `--confirmed` before submission.
