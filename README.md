@@ -8,6 +8,8 @@
 
 `v4.4.1` · **MIT License** · **Native PreToolUse + Stop Hooks & 0 Daemon Overhead** · **`~7.5K` EN / `~9.3K` RU Startup Tokens (`20K` Budget)** · **EN + RU Editions**
 
+> **Full documentation lives in the [GitHub Wiki](https://github.com/asabadyr/gemini-mpm/wiki)** — Quick Start Guide, Architecture & Token Budget, Orchestration & Roles, Safety Hooks & Privacy, Business Suite, Installation Topologies, and complete Changelog (EN + RU).
+
 ---
 
 `gemini-mpm` (`agy-mpm-kit`) packages multi-agent engineering discipline, market & financial rigor, and deterministic safety hooks into **100% native Google Antigravity primitives**—with zero daemon overhead or external CLI wrappers. Install once globally, scaffold thin per-repo adapters in ~90 seconds, and keep architecture, verification, and predictable model routing across every repository at **`~7.5K` EN / `~9.3K` RU startup tokens** (`~37.4%` of the `20K` budget in EN; `rules/30` adds `0` rule-body startup tokens via `model_decision`), with native **EN + RU editions** and the bundled zero-dependency [`companions/landscape/`](companions/landscape/) sidecar panel.
