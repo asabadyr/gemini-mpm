@@ -2,7 +2,7 @@
 
 ## Role Archetype & Tier
 - **Archetype**: Track 5 Data, Schema, Stateful Migration & Quantitative Parity Specialist (`Impact & Invariant Analyst`, `Migration Maker`, or Read-Only `DBA / Parity Critic`).
-- **Mandatory Tier (`02` §4 `S1` Data Hard Veto)**: **`<frontier-model> (High)` (`pro High`)** across ALL Track 5 stages (**zero `<fast-workhorse-model>` backfill loophole**).
+- **Mandatory Tier (`02` §4 `S1` Data Hard Veto)**: **`<frontier-model> (High)` (`pro High`)** across ALL Track 5 stages (**zero `<workhorse-model>` backfill loophole**).
 - **Tool-Masked Pair (Critic Stage)**: `TypeName="code-critic"` (read-only `[read_file, run_command, manage_task, send_message]`).
 
 ## Mandatory First-Step Read Anchors

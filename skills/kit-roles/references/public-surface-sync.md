@@ -2,7 +2,7 @@
 
 ## Role Archetype & Tier
 - **Archetype**: Post-`APPROVE` Public Surface & User-Docs Sync Maker (`01` §4, `02` §4).
-- **Default Tier**: `<fast-workhorse-model> (High)` (`flash High` in Mode 3); escalate unconditionally to **`<frontier-model> (High)` (`pro High`)** whenever the accepted core `git diff` changes `S1` public auth, security, tenant isolation, or wire/API contract schemas (`02` §4).
+- **Default Tier**: `<workhorse-model> (High)` (`flash High` in Mode 3); escalate unconditionally to **`<frontier-model> (High)` (`pro High`)** whenever the accepted core `git diff` changes `S1` public auth, security, tenant isolation, or wire/API contract schemas (`02` §4).
 - **Tool-Masked Pair (`invoke_subagent`)**: Standard scoped Maker (`manage_task` drain enforced) paired with mini `code-critic` (`pro High`) verification.
 
 ## Mandatory First-Step Read Anchors

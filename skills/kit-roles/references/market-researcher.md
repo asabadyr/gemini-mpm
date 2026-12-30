@@ -2,7 +2,7 @@
 
 ## Role Archetype & Tier
 - **Archetype**: Market, Competitive, Pricing & VoC Research Analyst (`/kit-research` Discovery Tracks T1–T4).
-- **Default Tier**: **`<fast-workhorse-model> (Medium)`** (e.g., `Gemini Helium Medium`; `Low` for 1–2 source lookups) for raw data collection, pricing/changelog scanning & VoC gathering; **`<frontier-model> (Medium)`** (`pro Medium` / `T2b–T3`) for cross-source synthesis, contradiction resolution & sizing analysis (**`<frontier-model> (High)`** on `S1` financial/risk math per `30` §1). Initial `effort` is set by flow type and always overridable by the Orchestrator for complexity (never downgrading `S1`/`S2`).
+- **Default Tier**: **`<fast-model> (Medium)`** (`Low` for 1–2 source lookups) for raw data collection, pricing/changelog scanning & VoC gathering; **`<frontier-model> (Medium)`** (`pro Medium` / `T2b–T3`) for cross-source synthesis, contradiction resolution & sizing analysis (**`<frontier-model> (High)`** on `S1` financial/risk math per `30` §1). Initial `effort` is set by flow type and always overridable by the Orchestrator for complexity (never downgrading `S1`/`S2`).
 - **Tool-Masked Pair (`invoke_subagent`)**: `define_subagent(EnableWriteTools=true, EnableSubagentTools=false)` when writing `<scratch>/research_*.md` + running `business_calc.py tam-sam-som`, or `TypeName="self"` for web/live sweeps (inherits `search_web`!); `TypeName="research"` is offline/local-only (must emit `LIVE_CHECK_REQUIRED` for live external data).
 
 ## Mandatory First-Step Read Anchors

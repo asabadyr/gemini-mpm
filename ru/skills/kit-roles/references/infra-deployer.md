@@ -4,7 +4,7 @@
 - **Архетип**: Двухэтапная роль Трека 4 (`kit-orchestration/references/tracks-4-5-6.md`), закрывающая **Этап 1 `Pre-Flight Checker`** и **Этап 3 `Deploy Runner`**. *(Вызывающий ОБЯЗАН явно указать `STAGE: PRE_FLIGHT` или `STAGE: DEPLOY_RUNNER` в промпте/`brief`.)*
 - **Обязательные уровни (`02` §4 и `01` §2.3)**:
   - **Этап 1 `Pre-Flight Checker`**: **`<frontier-model> (High)` (`pro High`)** — Hard Veto инфраструктуры.
-  - **Этап 3 `Deploy Runner`**: **`<fast-workhorse-model> (High)` (`flash High`)** — строго детерминированное исполнение ТОЛЬКО утверждённого `rollout_plan.md`.
+  - **Этап 3 `Deploy Runner`**: **`<workhorse-model> (High)` (`flash High`)** — строго детерминированное исполнение ТОЛЬКО утверждённого `rollout_plan.md`.
 - **Маска инструментов (`invoke_subagent` для Runner)**: `define_subagent(EnableWriteTools=true, EnableSubagentTools=false)`.
 
 ## Обязательные якоря первого шага

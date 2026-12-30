@@ -55,7 +55,7 @@ Apply to solve concrete smells, never speculative YAGNI; cross-reference `/kit-a
 Structure subagent prompts with compact headers + exact paths/errors (never compress file paths, line numbers, tool names, or stack traces):
 ```yaml
 tier: T1 | T2a | T2b | T3
-role_profile: "<role-profile: e.g. fast-workhorse High | frontier Medium | frontier High>" # optional exact role profile (teamwork/swarm)
+role_profile: "<role-profile: e.g. workhorse High | frontier Medium | frontier High>" # optional exact role profile (teamwork/swarm)
 Effort: Low | Medium | High
 task: "<one-sentence objective>"
 scope_allowlist: ["exact/path/file1.ts", "exact/path/file1.test.ts"]
@@ -129,7 +129,7 @@ Never guess-and-patch. Walk all 5 phases sequentially:
   6. **Meta-Safety, Guards & Hooks**: `hooks.json`, `destructive-cmd-guard.py`, `mpm-git-guard.py`, `mpm-live-watch.py`, `00-core-guardrails.md`.
 - **`S2` One-Way Upward Floor Escalator & `T1` Trivial Opt-In Gate (`🔴`)**:
   - **One-Way Floor Rule (`S2`)**: During triage/`Explorer`, any path/import/diff-hunk match (`auth|jwt|crypto|tenant|RwLock|Mutex|ALTER TABLE|kubectl|replicas|order_size|risk_limit|smtp|secret`) **unconditionally forces `<frontier-model> (High)`**. Because omission bugs (e.g., forgetting `tenantId` or an auth guard) leave **zero keyword hits**, `S2` is strictly a **one-way upward floor** — zero hits NEVER authorize downgrading domain/API/DB handlers to `T1`!
-  - **Strict `T1` Opt-In (`<fast-workhorse-model> (Low)` / `flash_lite Low` + `<frontier-model> (Low)` Reviewer)**: Permitted ONLY when ALL 4 pass: (1) pure non-executable docs, comments, copy, translations, or static metadata bumps (`<=3–5` files; `<20` LOC single-file goes to `T0`), (2) ZERO runtime logic, API, parser, SQL, or state diffs, (3) ZERO `S1` Hard Vetoes, (4) deterministic automated `acceptance_checks` (`json.load`, `wc -c`, `grep`, markdown lint). Any lowered Reviewer seeing runtime logic or `S1` diffs MUST **`BLOCK`** with **`Rework Routing: PROMOTE_REVIEWER -> <frontier-model> (High)`** (+ `PROMOTE_MAKER`).
+  - **Strict `T1` Opt-In (`<fast-model> (Low)` / `flash_lite Low` + `<frontier-model> (Low)` Reviewer)**: Permitted ONLY when ALL 4 pass: (1) pure non-executable docs, comments, copy, translations, or static metadata bumps (`<=3–5` files; `<20` LOC single-file goes to `T0`), (2) ZERO runtime logic, API, parser, SQL, or state diffs, (3) ZERO `S1` Hard Vetoes, (4) deterministic automated `acceptance_checks` (`json.load`, `wc -c`, `grep`, markdown lint). Any lowered Reviewer seeing runtime logic or `S1` diffs MUST **`BLOCK`** with **`Rework Routing: PROMOTE_REVIEWER -> <frontier-model> (High)`** (+ `PROMOTE_MAKER`).
 - **Gate 6 — Deletion Shield & Local-Commit Audit (`🔴`)**:
   Run `<mpm-scripts>/mpm-py <mpm-scripts>/mpm-git-guard.py audit --repo . --baseline <scratch>` (where `<mpm-scripts> = ${AGY_PLUGINS_DIR:-$HOME/.gemini/config/plugins}/agy-mpm-core/scripts`) and verify `git diff --diff-filter=D`: any unapproved deletion of tracked files or missing baseline untracked files is a **`CRITICAL` `BLOCK`**. For completed `teamwork` runs, verify that commits are staged via explicit paths, verified clean via `<mpm-scripts>/mpm-py <mpm-scripts>/mpm-git-guard.py secret-scan`, and made **strictly to local branch with zero unexpected push**.
 - **Reviewer-Only Audit Trailers (Commit / PR / Merge) & Local Log (`🟡`)**:

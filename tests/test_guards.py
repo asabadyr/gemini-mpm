@@ -7397,7 +7397,7 @@ class TestV430ReviewTrailersContract(unittest.TestCase):
                         self.assertLessEqual(size_b, 18500, f"EN 01-orchestration.md exceeds 18,500 B ({size_b})")
 
     def test_v430_version_and_changelog_parity(self):
-        expected = "4.4.1"
+        expected = "4.5.0"
         for manifest in (("plugin.json",), ("ru", "plugin.json")):
             path, src = self._read(*manifest)
             self.assertEqual(json.loads(src).get("version"), expected, path)

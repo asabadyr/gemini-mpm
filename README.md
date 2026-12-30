@@ -6,7 +6,7 @@
 
 **[🇬🇧 English](README.md) | [🇷🇺 Русский](README.ru.md)**
 
-`v4.4.1` · **MIT License** · **Native PreToolUse + Stop Hooks & 0 Daemon Overhead** · **`~7.5K` EN / `~9.3K` RU Startup Tokens (`20K` Budget)** · **EN + RU Editions**
+`v4.5.0` · **MIT License** · **Native PreToolUse + Stop Hooks & 0 Daemon Overhead** · **`~7.5K` EN / `~9.3K` RU Startup Tokens (`20K` Budget)** · **EN + RU Editions**
 
 > **Full documentation lives in the [GitHub Wiki](https://github.com/asabadyr/gemini-mpm/wiki)** — Quick Start Guide, Architecture & Token Budget, Orchestration & Roles, Safety Hooks & Privacy, Business Suite, Installation Topologies, and complete Changelog (EN + RU).
 
@@ -35,7 +35,7 @@
 
 ![PreToolUse Deletion Shield & Doctor Live Output](assets/demo-pretooluse-guard.gif)
 
-*Deterministic stdlib `PreToolUse` guard blocking `git clean`, `git push --force`, and `shell_heredoc_write` before execution, paired with `--doctor` and `306` Python verification tests across `tests/`.*
+*Deterministic stdlib `PreToolUse` guard blocking `git clean`, `git push --force`, and `shell_heredoc_write` before execution, paired with `--doctor` and `319` Python verification tests across `tests/`.*
 
 ![AGY MPM Kit Pipeline](assets/demo-orchestration-cycle.png)
 
@@ -140,7 +140,7 @@ Detailed architecture diagrams, token budgets, 15 role presets, hook internals, 
 | **Skills (`12`)** | `skills/kit-*/` | `/kit-bootstrap`, `/kit-brainstorm`, `/kit-architecture`, `/kit-orchestration`, `/kit-roles` (`15` presets), `/kit-handoff`, `/kit-wiki-sync`, `/kit-research`, `/kit-strategy`, `/kit-gtm`, `/kit-clients`, `/kit-bugreport` |
 | **Critics (`4`)** | `agents/*.md` | Tool-masked read-only reviewers: `code-critic`, `security-auditor`, `incident-verifier`, `business-critic` (`>=80%` confidence filter) |
 | **Hooks & Tools** | `hooks.json`, `scripts/`, `companions/landscape/` | `destructive-cmd-guard.py` + AST/shell scanners, `swarm-stop-guard.py`, `mpm-live-watch.py`, `mpm-git-guard.py`, `business_calc.py`, `mpm-bugreport.py`, `agy-mpm-landscape` UI sidecar |
-| **Editions** | `plugin.json`, `ru/plugin.json` | Native EN + RU editions (`agy-mpm-core v4.4.1; agy-mpm-core-ru v4.4.1; MIT`), single-symlink switching via `./install.sh --lang en\|ru` |
+| **Editions** | `plugin.json`, `ru/plugin.json` | Native EN + RU editions (`agy-mpm-core v4.5.0; agy-mpm-core-ru v4.5.0; MIT`), single-symlink switching via `./install.sh --lang en\|ru` |
 
 For native Russian plugin details see [`ru/README.md`](ru/README.md); for the zero-dependency live subagent/ETA panel see [`companions/landscape/`](companions/landscape/).
 
@@ -162,7 +162,7 @@ git pull origin main && ./install.sh --lang en   # Refresh symlinks after pullin
 ./install.sh --status                             # Show active edition, Python pin & landscape status
 ./install.sh --doctor                             # Validate hooks, shims & run landscape node --test
 ./install.sh --check-projects ~/Projects/*        # Audit existing repo adapters for compatibility
-python3 -m unittest discover -s tests -p "test_*.py"  # Run all 306 Python guard & contract tests
+python3 -m unittest discover -s tests -p "test_*.py"  # Run all 319 Python guard & contract tests
 ```
 
 ---
@@ -170,6 +170,11 @@ python3 -m unittest discover -s tests -p "test_*.py"  # Run all 306 Python guard
 ## Changelog
 
 > **Changelog Policy**: Records **MAJOR (`X.0.0`)** and **MINOR (`x.Y.0`)** milestones; single bugfixes and **PATCH (`x.y.Z`, `Z > 0`)** releases are excluded (full history in the [Changelog Wiki](https://github.com/asabadyr/gemini-mpm/wiki/Changelog)).
+
+### `v4.5.0` — Dynamic 3-Slot Model Registry (`mpm-models.py`)
+- **Zero-Hardcoded-Model 3-Slot Architecture (`FAST` / `WORKHORSE` / `FRONTIER`)**: Replaces static model literals across EN + RU `rules/`, `skills/`, and `agents/` with portable tier slots and fail-closed `FRONTIER` locks for `S1`/`S2` and critic roles.
+- **Pure-Stdlib Registry CLI (`scripts/mpm-models.py`)**: Manages `~/.gemini/config/mpm-models.json` (`init | ingest | approve | override | resolve | status | diff`) with a `7d` TTL, transitive `replaces` deprecation resolution, and `user_overrides`.
+- **Verification Coverage (`tests/test_mpm_models.py`)**: Adds `13` unit and security tests (`319` total Python tests) covering schema validation, fail-closed locks, and override/deprecation resolution.
 
 ### `v4.4.0` — Per-Project Trailer Opt-In & Always-On Local Review Log (`review-config`, `review-log`)
 - **Per-Project Opt-In (`scripts/mpm-git-guard.py review-config`)**: Atomically reads and persists `.agents/mpm-config.json` (`unset | on | off`), rejecting malformed inputs and symlink escapes while reporting `audit_gitignored` without mutating `.gitignore`.

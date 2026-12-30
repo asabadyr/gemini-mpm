@@ -6,7 +6,7 @@
 
 **[🇬🇧 English](README.md) | [🇷🇺 Русский](README.ru.md)**
 
-`v4.4.1` · **Лицензия MIT** · **Нативные PreToolUse + Stop хуки и 0 демонов** · **`~7.5K` EN / `~9.3K` RU стартовых токенов (бюджет `20K`)** · **Редакции EN + RU**
+`v4.5.0` · **Лицензия MIT** · **Нативные PreToolUse + Stop хуки и 0 демонов** · **`~7.5K` EN / `~9.3K` RU стартовых токенов (бюджет `20K`)** · **Редакции EN + RU**
 
 > **Полная документация находится в [GitHub Wiki](https://github.com/asabadyr/gemini-mpm/wiki/Home-RU)** — быстрый старт, архитектура и бюджет токенов, оркестрация и роли, хуки безопасности и приватность, бизнес-набор, топологии установки и полная история изменений (EN + RU).
 
@@ -35,7 +35,7 @@
 
 ![PreToolUse Deletion Shield & Doctor Live Output](assets/demo-pretooluse-guard.gif)
 
-*Детерминированный stdlib-гард `PreToolUse` блокирует `git clean`, `git push --force` и `shell_heredoc_write` до выполнения, а `--doctor` и `306` Python-тестов в `tests/` подтверждают живую верификацию.*
+*Детерминированный stdlib-гард `PreToolUse` блокирует `git clean`, `git push --force` и `shell_heredoc_write` до выполнения, а `--doctor` и `319` Python-тестов в `tests/` подтверждают живую верификацию.*
 
 ![AGY MPM Kit Pipeline](assets/demo-orchestration-cycle.png)
 
@@ -140,7 +140,7 @@ cd ~/Projects/gemini-mpm
 | **Скиллы (`12`)** | `skills/kit-*/` | `/kit-bootstrap`, `/kit-brainstorm`, `/kit-architecture`, `/kit-orchestration`, `/kit-roles` (`15` пресетов), `/kit-handoff`, `/kit-wiki-sync`, `/kit-research`, `/kit-strategy`, `/kit-gtm`, `/kit-clients`, `/kit-bugreport` |
 | **Критики (`4`)** | `agents/*.md` | Read-only субагенты с маской инструментов: `code-critic`, `security-auditor`, `incident-verifier`, `business-critic` (фильтр `>=80%`) |
 | **Хуки и утилиты** | `hooks.json`, `scripts/`, `companions/landscape/` | `destructive-cmd-guard.py` + AST/shell-сканеры, `swarm-stop-guard.py`, `mpm-live-watch.py`, `mpm-git-guard.py`, `business_calc.py`, `mpm-bugreport.py`, боковая панель `agy-mpm-landscape` |
-| **Редакции** | `plugin.json`, `ru/plugin.json` | Нативные редакции EN + RU (`agy-mpm-core v4.4.1; agy-mpm-core-ru v4.4.1; MIT`), переключение одним симлинком через `./install.sh --lang en\|ru` |
+| **Редакции** | `plugin.json`, `ru/plugin.json` | Нативные редакции EN + RU (`agy-mpm-core v4.5.0; agy-mpm-core-ru v4.5.0; MIT`), переключение одним симлинком через `./install.sh --lang en\|ru` |
 
 Детали русской редакции см. в [`ru/README.md`](ru/README.md); устройство zero-dependency панели субагентов и ETA — в [`companions/landscape/`](companions/landscape/).
 
@@ -162,7 +162,7 @@ git pull origin main && ./install.sh --lang ru   # Обновить симлин
 ./install.sh --status                             # Показать активную редакцию, Python и landscape
 ./install.sh --doctor                             # Проверить хуки, обёртки и тесты landscape (node --test)
 ./install.sh --check-projects ~/Projects/*        # Проверить совместимость проектных адаптеров
-python3 -m unittest discover -s tests -p "test_*.py"  # Прогнать все 306 Python-тестов гардов и контрактов
+python3 -m unittest discover -s tests -p "test_*.py"  # Прогнать все 319 Python-тестов гардов и контрактов
 ```
 
 ---
@@ -170,6 +170,11 @@ python3 -m unittest discover -s tests -p "test_*.py"  # Прогнать все 
 ## История изменений (Changelog)
 
 > **Политика Changelog**: фиксируются **MAJOR (`X.0.0`)** и **MINOR (`x.Y.0`)** вехи; единичные багфиксы и **PATCH-релизы (`x.y.Z`, `Z > 0`)** исключены (полная история в [Changelog Wiki (RU)](https://github.com/asabadyr/gemini-mpm/wiki/Changelog-RU)).
+
+### `v4.5.0` — Динамический 3-слотовый реестр моделей (`mpm-models.py`)
+- **3-слотовая архитектура без зашитых моделей (`FAST` / `WORKHORSE` / `FRONTIER`)**: заменяет статические имена моделей в EN + RU `rules/`, `skills/` и `agents/` на переносимые слоты тиров и fail-closed блокировки `FRONTIER` для `S1`/`S2` и ролей критиков.
+- **Pure-stdlib CLI реестра (`scripts/mpm-models.py`)**: управляет `~/.gemini/config/mpm-models.json` (`init | ingest | approve | override | resolve | status | diff`) с TTL `7d`, транзитивным разрешением `replaces` и явными `user_overrides`.
+- **Тестовое покрытие (`tests/test_mpm_models.py`)**: добавляет `13` юнит- и security-тестов (всего `319` Python-тестов) на валидацию схемы, fail-closed блокировки, переопределения и замены устаревших моделей.
 
 ### `v4.4.0` — Проектный opt-in для трейлеров и локальный журнал аудита (`review-config`, `review-log`)
 - **Проектный opt-in (`scripts/mpm-git-guard.py review-config`)**: атомарно читает и сохраняет `.agents/mpm-config.json` (`unset | on | off`), отклоняя битые значения и симлинки и сообщая статус `audit_gitignored` без молчаливой правки `.gitignore`.

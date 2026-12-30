@@ -36,7 +36,7 @@ flowchart TD
 
 ---
 
-## Phase 1 — Index Surveyor (`<fast-workhorse-model> (High)`, Read-Only)
+## Phase 1 — Index Surveyor (`<fast-model> (High)`, Read-Only)
 Dispatch one Index Surveyor (`Model="flash"`, `Effort: High`, `role_preset: "skills/kit-roles/references/code-researcher.md"`; in Mode 3, `define_subagent(..., EnableWriteTools=true, EnableSubagentTools=false)` scoped to write ONLY `<appDataDir>/scratch/<slug>/kb_map.json`):
 - **Bounded Discovery ONLY (Zero Full Multi-MB Reads)**: Run `rg --files`, inspect package/build manifests (`package.json`, `pyproject.toml`, `go.mod`, `Cargo.toml`, `Dockerfile`, K8s/CI configs), business/commercial folders (`pitch/`, `financials/`, `pricing/`, `gtm/`, `sales/`, `customers/`, `proposals/`, `qbr*`, `sla*`, `clients/`, `finance/`), tabular models (`.csv`/`.xlsx`), `git log --oneline -30`, service/CLI/API entrypoints, and `rg -n` type/route/schema signatures. Classify `"workspace_profile": "code | hybrid | business-repo"`.
 - **Scrub & Partition**: Redact any discovered secret/PII (`<REDACTED:TYPE>`). Partition the codebase (and/or business domains for `hybrid` / `business-repo` workspaces) into **`3–8` disjoint code and/or business slices** in `<appDataDir>/scratch/<slug>/kb_map.json`:

@@ -21,7 +21,7 @@ On-demand execution playbooks for heavy deployment rollouts, stateful data/schem
 ### Stage 2 — `Prod Confirmation Gate` (`🔴`)
 - When targeting **production** or **shared stateful workloads**, present the `rollout_plan.md` summary (target namespace, exact commands, live replica baseline, `rollback_cmd`) and obtain **explicit user approval** before Stage 3 executes mutations (unless the user already explicitly authorized the exact production rollout command in-turn).
 
-### Stage 3 — `Deploy Runner` (`<fast-workhorse-model> (High)` / `flash High`)
+### Stage 3 — `Deploy Runner` (`<workhorse-model> (High)` / `flash High`)
 1. **Strict Execution Boundary (`🔴`)**: Execute **ONLY** the exact pre-approved deterministic commands documented in `rollout_plan.md`.
 2. **Halt & Escalate on ANY Failure (`🔴`)**: Strictly forbidden from improvising recovery commands (`kubectl apply`, ad-hoc replica guesses, emergency manifest edits). On **any** build, push, rollout, or health failure:
    - Stop immediately,
@@ -40,7 +40,7 @@ On-demand execution playbooks for heavy deployment rollouts, stateful data/schem
 
 **Entry Triggers**: SQL, MongoDB, ClickHouse, or ORM DDL; index or TTL modifications; non-ephemeral data backfills; or stateful batch-vs-streaming parity rewrites.
 
-**Core Invariant (`🔴`)**: Aligned with `02-code-debug-and-critic.md` §4 (`S1` Data & Storage Hard Veto), **ALL** Track 5 stages run unconditionally at **`<frontier-model> (High)` (`pro High`)** — **ZERO `<fast-workhorse-model>` backfill loophole**.
+**Core Invariant (`🔴`)**: Aligned with `02-code-debug-and-critic.md` §4 (`S1` Data & Storage Hard Veto), **ALL** Track 5 stages run unconditionally at **`<frontier-model> (High)` (`pro High`)** — **ZERO `<workhorse-model>` backfill loophole**.
 
 ### Stage 1 — `Impact & Invariant Analyst` (`<frontier-model> (High)`)
 1. Map every reader, writer, ORM model, index consumer, and downstream analytical report touching the target tables/collections.
@@ -74,7 +74,7 @@ On-demand execution playbooks for heavy deployment rollouts, stateful data/schem
 
 **Anti-Pattern Prevented**: Loading multi-MB logs or sweeping 50+ files directly in Main Agent or unanchored Explorers (`T0` creep, unbounded reads, `stream interrupted` context exhaustion, secret/PII leakage).
 
-### Stage 1 — `Index Surveyor` (`<fast-workhorse-model> (High)` / `flash High`)
+### Stage 1 — `Index Surveyor` (`<fast-model> (High)` / `flash High`)
 1. **Search/Metadata Tools ONLY (`🔴`)**: Run ONLY `rg`, `grep`, `find`, or small stdlib Python indexing/metadata scripts. **STRICTLY FORBIDDEN** to execute full `read_file` on multi-MB logs or `transcript.jsonl` dumps.
 2. **Bounded Excerpt Manifest**: Emit `<appDataDir>/scratch/<slug>/search_targets.json` listing matched files, hit counts, and strictly capped line/byte windows (`<=150` lines or `<=12 KB` per excerpt window).
 3. **Mandatory Secret & PII Redaction (`🔴`)**: Scrub credential patterns (`sk-`, `ghp_`, `AKIA`, `npm_`, `xox`, `AIza`, PEM private keys, bearer tokens, DSN passwords) and sensitive user/tenant PII (honoring `.agents/rules/11-*` if present) **before** writing `search_targets.json` or summaries.

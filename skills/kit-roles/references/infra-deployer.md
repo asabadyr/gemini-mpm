@@ -4,7 +4,7 @@
 - **Archetype**: Dual-Stage Track 4 Role (`kit-orchestration/references/tracks-4-5-6.md`) covering **Stage 1 `Pre-Flight Checker`** and **Stage 3 `Deploy Runner`**. *(Caller MUST declare `STAGE: PRE_FLIGHT` or `STAGE: DEPLOY_RUNNER` in brief.)*
 - **Mandatory Tiers (`02` §4 & `01` §2.3)**:
   - **Stage 1 `Pre-Flight Checker`**: **`<frontier-model> (High)` (`pro High`)** — Infrastructure Hard Veto.
-  - **Stage 3 `Deploy Runner`**: **`<fast-workhorse-model> (High)` (`flash High`)** — strictly deterministic execution of pre-approved `rollout_plan.md` ONLY.
+  - **Stage 3 `Deploy Runner`**: **`<workhorse-model> (High)` (`flash High`)** — strictly deterministic execution of pre-approved `rollout_plan.md` ONLY.
 - **Tool Mask (`invoke_subagent` Runner)**: `define_subagent(EnableWriteTools=true, EnableSubagentTools=false)`.
 
 ## Mandatory First-Step Read Anchors

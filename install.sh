@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# agy-mpm-kit installer, runtime doctor & edition switcher for Google Antigravity (v4.4.1).
+# agy-mpm-kit installer, runtime doctor & edition switcher for Google Antigravity (v4.5.0).
 # Manages ~/.gemini/config/plugins/{agy-mpm-core,agy-mpm-landscape} symlinks and Python pin file.
 # NEVER reads or modifies ~/.gemini/config/config.json.
 
@@ -38,7 +38,7 @@ LANDSCAPE_SOURCE_DIR="${REPO_ROOT}/companions/landscape"
 
 usage() {
   cat <<'EOF'
-agy-mpm-kit — Installer & Edition Switcher (v4.4.1)
+agy-mpm-kit — Installer & Edition Switcher (v4.5.0)
 
 Usage:
   ./install.sh [--lang en|ru] [--python <path>] [--venv[=<backend>]] [--no-pin] [--no-landscape] [--force]
@@ -327,7 +327,7 @@ cmd_status() {
 }
 
 cmd_doctor() {
-  printf "%s\n\n" "=== Antigravity MPM Kit Doctor (v4.4.1) ==="
+  printf "%s\n\n" "=== Antigravity MPM Kit Doctor (v4.5.0) ==="
   printf "%s\n" "--- 1. Installation Status ---"
   cmd_status
   printf "\n%s\n" "--- 2. Python Environment Managers ---"
@@ -469,7 +469,7 @@ cmd_check_projects() {
   local dirs=("$@")
 
   local total_issues=0
-  printf "=== Checking Projects for Antigravity v4.4.1 Compatibility ===\n\n"
+  printf "=== Checking Projects for Antigravity v4.5.0 Compatibility ===\n\n"
 
   local dir
   for dir in "${dirs[@]}"; do
@@ -518,7 +518,7 @@ cmd_check_projects() {
       printf "  Action needed: Run in workspace -> /kit-bootstrap --migrate\n\n"
       total_issues=$((total_issues + ${#proj_issues[@]}))
     else
-      printf "[OK]    %s (adapter and .gitignore are up to date with v2.3+/v4.4.1)\n" "${dir}"
+      printf "[OK]    %s (adapter and .gitignore are up to date with v2.3+/v4.5.0)\n" "${dir}"
     fi
   done
 
@@ -583,7 +583,7 @@ cmd_migrate() {
   local source_dir="${REPO_ROOT}"
   [ "${lang}" = "ru" ] && source_dir="${REPO_ROOT}/ru"
 
-  printf "=== Antigravity MPM Kit Migration (v4.4.1) ===\n\n"
+  printf "=== Antigravity MPM Kit Migration (v4.5.0) ===\n\n"
 
   # 1. Back up legacy non-symlink slot if encountered
   if [ -L "${TARGET_LINK}" ]; then
@@ -651,7 +651,7 @@ cmd_migrate() {
     cmd_check_projects "${CHECK_PROJECT_DIRS[@]}"
   fi
 
-  printf "\nMigration to v4.4.1 completed successfully!\n"
+  printf "\nMigration to v4.5.0 completed successfully!\n"
 }
 
 cmd_uninstall() {

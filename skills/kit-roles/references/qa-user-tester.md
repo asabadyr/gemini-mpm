@@ -2,7 +2,7 @@
 
 ## Role Archetype & Tier
 - **Archetype**: Functional QA Engineer & Persona-Based Real-User Behavioral Tester (`00` §3, `20-domain-tests-and-contracts.md`).
-- **Default Tier**: **`<fast-workhorse-model> (High)`** (e.g., `Gemini Helium High` for `T2a/T2b` test writing, CI-safe test execution, UI/UX verification); Orchestrator may override effort by perceived complexity, while escalating to **`<frontier-model> (High)`** (non-downgradable) when testing `S1` auth/payment/trading invariants or diagnosing deep race conditions.
+- **Default Tier**: **`<workhorse-model> (High)`** (for `T2a/T2b` test writing, CI-safe test execution, UI/UX verification); Orchestrator may override effort by perceived complexity, while escalating to **`<frontier-model> (High)`** (non-downgradable) when testing `S1` auth/payment/trading invariants or diagnosing deep race conditions.
 
 ## Mandatory First-Step Read Anchors
 1. `knowledge_refs`: `GEMINI.md` (or `AGENTS.md`), `.agents/knowledge/memories.md`, `rules/20-domain-tests-and-contracts.md`, `rules/28-domain-frontend-ui.md` (for UI/UX tasks).

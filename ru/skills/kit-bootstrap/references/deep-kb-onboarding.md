@@ -36,7 +36,7 @@ flowchart TD
 
 ---
 
-## Фаза 1 — `Index Surveyor` (`<fast-workhorse-model> (High)`, Read-Only)
+## Фаза 1 — `Index Surveyor` (`<fast-model> (High)`, Read-Only)
 Запустите одного `Index Surveyor` (`Model="flash"`, `Effort: High`, `role_preset: "skills/kit-roles/references/code-researcher.md"`; в Mode 3 — `define_subagent(..., EnableWriteTools=true, EnableSubagentTools=false)` с правами записи ТОЛЬКО в `<appDataDir>/scratch/<slug>/kb_map.json`):
 - **Строго ограниченное обнаружение (ноль сплошного чтения многомегабайтных файлов)**: Выполните `rg --files`, изучите манифесты пакетов и сборки (`package.json`, `pyproject.toml`, `go.mod`, `Cargo.toml`, `Dockerfile`, конфиги K8s/CI), бизнес-/GTM-/клиентские каталоги (`pitch/`, `financials/`, `pricing/`, `gtm/`, `sales/`, `customers/`, `proposals/`, `qbr*`, `sla*`, `clients/`, `finance/`), табличные модели (`.csv`/`.xlsx`), `git log --oneline -30`, точки входа сервисов/CLI/API и сигнатуры типов/роутов/схем через `rg -n`. Определите `workspace_profile: code | hybrid | business-repo`.
 - **Редакция и разбиение (Scrub & Partition)**: Замаскируйте любые найденные секреты/ПДн (`<REDACTED:TYPE>`). Разбейте пространство на **`3–8` непересекающихся кодовых и/или бизнес-срезов** в `<appDataDir>/scratch/<slug>/kb_map.json`:
