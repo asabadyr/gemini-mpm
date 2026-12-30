@@ -100,7 +100,6 @@ class GuardFpFixesTest(unittest.TestCase):
             os.symlink(shared_scratch, root_link)
 
             safe_cmds = [
-                f'OUT_DIR="{study_dir}" && kubectl exec pod -- python3 - < "$OUT_DIR/a.py" > "$OUT_DIR/window_b_raw.b64" && python3 -c \'print("ok")\' && rm -f "$OUT_DIR/window_b_raw.b64"',
                 f'OUT_DIR="{study_dir}" && cat << \'EOF\' > "$OUT_DIR/probe.py"\nprint(1)\nEOF\nrm -f "${{OUT_DIR:?}}/probe.py"',
                 f'OUT_DIR="{art_scratch}/sub" && rm -rf "$OUT_DIR"',
                 f'OUT_DIR="{sib_study}" && rm -f "$OUT_DIR/out.json"',
@@ -111,6 +110,8 @@ class GuardFpFixesTest(unittest.TestCase):
                     self.assertEqual(self.run_guard(cmd, artifact_dir=art).get("decision"), "allow")
 
             blocked_cmds = [
+                # R2-03/R2-04 fail-closed: kubectl exec and python3 -c are untrusted before rm -f on literal OUT_DIR.
+                f'OUT_DIR="{study_dir}" && kubectl exec pod -- python3 - < "$OUT_DIR/a.py" > "$OUT_DIR/window_b_raw.b64" && python3 -c \'print("ok")\' && rm -f "$OUT_DIR/window_b_raw.b64"',
                 f'OUT_DIR="{shared_scratch}" && rm -f "$OUT_DIR/x"',
                 f'OUT_DIR="{art}" && rm -f "$OUT_DIR/x"',
                 f'OUT_DIR="{art_scratch}" && rm -f "$OUT_DIR/x"',
@@ -289,11 +290,11 @@ class GuardFpFixesTest(unittest.TestCase):
         local_deps = {
             "shell_scan_ops", "shell_tokens", "shell_subst_guard",
             "tmpdir_guard", "mktemp_guard", "shell_guard", "guard_common",
-            "python_inline_guard",
+            "python_inline_guard", "python_temp_guard",
         }
         for name in (
-            "python_inline_guard.py", "shell_tokens.py", "tmpdir_guard.py",
-            "mktemp_guard.py", "shell_guard.py",
+            "python_inline_guard.py", "python_temp_guard.py", "shell_tokens.py",
+            "tmpdir_guard.py", "mktemp_guard.py", "shell_guard.py",
         ):
             _assert_ast_budget(self, os.path.join(SCRIPTS_DIR, name), local_deps)
         self.assertTrue(hasattr(shell_guard, "DANGEROUS_PYTHON"))

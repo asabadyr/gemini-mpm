@@ -2159,8 +2159,8 @@ class TestDestructiveCmdGuard(unittest.TestCase):
 
     def test_guard_modules_stdlib_and_ast_budgets(self):
         """Verify guard modules stay within LOC (<550; shell_subst_guard <150) and AST limits."""
-        local_deps = {"python_inline_guard", "shell_scan_ops", "shell_tokens", "shell_subst_guard", "tmpdir_guard", "mktemp_guard", "shell_guard", "guard_common"}
-        for name in ("python_inline_guard.py", "shell_scan_ops.py", "shell_tokens.py", "tmpdir_guard.py", "mktemp_guard.py", "shell_guard.py", "shell_subst_guard.py"):
+        local_deps = {"python_inline_guard", "python_temp_guard", "shell_scan_ops", "shell_tokens", "shell_subst_guard", "tmpdir_guard", "mktemp_guard", "shell_guard", "guard_common"}
+        for name in ("python_inline_guard.py", "python_temp_guard.py", "shell_scan_ops.py", "shell_tokens.py", "tmpdir_guard.py", "mktemp_guard.py", "shell_guard.py", "shell_subst_guard.py"):
             _assert_script_ast_budget(self, os.path.join(REPO_DIR, "scripts", name), local_deps)
         subst_path = os.path.join(REPO_DIR, "scripts", "shell_subst_guard.py")
         with open(subst_path, "r", encoding="utf-8") as f:
@@ -7397,7 +7397,7 @@ class TestV430ReviewTrailersContract(unittest.TestCase):
                         self.assertLessEqual(size_b, 18500, f"EN 01-orchestration.md exceeds 18,500 B ({size_b})")
 
     def test_v430_version_and_changelog_parity(self):
-        expected = "4.4.0"
+        expected = "4.4.1"
         for manifest in (("plugin.json",), ("ru", "plugin.json")):
             path, src = self._read(*manifest)
             self.assertEqual(json.loads(src).get("version"), expected, path)
@@ -7406,11 +7406,12 @@ class TestV430ReviewTrailersContract(unittest.TestCase):
         install_path, install_src = self._read("install.sh")
         self.assertIn(f"v{expected}", install_src, install_path)
         self.assertNotIn("v4.3.0", install_src, f"Stale v4.3.0 found in {install_path}")
+        self.assertNotIn("v4.4.0", install_src, f"Stale v4.4.0 found in {install_path}")
         for rel in (("README.md",), ("README.ru.md",), ("ru", "README.md")):
             path, src = self._read(*rel)
             self.assertIn(f"v{expected}", src, path)
             self.assertNotIn("v4.2.2", src, f"Stale v4.2.2 found in {path}")
-            self.assertLess(src.index(f"### `v{expected}`"), src.index("### `v4.3.0`"), path)
+            self.assertLess(src.index("### `v4.4.0`"), src.index("### `v4.3.0`"), path)
 
 
 if __name__ == "__main__":

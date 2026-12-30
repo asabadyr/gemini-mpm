@@ -9,6 +9,8 @@ import os
 import re
 from typing import List, Optional, Set, Tuple
 
+from python_temp_guard import collect_safe_python_calls
+
 DANGEROUS_PYTHON = ("os.remove", "os.unlink", "os.rmdir", "os.removedirs", "shutil.rmtree", ".unlink(", ".rmdir(")
 UNPARSEABLE_PYTHON_RE = re.compile(r"(?:^|[\s;|&(/])python[0-9.]*(?:\s|$)")
 
@@ -21,25 +23,30 @@ _OS_MODULES = frozenset({"os", "posix", "nt"})
 _OS_DEL_FUNCS = frozenset({"remove", "unlink", "rmdir", "removedirs"})
 _ALWAYS_DEL_ATTRS = frozenset({"unlink", "rmdir", "removedirs", "rmtree"})
 _ALL_DEL_NAMES = frozenset({"remove", "unlink", "rmdir", "removedirs", "rmtree"})
-_DYN_DANGER_ATTRS = _ALL_DEL_NAMES | frozenset({"__import__", "eval", "exec", "import_module", "getattr", "__getattribute__"})
+_DYN_DANGER_ATTRS = _ALL_DEL_NAMES | frozenset({"__import__", "eval", "exec", "import_module", "getattr", "__getattribute__", "attrgetter", "itemgetter", "methodcaller"})
 _DICT_ACCESS_METHODS = frozenset({"get", "pop", "setdefault"})
-_SENSITIVE_IMPORTS = frozenset({"os", "posix", "nt", "shutil", "pathlib", "builtins", "ctypes", "importlib"})
+_SENSITIVE_IMPORTS = frozenset({"os", "posix", "nt", "shutil", "pathlib", "builtins", "ctypes", "importlib", "tempfile", "operator", "_operator", "asyncio", "subprocess"})
 _BUILTIN_MOD_NAMES = frozenset({"builtins", "__builtins__"})
 _BUILTIN_EXEC_ATTRS = frozenset({"eval", "exec"})
 _NS_CALLS = frozenset({"globals", "locals", "vars"})
+_OP_MODULES = frozenset({"operator", "_operator"})
+_OP_GET_NAMES = frozenset({"attrgetter", "itemgetter"})
+_OP_CALL_NAMES = _OP_GET_NAMES | {"methodcaller"}
+_OP_DANGER_ATTRS = _DYN_DANGER_ATTRS | _SENSITIVE_IMPORTS | _BUILTIN_MOD_NAMES | frozenset({"__dict__", "__setattr__", "__delattr__", "__getitem__", "__call__", "copy", "modules", "environ", "environb", "renames", "link_to", "__globals__"})
 
 
 class _PyBindings:
-    """Tracked module, namespace, and dangerous callable aliases in an inline Python AST."""
-
     def __init__(self) -> None:
         self.mod_aliases: Set[str] = set(_FS_MODULES)
         self.importlib_aliases: Set[str] = {"importlib"}
         self.builtin_aliases: Set[str] = set(_BUILTIN_MOD_NAMES)
         self.sys_aliases: Set[str] = {"sys"}
+        self.op_aliases: Set[str] = set(_OP_MODULES)
         self.import_mod_fns: Set[str] = {"__import__"}
         self.import_module_fns: Set[str] = set()
         self.getattr_fns: Set[str] = {"getattr"}
+        self.op_ag_fns: Set[str] = set()
+        self.op_mc_fns: Set[str] = set()
         self.danger_fns: Set[str] = set(_BUILTIN_EXEC_ATTRS)
         self.ns_dict_aliases: Set[str] = {"__builtins__"}
 
@@ -165,7 +172,6 @@ def _lookup_base_and_key(node: ast.AST) -> Tuple[Optional[ast.expr], Optional[st
 
 
 def _is_mod_alias_expr(node: ast.AST, st: _PyBindings) -> bool:
-    """Return True if node refers to a tracked filesystem module or namespace expression."""
     if isinstance(node, ast.Name):
         return node.id in st.mod_aliases
     if isinstance(node, ast.Attribute):
@@ -174,31 +180,26 @@ def _is_mod_alias_expr(node: ast.AST, st: _PyBindings) -> bool:
 
 
 def _is_importlib_obj(node: ast.AST, st: _PyBindings) -> bool:
-    """Return True if node refers to importlib or an alias."""
     return isinstance(node, ast.Name) and node.id in st.importlib_aliases
 
 
 def _is_builtin_obj(node: ast.AST, st: _PyBindings) -> bool:
-    """Return True if node refers to builtins/__builtins__ or a dynamic/builtins lookup."""
     if isinstance(node, ast.Name):
         return node.id in st.builtin_aliases
     return _is_sensitive_lookup(node, st, _BUILTIN_MOD_NAMES)
 
 
 def _is_sys_obj(node: ast.AST, st: _PyBindings) -> bool:
-    """Return True if node refers to sys or an alias."""
     return isinstance(node, ast.Name) and node.id in st.sys_aliases
 
 
 def _is_sensitive_obj(node: ast.AST, st: _PyBindings) -> bool:
-    """Return True if node refers to a filesystem, sys, builtins, importlib, or dynamic module expr."""
-    if isinstance(node, ast.Name) and node.id in (st.builtin_aliases | st.importlib_aliases | st.sys_aliases):
+    if isinstance(node, ast.Name) and node.id in (st.builtin_aliases | st.importlib_aliases | st.sys_aliases | st.op_aliases):
         return True
     return _is_mod_alias_expr(node, st) or _is_sensitive_lookup(node, st)
 
 
 def _is_attr_ns_dict(obj: ast.AST, attr_expr: ast.AST, st: _PyBindings) -> bool:
-    """Return True if getattr/__getattribute__(obj, attr) yields sensitive __dict__ or sys.modules."""
     attr = _const_str(attr_expr)
     return (attr == "__dict__" and _is_sensitive_obj(obj, st)) or (attr == "modules" and _is_sys_obj(obj, st))
 
@@ -255,21 +256,13 @@ def _is_dangerous_dict_lookup(node: ast.AST, st: _PyBindings) -> bool:
 
 
 def _collect_import_alias(alias: ast.alias, st: _PyBindings) -> None:
-    """Record alias from `import X [as Y]`."""
-    root = alias.name.split(".")[0]
-    bound = alias.asname or root
-    if root in _FS_MODULES:
-        st.mod_aliases.add(bound)
-    elif root == "importlib":
-        st.importlib_aliases.add(bound)
-    elif root == "builtins":
-        st.builtin_aliases.add(bound)
-    elif root == "sys":
-        st.sys_aliases.add(bound)
+    root, bound = alias.name.split(".")[0], (alias.asname or alias.name.split(".")[0])
+    target = st.mod_aliases if root in _FS_MODULES else {"importlib": st.importlib_aliases, "builtins": st.builtin_aliases, "sys": st.sys_aliases, "operator": st.op_aliases, "_operator": st.op_aliases}.get(root)
+    if target is not None:
+        target.add(bound)
 
 
 def _collect_from_builtins(name: str, bound: str, st: _PyBindings) -> None:
-    """Record alias from `from builtins import ...`."""
     if name == "*":
         st.danger_fns.update(_BUILTIN_EXEC_ATTRS)
         st.import_mod_fns.add("__import__")
@@ -282,24 +275,30 @@ def _collect_from_builtins(name: str, bound: str, st: _PyBindings) -> None:
         st.getattr_fns.add(bound)
 
 
+def _collect_from_wildcard(mod: str, st: _PyBindings) -> None:
+    if mod in _OS_MODULES:
+        st.danger_fns.update(_OS_DEL_FUNCS)
+    elif mod == "shutil":
+        st.danger_fns.add("rmtree")
+    elif mod in _OP_MODULES:
+        st.op_ag_fns.update(_OP_GET_NAMES)
+        st.op_mc_fns.add("methodcaller")
+
+
 def _collect_from_alias(mod: str, alias: ast.alias, st: _PyBindings) -> None:
-    """Record alias from `from mod import name [as bound]`."""
     name, bound = alias.name, (alias.asname or alias.name)
     if mod == "builtins":
-        _collect_from_builtins(name, bound, st)
-        return
+        return _collect_from_builtins(name, bound, st)
     if name == "*":
-        if mod in _OS_MODULES:
-            st.danger_fns.update(_OS_DEL_FUNCS)
-        elif mod == "shutil":
-            st.danger_fns.add("rmtree")
-        return
+        return _collect_from_wildcard(mod, st)
     if (mod in _OS_MODULES and name in _OS_DEL_FUNCS) or (mod == "shutil" and name == "rmtree"):
         st.danger_fns.add(bound)
-    elif mod == "importlib" and name == "import_module":
+    elif (mod, name) == ("importlib", "import_module"):
         st.import_module_fns.add(bound)
-    elif mod == "sys" and name == "modules":
+    elif (mod, name) == ("sys", "modules"):
         st.ns_dict_aliases.add(bound)
+    elif mod in _OP_MODULES and name in _OP_CALL_NAMES:
+        (st.op_mc_fns if name == "methodcaller" else st.op_ag_fns).add(bound)
 
 
 def _collect_import_node(node: ast.AST, st: _PyBindings) -> None:
@@ -311,14 +310,6 @@ def _collect_import_node(node: ast.AST, st: _PyBindings) -> None:
         mod = node.module.split(".")[0]
         for alias in node.names:
             _collect_from_alias(mod, alias, st)
-
-
-def _add_if_new(target_set: Set[str], name: str) -> bool:
-    """Add name to target_set returning True if it was absent."""
-    if name in target_set:
-        return False
-    target_set.add(name)
-    return True
 
 
 def _is_danger_attr_ref(value: ast.AST, st: _PyBindings) -> bool:
@@ -358,24 +349,39 @@ def _is_danger_val_ref(value: ast.AST, st: _PyBindings) -> bool:
     return (isinstance(value, ast.Name) and value.id in st.danger_fns) or _is_danger_attr_ref(value, st) or _is_dangerous_dict_lookup(value, st)
 
 
+def _is_op_fn_ref(value: ast.AST, st: _PyBindings, names: frozenset, fns: Set[str]) -> bool:
+    return (isinstance(value, ast.Name) and value.id in fns) or (isinstance(value, ast.Attribute) and value.attr in names and ((isinstance(value.value, ast.Name) and value.value.id in st.op_aliases) or _is_sensitive_lookup(value.value, st, _OP_MODULES)))
+
+
+def _is_op_danger_call(node: ast.Call, is_mc: bool = False) -> bool:
+    if not node.args or any(kw.arg is None for kw in node.keywords):
+        return True
+    first = None if isinstance(node.args[0], ast.Starred) else _const_str(node.args[0])
+    vals = [None if isinstance(a, ast.Starred) else _const_str(a) for a in (node.args if (not is_mc or first is None or first in (_DICT_ACCESS_METHODS | {"__getitem__"})) else node.args[:1])]
+    return any(v is None or any(p in (_OP_DANGER_ATTRS if is_mc else (_OP_DANGER_ATTRS | _DICT_ACCESS_METHODS)) for p in v.split(".")) for v in vals)
+
+
 def _collect_assign_alias(tid: str, value: ast.expr, st: _PyBindings) -> bool:
-    """Propagate module, namespace, and dangerous-callable aliases; return True if state changed."""
     value = _unwrap_named(value)
     checks = (
         (_is_mod_alias_expr(value, st) or _is_sensitive_lookup(value, st), st.mod_aliases),
         (_is_builtin_obj(value, st), st.builtin_aliases),
         (_is_importlib_obj(value, st), st.importlib_aliases),
         (_is_sys_obj(value, st), st.sys_aliases),
+        ((isinstance(value, ast.Name) and value.id in st.op_aliases) or _is_sensitive_lookup(value, st, _OP_MODULES), st.op_aliases),
         (_is_ns_dict_expr(value, st), st.ns_dict_aliases),
         (_is_dunder_import_ref(value, st), st.import_mod_fns),
         (_is_import_module_ref(value, st), st.import_module_fns),
         (_is_getattr_fn_ref(value, st), st.getattr_fns),
+        (_is_op_fn_ref(value, st, _OP_GET_NAMES, st.op_ag_fns), st.op_ag_fns),
+        (_is_op_fn_ref(value, st, frozenset({"methodcaller"}), st.op_mc_fns), st.op_mc_fns),
         (_is_danger_val_ref(value, st), st.danger_fns),
     )
     changed = False
     for hit, target_set in checks:
-        if hit:
-            changed |= _add_if_new(target_set, tid)
+        if hit and tid not in target_set:
+            target_set.add(tid)
+            changed = True
     return changed
 
 
@@ -476,20 +482,18 @@ def _is_dangerous_attr_lookup(obj: ast.AST, attr_expr: Optional[ast.AST], st: _P
 
 
 def _is_dangerous_name_call(node: ast.Call, name: str, st: _PyBindings) -> bool:
-    """Evaluate bare function call node.func = ast.Name(name)."""
     if name in st.danger_fns:
         return True
     if name in st.import_module_fns:
         return _is_dangerous_import_call(node, check_package_pos=True)
     if name in st.import_mod_fns:
         return _is_dangerous_import_call(node, check_package_pos=False)
-    if name in st.getattr_fns:
-        return len(node.args) >= 2 and _is_dangerous_attr_lookup(node.args[0], node.args[1], st)
-    return False
+    if name in st.op_ag_fns or name in st.op_mc_fns:
+        return _is_op_danger_call(node, is_mc=(name not in st.op_ag_fns))
+    return name in st.getattr_fns and len(node.args) >= 2 and _is_dangerous_attr_lookup(node.args[0], node.args[1], st)
 
 
 def _is_dangerous_attr_call(node: ast.Call, func: ast.Attribute, st: _PyBindings) -> bool:
-    """Evaluate attribute method call func = ast.Attribute(obj, attr)."""
     attr, obj = func.attr, _unwrap_named(func.value)
     if attr in _ALWAYS_DEL_ATTRS:
         return True
@@ -499,13 +503,14 @@ def _is_dangerous_attr_call(node: ast.Call, func: ast.Attribute, st: _PyBindings
         return _is_dangerous_attr_lookup(obj, node.args[0] if node.args else None, st)
     if attr == "import_module" and _is_importlib_obj(obj, st):
         return _is_dangerous_import_call(node, check_package_pos=True)
+    if _is_op_fn_ref(ast.Attribute(value=obj, attr=attr), st, _OP_CALL_NAMES, st.op_ag_fns | st.op_mc_fns):
+        return _is_op_danger_call(node, is_mc=(attr == "methodcaller"))
     if _is_builtin_obj(obj, st):
         if attr in _BUILTIN_EXEC_ATTRS:
             return True
         if attr == "__import__":
             return _is_dangerous_import_call(node, check_package_pos=False)
-        if attr == "getattr":
-            return len(node.args) >= 2 and _is_dangerous_attr_lookup(node.args[0], node.args[1], st)
+        return attr == "getattr" and len(node.args) >= 2 and _is_dangerous_attr_lookup(node.args[0], node.args[1], st)
     return False
 
 
@@ -517,17 +522,12 @@ def is_dangerous_python_code(code: str) -> bool:
         tree = ast.parse(code)
     except (SyntaxError, ValueError, RecursionError, MemoryError):
         return any(d in code for d in DANGEROUS_PYTHON)
-    st = _collect_bindings(tree)
+    st, safe_calls = _collect_bindings(tree), collect_safe_python_calls(tree)
     for node in ast.walk(tree):
-        if not isinstance(node, ast.Call):
-            continue
-        func = _unwrap_named(node.func)
-        if isinstance(func, ast.Name) and _is_dangerous_name_call(node, func.id, st):
-            return True
-        if isinstance(func, ast.Attribute) and _is_dangerous_attr_call(node, func, st):
-            return True
-        if _is_dangerous_dict_lookup(func, st):
-            return True
+        if isinstance(node, ast.Call) and id(node) not in safe_calls:
+            func = _unwrap_named(node.func)
+            if (isinstance(func, ast.Name) and _is_dangerous_name_call(node, func.id, st)) or (isinstance(func, ast.Attribute) and _is_dangerous_attr_call(node, func, st)) or _is_dangerous_dict_lookup(func, st):
+                return True
     return False
 
 

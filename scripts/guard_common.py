@@ -21,6 +21,8 @@ _SHELL_GUARD_EXPORTS = frozenset({
 })
 _WATCH_EXPORTS = frozenset({"decode_str_list", "decode_tool_arg"})
 _DECL_KEYWORDS = {"export", "local", "readonly", "declare", "typeset"}
+_LIT_ENV_HIJACK_EXACT = frozenset({"PATH", "HOME", "XDG_CONFIG_HOME", "PAGER", "BASH_ENV", "ENV", "CDPATH"})
+_LIT_ENV_HIJACK_PREFIXES = ("LD_", "DYLD_", "GIT_", "PYTHON")
 _DISCARD_VAR_RE = re.compile(r"^[+-]*([A-Za-z_][A-Za-z0-9_]*)(?:$|[\[<>=+\-*/%&|^!:])")
 _SCALAR_VAR_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _POS_BUILTIN_IDX = {"for": 0, "select": 0, "getopts": 1}

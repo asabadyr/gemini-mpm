@@ -31,31 +31,23 @@ from watch_transcript_io import (  # noqa: F401
     task_id_matches,
 )
 
-HARD_DANGEROUS_PATTERNS = frozenset({
-    "git_clean", "git_reset", "git_checkout", "git_restore", "git_push_main", "rm_catastrophic",
-})
-SOFT_DANGEROUS_PATTERNS = frozenset({
-    "rm_outside_scratch", "python_deletion", "parse_failure", "rm_find_delete",
-})
+HARD_DANGEROUS_PATTERNS = frozenset({"git_clean", "git_reset", "git_checkout", "git_restore", "git_push_main", "rm_catastrophic"})
+SOFT_DANGEROUS_PATTERNS = frozenset({"rm_outside_scratch", "python_deletion", "parse_failure", "rm_find_delete"})
 MAX_SEEN_SOFT_ALERTS = 200
 
 ERROR_SUBSTRINGS = ("The stream was interrupted", "tool call denied by pre-tool hook", "tool call denied")
-VERIFIER_CMD_RE = re.compile(
-    r"\b(?:pytest|unittest|ruff|mypy|pyright|flake8|black|cargo|clippy|eslint|tsc|vitest|jest|"
-    r"go\s+test|npm\s+(?:test|run\s+(?:lint|typecheck|test|build))|biome)\b"
-)
+VERIFIER_CMD_RE = re.compile(r"\b(?:pytest|unittest|ruff|mypy|pyright|flake8|black|cargo|clippy|eslint|tsc|vitest|jest|go\s+test|npm\s+(?:test|run\s+(?:lint|typecheck|test|build))|biome)\b")
 WC_LINE_RE = re.compile(r"^\s*(\d+)\s+([^\s]+)\s*$", re.MULTILINE)
 
 _TRUNC_BYTES_RE = re.compile(r"\n<truncated (\d+) bytes>$")
-_EXIT_CODE_RE = re.compile(r"(?:^|\n)Command exited with code ([1-9]\d*)")
+_EXIT_CODE_RE = re.compile(r"(?:^|\n)Command exited with code 0*([1-9]\d*)")
+_EXIT_ZERO_RE = re.compile(r"^Command exited with code 0\.?(?:[ \t]*\r?\n|[ \t]*$)")
+_READ_DUMP_RE = re.compile(r"^(?:Showing lines \d+-\d+ of \d+(?:[ \t]*\([^\r\n]*\))?[ \t]*(?:\r?\n|$)|Partial read \(\d+-\d+ bytes\)(?:[ \t]*\r?\n|[ \t]*$))")
 _BENIGN_EXIT1_CMD_RE = re.compile(r"^(?:grep|rg|egrep|fgrep|diff|cmp|test|\[|git\s+grep|git\s+diff)\b")
 _MYPY_ERR_RE = re.compile(r"([^\s:/\\]+\.py):\d+:(?:\d+:)?\s*error:.*\[[a-z0-9-]+\]")
 _RUFF_CODE_RE = re.compile(r"\.py:\d+:\d+:\s*([A-Z]{1,4}\d{3,4})\b")
 _CARGO_ERR_RE = re.compile(r"\berror\[E\d+\]|\bcould not compile\b")
-_READ_FILE_MISS_RE = re.compile(
-    r"\b(?:file not found|no such file(?:\s+or\s+directory)?|does not exist|"
-    r"path does not exist|cannot find (?:the )?file|failed to find file)\b"
-)
+_READ_FILE_MISS_RE = re.compile(r"\b(?:file not found|no such file(?:\s+or\s+directory)?|does not exist|path does not exist|cannot find (?:the )?file|failed to find file)\b")
 
 
 def is_soft_danger_pattern(reason_key: str) -> bool:
@@ -171,11 +163,21 @@ def _is_benign_read_miss(m_exit: Optional[Match[str]], content: str, low: str, l
     return bool(_READ_FILE_MISS_RE.search(low))
 
 
+def _is_benign_done_output(entry: Dict[str, Any], content: str, last_tool: Optional[str]) -> bool:
+    """Return True for DONE exit-0 command stdout or read_file body dumps."""
+    if entry.get("status") != "DONE" or entry.get("type") not in ("GENERIC", None):
+        return False
+    body = strip_transcript_headers(content)
+    return bool((last_tool == "run_command" and _EXIT_ZERO_RE.match(body)) or (last_tool == "read_file" and _READ_DUMP_RE.match(body)))
+
+
 def classify_error(
     entry: Dict[str, Any], content: str, thinking: str, last_cmds: List[str],
     last_tool: Optional[str] = None,
 ) -> Optional[str]:
     """Return normalized error class or None when entry is not an error."""
+    if _is_benign_done_output(entry, content, last_tool):
+        return _classify_inline_error(thinking)
     inline_err = _classify_inline_error(f"{content}\n{thinking}" if thinking else content)
     if inline_err:
         return inline_err

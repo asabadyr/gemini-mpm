@@ -35,8 +35,7 @@ from watch_helpers import (  # noqa: E402
     should_emit_danger_alert, watcher_matches_retired,
 )
 from watch_transcript_io import (  # noqa: E402
-    BG_TASK_START_RE, IGNORE_BG_PREFIXES, count_read_file_only_calls,
-    decode_tool_arg as _decode_arg, extract_closed_bg_task_ids,
+    BG_TASK_START_RE, IGNORE_BG_PREFIXES, decode_tool_arg as _decode_arg, extract_closed_bg_task_ids,
     find_closed_bg_tasks, is_progress_only_message, iter_jsonl_growth,
     lookup_full_run_command, read_new_full_writes, strip_transcript_headers,
     task_id_matches,
@@ -69,7 +68,8 @@ class TranscriptWatcher:
         self.deliverable_written = self.is_read_only_role = self.checked_role = self.is_completed = self.sent_message_in_turn = self.sent_progress_only = False
         self.silent_finish_time = self.pending_tool_since = self.orphan_candidate_since = None
         self.open_bg_tasks: Set[str] = set()
-        self.pending_daemon_launches = self.pending_verifier_runs = self.pending_wc_runs = self.pending_read_file_count = 0
+        self.pending_daemon_launches = self.pending_verifier_runs = self.pending_wc_runs = 0
+        self.pending_tools: List[str] = []
         self._silent_bg_sig: Optional[Tuple[Any, ...]] = None
         self._silent_bg_checked_at = 0.0
         self.recent_run_cmds: List[str] = []
@@ -84,7 +84,7 @@ class TranscriptWatcher:
             "deliverable_written": self.deliverable_written, "open_bg_tasks": sorted(self.open_bg_tasks),
             "sent_message_in_turn": self.sent_message_in_turn, "sent_progress_only": self.sent_progress_only,
             "is_completed": self.is_completed, "pending_daemon_launches": self.pending_daemon_launches,
-            "pending_read_file_count": self.pending_read_file_count,
+            "pending_tools": list(self.pending_tools),
             "orphan_candidate_since": self.orphan_candidate_since, "silent_finish_time": self.silent_finish_time,
         }
 
@@ -99,7 +99,7 @@ class TranscriptWatcher:
         self.sent_progress_only = bool(sf.get("sent_progress_only", False))
         self.is_completed = bool(sf.get("is_completed", False))
         self.pending_daemon_launches = int(sf.get("pending_daemon_launches", 0))
-        self.pending_read_file_count = int(sf.get("pending_read_file_count", 0))
+        self.pending_tools = list(sf.get("pending_tools") or (["read_file"] * int(sf.get("pending_read_file_count", 0))))
         if self.is_completed and self.sent_message_in_turn and not self.sent_progress_only and self.open_bg_tasks:
             self.orphan_candidate_since = sf.get("orphan_candidate_since") or now
         elif self.is_completed and not self.sent_message_in_turn:
@@ -141,9 +141,11 @@ class TranscriptWatcher:
             self._discard_task_id(tid)
 
     def _apply_tool_calls_state(self, tool_calls: List[Dict[str, Any]], step_type: Any, status: Any) -> None:
-        self.pending_read_file_count = count_read_file_only_calls(tool_calls)
-        for call in tool_calls:
-            self._handle_completion_tool_call(call)
+        non_focus = [str(c.get("name") or "") for c in tool_calls if c.get("name") != "update_focus"]
+        self.pending_tools = non_focus if (status != "ERROR" and non_focus and len(set(non_focus)) == 1) else []
+        if status != "ERROR":
+            for call in tool_calls:
+                self._handle_completion_tool_call(call)
         self.is_completed = False
         self.silent_finish_time = self.orphan_candidate_since = None
         if step_type in ("PLANNER_RESPONSE", None) and status != "ERROR":
@@ -167,13 +169,15 @@ class TranscriptWatcher:
         step_type, status, tool_calls = entry.get("type"), entry.get("status"), entry.get("tool_calls") or []
         if step_type in ("USER_INPUT", "SYSTEM_MESSAGE"):
             self.is_completed = self.sent_message_in_turn = self.sent_progress_only = False
-            self.pending_read_file_count = 0
+            self.pending_tools.clear()
             self.silent_finish_time = self.pending_tool_since = self.orphan_candidate_since = None
         elif tool_calls:
             self._apply_tool_calls_state(tool_calls, step_type, status)
-        elif step_type == "PLANNER_RESPONSE" and status == "DONE":
-            self.is_completed, self.pending_tool_since = True, None
-            self.silent_finish_time = self.silent_finish_time or (None if self.sent_message_in_turn else time.time())
+        elif step_type == "PLANNER_RESPONSE":
+            self.pending_tools.clear()
+            if status == "DONE":
+                self.is_completed, self.pending_tool_since = True, None
+                self.silent_finish_time = self.silent_finish_time or (None if self.sent_message_in_turn else time.time())
         elif step_type == "GENERIC":
             self.pending_tool_since = None
         self._update_bg_tasks_from_content(str(entry.get("content", "")), step_type, status)
@@ -231,10 +235,9 @@ class TranscriptWatcher:
             self.write_failures.setdefault(wp, []).append((self.tool_turn_idx, step_ep))
             self._check_write_rewrite_loop(wp, args, on_alert)
 
-    def _consume_read_file_tool(self, step_type: Any, entry: Dict[str, Any]) -> Optional[str]:
-        if step_type == "GENERIC" and not is_trivial_focus_ok(entry) and self.pending_read_file_count > 0:
-            self.pending_read_file_count -= 1
-            return "read_file"
+    def _consume_pending_tool(self, step_type: Any, entry: Dict[str, Any]) -> Optional[str]:
+        if step_type == "GENERIC" and not is_trivial_focus_ok(entry) and self.pending_tools:
+            return self.pending_tools.pop(0)
         return None
 
     def _record_non_error_step(self, step_type: Any, entry: Dict[str, Any], args: argparse.Namespace) -> None:
@@ -265,7 +268,7 @@ class TranscriptWatcher:
         if step_type == "GENERIC" and self.pending_wc_runs > 0:
             self.pending_wc_runs -= 1
             self._record_wc_outputs(content, args, on_alert)
-        err_class = classify_error(entry, content, thinking, self.recent_run_cmds, last_tool=self._consume_read_file_tool(step_type, entry))
+        err_class = classify_error(entry, content, thinking, self.recent_run_cmds, last_tool=self._consume_pending_tool(step_type, entry))
         if err_class is None:
             self._record_non_error_step(step_type, entry, args)
             return
