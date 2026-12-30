@@ -2,32 +2,29 @@
 
 # `gemini-mpm` (`agy-mpm-core`)
 
-**Portable Multi-Agent Engineering, Context-Isolated Code Review & Zero-Overhead Rule Kit for Google Antigravity (IDE, Antigravity 2.0 App & `agy` CLI)**
+**Stop your AI coding agent from deleting files, approving its own bugs, and burning top-tier quota.**
+
+Native safety hooks, context-isolated code review, and dynamic multi-agent workflows for **Google Antigravity** (IDE, App & `agy` CLI) — inspired by [`claude-mpm`](https://github.com/bobmatnyc/claude-mpm), with **zero daemons or external CLI wrappers**.
 
 **[🇬🇧 English](README.md) | [🇷🇺 Русский](README.ru.md)**
 
 `v4.6.0` · **MIT License** · **Native PreToolUse + Stop Hooks & 0 Daemon Overhead** · **`~7.5K` EN / `~9.3K` RU Startup Tokens (`20K` Budget)** · **EN + RU Editions**
 
-> **Full documentation lives in the [GitHub Wiki](https://github.com/asabadyr/gemini-mpm/wiki)** — Quick Start Guide, Architecture & Token Budget, Orchestration & Roles, Safety Hooks & Privacy, Business Suite, Installation Topologies, and complete Changelog (EN + RU).
+```bash
+agy plugin install https://github.com/asabadyr/gemini-mpm
+```
 
----
-
-`gemini-mpm` (`agy-mpm-kit`) packages multi-agent engineering discipline, market & financial rigor, and deterministic safety hooks into **100% native Google Antigravity primitives**—with zero daemon overhead or external CLI wrappers. Install once globally, scaffold thin per-repo adapters in ~90 seconds, and keep architecture, verification, and predictable model routing across every repository at **`~7.5K` EN / `~9.3K` RU startup tokens** (`~37.4%` of the `20K` budget in EN; `rules/30` adds `0` rule-body startup tokens via `model_decision`), with native **EN + RU editions** and the bundled zero-dependency [`companions/landscape/`](companions/landscape/) sidecar panel.
+> **Full documentation lives in the [GitHub Wiki](https://github.com/asabadyr/gemini-mpm/wiki)** — Quick Start Guide, Architecture & Token Budget, Orchestration & Roles, Safety Hooks & Privacy, Business Suite, Installation Topologies, and complete Changelog (EN + RU). First command in any project: `/kit-help` or `/kit-bootstrap`.
 
 ---
 
 ## Why `gemini-mpm`?
 
-1. **Closed-Loop `Visible Self-Check` + `3/3` Circuit Breaker**
-   Open `ACTION_REQUIRED` / `BLOCKED` items on analytical deliverables or completed multi-agent flows (`teamwork`, `/swarm`, Mode 3) drive automatic in-place resolution (`Contour A`, direct follow-up obeying inline fast-path `T0` & no-self-patching `Zero-Fix-On-Audit`) or parallel fan-out to participating orchestrators (`Contour B`, orchestrator follow-up), backed by a global `3/3` breaker (`ask_question`) and deterministic `Stop`-hook enforcement.
-2. **Asymmetric Maker-Checker + `DELTA_CHECK` Re-Reviews**
-   Four context-isolated, read-only critics (`code-critic`, `security-auditor`, `incident-verifier`, `business-critic`) enforce `Zero-Fix-On-Audit` (no self-patching after review) and `>=80%` confidence filtering. Post-rework audits scope to `prev_findings` + `rework_diff` (`DELTA_CHECK`) or `SKIP` untouched domains, reserving `FULL_RESET` for architecture/contract rewrites.
-3. **Native `PreToolUse` Deletion Shield, `Stop` Hook & Zero-Token Telemetry**
-   Stdlib `hooks.json` guards block `rm`, `git clean`, `git reset --hard`, `git push --force`, and unsafe heredocs/inline Python via AST & quote-aware shell inspection before execution, paired with `mpm-live-watch.py` (`--checkpoint`, exit codes `10..20`) and the zero-token `agy-mpm-landscape` UI sidecar.
-4. **Live Source & Freshness Gate + Business Suite**
-   Bans stale training-memory claims for external APIs, SDKs, pricing, and market data (`[Verified Live YYYY-MM-DD]`), while `/kit-research`, `/kit-strategy`, `/kit-gtm`, `/kit-clients`, and `scripts/business_calc.py` deliver provenance-tagged unit economics, 3-scenario P&L, and commercial workflows gated by `business-critic`.
-5. **Reviewer-Only Audit Trailers, `review-config` & `/kit-bugreport`**
-   `mpm-git-guard.py` supports per-project `review-config` opt-in (`unset | on | off`) for `Reviewed-By-Model` / `Review-Verdict` trailers while always recording sanitized entries to `.agents/audit/review-log.jsonl` (gitignored); `/kit-bugreport` packages 2-step preview-gated, redacted reports for `gemini-mpm` itself.
+1. **Blocks destructive commands before they run** — native `PreToolUse` AST & shell guards stop `rm`, `git clean`, `git reset --hard`, `git push --force`, and sneaky inline scripts/heredocs before execution (without spamming false prompts on safe scratch cleanups).
+2. **Stops agents from grading their own homework** — 4 read-only reviewers (`code-critic`, `security-auditor`, `incident-verifier`, `business-critic`) audit diffs with zero write access and without seeing the maker's excuses.
+3. **Uses the right model for each job** — dynamic 3-slot registry (`FAST` / `WORKHORSE` / `FRONTIER`) keeps fast models on collection & coding and reserves heavyweights for reviews & critical code (auto-refreshes every 7 days, or force via `/kit-models refresh`).
+4. **Never drops unfinished review items or bloats context** — closes open self-check items automatically (`3/3` breaker), keeps startup lean at **`~7.5K` EN / `~9.3K` RU tokens**, and ships `/kit-handoff` for clean session pauses.
+5. **Gives you real visibility & commercial workflows** — includes the zero-token [`companions/landscape/`](companions/landscape/) live subagent panel, opt-in reviewer-only Git audit trails (`Reviewed-By-Model`), `/kit-help`, `/kit-bugreport`, and research/strategy/GTM/client skills.
 
 ---
 
