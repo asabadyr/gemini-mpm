@@ -10,6 +10,8 @@
 
 `v4.6.0` · **Лицензия MIT** · **Нативные PreToolUse + Stop хуки и 0 демонов** · **`~7.5K` EN / `~9.3K` RU стартовых токенов (бюджет `20K`)** · **Редакции EN + RU**
 
+[![Mentioned in Awesome Antigravity Plugins](https://img.shields.io/badge/Awesome-Antigravity%20Plugins-6366f1?logo=google&logoColor=white)](https://github.com/biTQ-m/awesome-antigravity-plugins)
+
 ```bash
 agy plugin install https://github.com/asabadyr/gemini-mpm
 ```

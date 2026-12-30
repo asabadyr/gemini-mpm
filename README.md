@@ -8,6 +8,8 @@ Native safety hooks, context-isolated code review, and dynamic multi-agent workf
 
 `v4.6.0` · **MIT License** · **Native PreToolUse + Stop Hooks & 0 Daemon Overhead** · **`~7.5K` Startup Tokens (`20K` Budget)**
 
+[![Mentioned in Awesome Antigravity Plugins](https://img.shields.io/badge/Awesome-Antigravity%20Plugins-6366f1?logo=google&logoColor=white)](https://github.com/biTQ-m/awesome-antigravity-plugins)
+
 ```bash
 agy plugin install https://github.com/asabadyr/gemini-mpm
 ```
