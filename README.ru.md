@@ -6,7 +6,7 @@
 
 **[🇬🇧 English](README.md) | [🇷🇺 Русский](README.ru.md)**
 
-`v4.5.0` · **Лицензия MIT** · **Нативные PreToolUse + Stop хуки и 0 демонов** · **`~7.5K` EN / `~9.3K` RU стартовых токенов (бюджет `20K`)** · **Редакции EN + RU**
+`v4.6.0` · **Лицензия MIT** · **Нативные PreToolUse + Stop хуки и 0 демонов** · **`~7.5K` EN / `~9.3K` RU стартовых токенов (бюджет `20K`)** · **Редакции EN + RU**
 
 > **Полная документация находится в [GitHub Wiki](https://github.com/asabadyr/gemini-mpm/wiki/Home-RU)** — быстрый старт, архитектура и бюджет токенов, оркестрация и роли, хуки безопасности и приватность, бизнес-набор, топологии установки и полная история изменений (EN + RU).
 
@@ -35,7 +35,7 @@
 
 ![PreToolUse Deletion Shield & Doctor Live Output](assets/demo-pretooluse-guard.gif)
 
-*Детерминированный stdlib-гард `PreToolUse` блокирует `git clean`, `git push --force` и `shell_heredoc_write` до выполнения, а `--doctor` и `319` Python-тестов в `tests/` подтверждают живую верификацию.*
+*Детерминированный stdlib-гард `PreToolUse` блокирует `git clean`, `git push --force` и `shell_heredoc_write` до выполнения, а `--doctor` и `320` Python-тестов в `tests/` подтверждают живую верификацию.*
 
 ![AGY MPM Kit Pipeline](assets/demo-orchestration-cycle.png)
 
@@ -55,7 +55,7 @@
   ├── rules/20..28 (9 стековых пакетов: тесты/контракты, Python, TS/JS, Go, Rust, SQL, K8s, JVM/.NET, UI)
   └── rules/30     (Бизнес- и финстрогость — model_decision, 0 токенов тела на старте)
 Уровень 3 (0 стартовых токенов — вызов по требованию)
-  ├── skills/kit-*/ (12 воркфлоу + 15 пресетов ролей + плейбуки Треков 4–7)
+  ├── skills/kit-*/ (14 воркфлоу + 15 пресетов ролей + плейбуки Треков 4–7)
   └── agents/*.md   (4 read-only критика с маской инструментов)
 Хуки и компаньоны (0 токенов в чате — защита на уровне ОС и живой UI)
   └── hooks.json + scripts/* + companions/landscape/ (боковая панель agy-mpm-landscape)
@@ -83,7 +83,7 @@ cd ~/Projects/gemini-mpm
 ./install.sh --doctor                   # Проверка симлинков, Python-обёртки и гардов/ландшафта
 ```
 
-> `./install.sh --lang en|ru` управляет единым симлинком активной редакции (`agy-mpm-core`) без задвоения правил, закрепляет найденный интерпретатор Python (`~/.gemini/config/agy-mpm-core.env`) для запусков из GUI Dock и подключает [`companions/landscape/`](companions/landscape/), если не передан `--no-landscape`. При первом включении `agy-mpm-landscape` перезапустите Antigravity App один раз.
+> `./install.sh --lang en|ru` управляет единым симлинком активной редакции (`agy-mpm-core`) без задвоения правил, закрепляет найденный интерпретатор Python (`~/.gemini/config/agy-mpm-core.env`) для запусков из GUI Dock и подключает [`companions/landscape/`](companions/landscape/), если не передан `--no-landscape`. При первом включении `agy-mpm-landscape` перезапустите Antigravity App один раз. Нужен быстрый обзор или синк моделей? Вызывайте `/kit-help` в любой момент или `/kit-models refresh` для принудительного обновления 7-дневного реестра моделей.
 
 ### С какой команды начать в существующем проекте?
 
@@ -94,7 +94,7 @@ cd ~/Projects/gemini-mpm
 | **Небольшая библиотека / CLI** (`<5` модулей) | `/kit-bootstrap --lite` | Разворачивает компактный адаптер `GEMINI.md` + `.agents/` после read-only сканирования и 1 подтверждения |
 | **Адаптер уже есть, нужна глубокая БЗ** | `/kit-wiki-sync --init` | Запускает полный конвейер глубокого онбординга БЗ поверх существующего адаптера |
 
-### Повседневные слэш-команды (`12` скиллов)
+### Повседневные слэш-команды (`14` скиллов)
 
 | Команда | Назначение |
 |---|---|
@@ -105,6 +105,8 @@ cd ~/Projects/gemini-mpm
 | `/kit-roles` | `15` переносимых контрактов `role_preset:` + рецепты масок тулов `define_subagent` |
 | `/kit-wiki-sync` | Фоновая 3-агентная синхронизация БЗ/доков (`Analyst -> Editor <-> Reviewer`) + алиас `--init` для глубокой БЗ |
 | `/kit-handoff` | Пауза/возобновление сессий через очищенный `.agents/handoffs/LATEST.md` и выжимка уроков в `/learn` |
+| `/kit-models` | Управление 3-слотовым реестром моделей (`refresh`, `status`, `approve`, `override`, `clear`) с TTL `7d` |
+| `/kit-help` | Понятный гид по всем `14` скиллам по задачам (`/kit-help [start\|code\|models\|business\|safety]`) |
 | `/kit-research` | 5-фазное исследование рынка, конкурентов, цен и VoC с тегами `[VERIFIED]` и шлюзом `business-critic` |
 | `/kit-strategy` | Lean/BMC Canvas, JTBD, OKR/AARRR, Pre-Mortem и 3-сценарный P&L через `scripts/business_calc.py` |
 | `/kit-gtm` | Сегментация ICP/Anti-ICP, каналы `ICE`/`RICE`, воронка `MEDDPICC`/`BANT` и 4-недельный план запуска |
@@ -137,10 +139,10 @@ cd ~/Projects/gemini-mpm
 | Слой | Компоненты | Ключевые особенности |
 |---|---|---|
 | **Правила** | `rules/00..04`, `20..28`, `30` | Ядро в табличном сжатии (`Caveman-compressed`, `00..04`), `9` языковых `glob`-пакетов (`20..28`) с `0` токенов в простое, бизнес-протокол `model_decision` (`30`, `0` токенов тела на старте) |
-| **Скиллы (`12`)** | `skills/kit-*/` | `/kit-bootstrap`, `/kit-brainstorm`, `/kit-architecture`, `/kit-orchestration`, `/kit-roles` (`15` пресетов), `/kit-handoff`, `/kit-wiki-sync`, `/kit-research`, `/kit-strategy`, `/kit-gtm`, `/kit-clients`, `/kit-bugreport` |
+| **Скиллы (`14`)** | `skills/kit-*/` | `/kit-bootstrap`, `/kit-brainstorm`, `/kit-architecture`, `/kit-orchestration`, `/kit-roles` (`15` пресетов), `/kit-handoff`, `/kit-wiki-sync`, `/kit-models`, `/kit-help`, `/kit-research`, `/kit-strategy`, `/kit-gtm`, `/kit-clients`, `/kit-bugreport` |
 | **Критики (`4`)** | `agents/*.md` | Read-only субагенты с маской инструментов: `code-critic`, `security-auditor`, `incident-verifier`, `business-critic` (фильтр `>=80%`) |
 | **Хуки и утилиты** | `hooks.json`, `scripts/`, `companions/landscape/` | `destructive-cmd-guard.py` + AST/shell-сканеры, `swarm-stop-guard.py`, `mpm-live-watch.py`, `mpm-git-guard.py`, `business_calc.py`, `mpm-bugreport.py`, боковая панель `agy-mpm-landscape` |
-| **Редакции** | `plugin.json`, `ru/plugin.json` | Нативные редакции EN + RU (`agy-mpm-core v4.5.0; agy-mpm-core-ru v4.5.0; MIT`), переключение одним симлинком через `./install.sh --lang en\|ru` |
+| **Редакции** | `plugin.json`, `ru/plugin.json` | Нативные редакции EN + RU (`agy-mpm-core v4.6.0; agy-mpm-core-ru v4.6.0; MIT`), переключение одним симлинком через `./install.sh --lang en\|ru` |
 
 Детали русской редакции см. в [`ru/README.md`](ru/README.md); устройство zero-dependency панели субагентов и ETA — в [`companions/landscape/`](companions/landscape/).
 
@@ -162,7 +164,7 @@ git pull origin main && ./install.sh --lang ru   # Обновить симлин
 ./install.sh --status                             # Показать активную редакцию, Python и landscape
 ./install.sh --doctor                             # Проверить хуки, обёртки и тесты landscape (node --test)
 ./install.sh --check-projects ~/Projects/*        # Проверить совместимость проектных адаптеров
-python3 -m unittest discover -s tests -p "test_*.py"  # Прогнать все 319 Python-тестов гардов и контрактов
+python3 -m unittest discover -s tests -p "test_*.py"  # Прогнать все 320 Python-тестов гардов и контрактов
 ```
 
 ---
@@ -170,6 +172,11 @@ python3 -m unittest discover -s tests -p "test_*.py"  # Прогнать все 
 ## История изменений (Changelog)
 
 > **Политика Changelog**: фиксируются **MAJOR (`X.0.0`)** и **MINOR (`x.Y.0`)** вехи; единичные багфиксы и **PATCH-релизы (`x.y.Z`, `Z > 0`)** исключены (полная история в [Changelog Wiki (RU)](https://github.com/asabadyr/gemini-mpm/wiki/Changelog-RU)).
+
+### `v4.6.0` — Встроенное ленивое обновление моделей, `/kit-models` и `/kit-help`
+- **Встроенное ленивое 7-дневное обновление и `install.sh`**: инициализирует `~/.gemini/config/mpm-models.json` при установке/миграции и проверяет свежесть (`[OK]`/`[INFO]`/`[WARN]`) в `--doctor`, лениво обновляя при истечении `7d` TTL (`320` Python-тестов).
+- **Скилл `/kit-models` (`refresh` | `status` | `approve` | `override` | `clear`)**: принудительно обновляет живой каталог, показывает статус слотов, явный `approve` для `frontier`-апгрейдов и переопределения слотов через `scripts/mpm-models.py`.
+- **Скилл `/kit-help` и стартовая карточка**: добавляет понятный гид по всем `14` скиллам по задачам (`/kit-help [topic]`) и подсказки быстрых команд после `install.sh` и `/kit-bootstrap`.
 
 ### `v4.5.0` — Динамический 3-слотовый реестр моделей (`mpm-models.py`)
 - **3-слотовая архитектура без зашитых моделей (`FAST` / `WORKHORSE` / `FRONTIER`)**: заменяет статические имена моделей в EN + RU `rules/`, `skills/` и `agents/` на переносимые слоты тиров и fail-closed блокировки `FRONTIER` для `S1`/`S2` и ролей критиков.

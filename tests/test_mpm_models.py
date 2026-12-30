@@ -632,6 +632,96 @@ class TestMpmModels(unittest.TestCase):
         res_ov = json.loads(self.run_cli("resolve", "--flow", "coding", "--today", "2026-12-04", "--json").stdout)
         self.assertTrue(any("missing" in w for w in res_ov["warnings"]))
 
+    def test_install_sh_initializes_registry_preserves_overrides_and_doctor(self) -> None:
+        install_sh = REPO_ROOT / "install.sh"
+        with tempfile.TemporaryDirectory() as iso_tmp:
+            iso = Path(iso_tmp)
+            plugins_dir = iso / "plugins"
+            config_dir = iso / "config"
+            env = os.environ.copy()
+            env.pop("AGY_MPM_MODELS_FILE", None)
+            env.update({
+                "AGY_PLUGINS_DIR": str(plugins_dir),
+                "AGY_CONFIG_DIR": str(config_dir),
+                "HOME": str(iso),
+                "AGY_MPM_SKIP_DOCTOR_TESTS": "1",
+            })
+
+            res1 = subprocess.run(
+                ["bash", str(install_sh), "--lang", "en", "--no-landscape"],
+                text=True, capture_output=True, env=env, check=False, timeout=15.0,
+            )
+            self.assertEqual(res1.returncode, 0, res1.stderr)
+            self.assertIn("Initialized model registry:", res1.stdout)
+
+            reg_path = config_dir / "mpm-models.json"
+            self.assertTrue(reg_path.is_file())
+            self.assert_mode_0600(reg_path)
+            reg_data = json.loads(reg_path.read_text(encoding="utf-8"))
+            self.assertEqual(reg_data["ttl_days"], 7)
+
+            # Set a user override and confirm re-running install.sh preserves it.
+            ov = self.run_cli(
+                "override", "--slot", "workhorse", "--model", "pinned-w", "--effort", "High",
+                use_registry=False, env_override={"AGY_MPM_MODELS_FILE": str(reg_path)},
+            )
+            self.assertEqual(ov.returncode, 0, ov.stderr)
+
+            res2 = subprocess.run(
+                ["bash", str(install_sh), "--lang", "en", "--no-landscape"],
+                text=True, capture_output=True, env=env, check=False, timeout=15.0,
+            )
+            self.assertEqual(res2.returncode, 0, res2.stderr)
+            self.assertNotIn("Initialized model registry:", res2.stdout)
+            reg_after = json.loads(reg_path.read_text(encoding="utf-8"))
+            self.assertEqual(reg_after["user_overrides"]["workhorse"], {"model": "pinned-w", "effort": "High"})
+
+            # --doctor prints Model Registry status (stale after init) and exits 0.
+            doc1 = subprocess.run(
+                ["bash", str(install_sh), "--doctor"],
+                text=True, capture_output=True, env=env, check=False, timeout=15.0,
+            )
+            self.assertEqual(doc1.returncode, 0, doc1.stderr)
+            self.assertIn("Model Registry: [INFO] stale", doc1.stdout)
+            self.assertIn("All doctor health checks passed.", doc1.stdout)
+
+            # Respect AGY_MPM_MODELS_FILE override for fresh and missing status in --doctor.
+            custom_reg = iso / "custom-models.json"
+            cat_path = iso / "cat.json"
+            cat_path.write_text(json.dumps([make_entry("w-1", "workhorse", rank=10)]), encoding="utf-8")
+            ing = self.run_cli(
+                "ingest", "--file", str(cat_path),
+                use_registry=False, env_override={"AGY_MPM_MODELS_FILE": str(custom_reg)},
+            )
+            self.assertEqual(ing.returncode, 0, ing.stderr)
+
+            fresh_env = dict(env, AGY_MPM_MODELS_FILE=str(custom_reg))
+            doc2 = subprocess.run(
+                ["bash", str(install_sh), "--doctor"],
+                text=True, capture_output=True, env=fresh_env, check=False, timeout=15.0,
+            )
+            self.assertEqual(doc2.returncode, 0, doc2.stderr)
+            self.assertIn("Model Registry: [OK] fresh", doc2.stdout)
+
+            missing_env = dict(env, AGY_MPM_MODELS_FILE=str(iso / "missing-models.json"))
+            doc3 = subprocess.run(
+                ["bash", str(install_sh), "--doctor"],
+                text=True, capture_output=True, env=missing_env, check=False, timeout=15.0,
+            )
+            self.assertEqual(doc3.returncode, 0, doc3.stderr)
+            self.assertIn("Model Registry: [INFO] missing", doc3.stdout)
+
+            corrupt_reg = iso / "corrupt-models.json"
+            corrupt_reg.write_text("{not valid json", encoding="utf-8")
+            corrupt_env = dict(env, AGY_MPM_MODELS_FILE=str(corrupt_reg))
+            doc4 = subprocess.run(
+                ["bash", str(install_sh), "--doctor"],
+                text=True, capture_output=True, env=corrupt_env, check=False, timeout=15.0,
+            )
+            self.assertEqual(doc4.returncode, 0, doc4.stderr)
+            self.assertIn("Model Registry: [WARN] invalid/unreadable", doc4.stdout)
+            self.assertNotIn("Model Registry: [INFO] missing", doc4.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

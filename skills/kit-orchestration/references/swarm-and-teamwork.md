@@ -23,6 +23,30 @@ Zero hardcoded vendor model names live in rules or skills so workflows stay futu
 
 - **Flow-Initial Effort + Orchestrator Override (`🔴`)**: Initial `effort` (`Low | Medium | High`, and `Extra High` / `xhigh` where exposed by the host picker) is selected by flow type at dispatch (coding/orchestration -> `High`; collection/exploration -> `Medium`; 1–2 source lookup -> `Low`; deep synthesis/validation -> `Medium`). The **Orchestrator may always override both model and `effort` upward or downward** based on perceived task complexity — **except locked `<frontier-model> (High)` floors (Reviewers, `S1`/`S2` sensitive tasks, Track 5 DDL/backfills, and `Promote-on-Review` retries), which CANNOT be downgraded** (`02` §4), and **deep synthesis/validation roles (`Data Validator & Root-Cause Analyst`, `spec-architect`, `teamwork_interviewer`), which stay on `<frontier-model> (Medium)` (`High` on `S1`) and CANNOT be downgraded to `<fast-model>` or `<workhorse-model>`** (`effort` may still rise to `High`/`xhigh`).
 
+### Built-In Lazy Model Refresh (No External Automation Required)
+
+1. **Zero-Cost Pre-Dispatch Check**: Before Wave 1 / multi-agent dispatch, run `<mpm-scripts>/mpm-py <mpm-scripts>/mpm-models.py resolve --flow <flow> --json` (`~20 ms`, `0` tokens).
+2. **Fresh Cache (`stale: false`)**: Use the returned `{model, effort}` immediately (`0` web calls).
+3. **Stale or Missing (`stale: true`, `>7` days old)**: Do **NOT** block the user's task — run one lightweight `search_web` pass against official docs (`antigravity.google` / `ai.google.dev`), build a validated JSON array, and pipe it into `<mpm-scripts>/mpm-py <mpm-scripts>/mpm-models.py ingest --stdin`:
+   ```json
+   [
+     {
+       "id": "model-id-1",
+       "label": "Official Model Label",
+       "slot": "workhorse",
+       "strength_rank": 20,
+       "released_at": "2026-12-01",
+       "replaces": null,
+       "efforts": ["Low", "Medium", "High"],
+       "available": true,
+       "deprecated": false,
+       "source": "https://antigravity.google/docs/models",
+       "verified_at": "2026-12-30"
+     }
+   ]
+   ```
+4. **Non-Blocking `FRONTIER` / Deprecation Notice**: Surface any `pending` `FRONTIER` upgrades or deprecations as a single non-blocking line at the end of the turn so the user can approve via `mpm-models.py approve --slot frontier --id <id>`. Optional external weekly cron automations are completely unneeded for most users.
+
 ---
 
 ## 2. Built-in `teamwork` Playbook (`/teamwork` & `TypeName="teamwork"`)

@@ -162,3 +162,7 @@ When migrating from existing rule files or smart-merging:
 2. Verify frontmatter syntax (`GEMINI.md` must have **no** frontmatter; rules must have valid `trigger:`).
 3. Check `git status -s` to verify clean staging boundary.
 4. Present clickable `file://` links to all created/updated adapter files and a concise post-migration summary.
+5. **Required Post-Bootstrap Quick-Reference (`--lite` | `--full` | `--migrate` | `--deep-kb` | `--greenfield`)**: End every `/kit-bootstrap` completion report (regardless of mode) with this concise quick-reference snippet:
+   - `/kit-help` — plain-language guide to all plugin commands
+   - `/kit-models status` / `/kit-models refresh` — check or force-refresh the 3-slot model registry
+   - `/kit-brainstorm` / `/kit-architecture audit` / `/kit-handoff` — key daily workflows

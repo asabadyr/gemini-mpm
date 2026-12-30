@@ -37,15 +37,15 @@ description: "Пре-триаж, T0 Circuit-Breaker, 3 режима и 6 тре�
 - **Anti-Anchoring**: передавай повышенному Maker **ТОЛЬКО** ТЗ/контракты, `git status -s` / `git diff` и вывод тестов/`BLOCK` (**вырезая** рассуждения старого воркера).
 
 ### 2.3. Скоростная 5-ролевая матрица и операционные инварианты
-В Режиме 2 (`teamwork`/`/swarm`) слоты `FAST`/`WORKHORSE`/`FRONTIER` резолвит `scripts/mpm-models.py` (`~/.gemini/config/mpm-models.json`, TTL `7d`: `init|resolve|ingest|approve|override|status|diff` — автовыбор в `FAST`/`WORKHORSE` с учётом `user_overrides`, `approve` для смены `FRONTIER`/депрекаций); Оркестратор меняет модель/`effort` без снижения `S1`/`S2` и `FRONTIER`:
+В Режиме 2 (`teamwork`/`/swarm`) слоты `FAST`/`WORKHORSE`/`FRONTIER` резолвит `scripts/mpm-models.py` (`~/.gemini/config/mpm-models.json`, TTL `7d`: `init|resolve|ingest|approve|override|status|diff` — автовыбор `FAST`/`WORKHORSE` с `user_overrides`, `approve` на `FRONTIER`/депрекации; если `stale`/отсутствует, агент обновляет раз/7д через `search_web`+`ingest` [0 кронов]); Оркестратор меняет модель/`effort` без снижения `S1`/`S2` и `FRONTIER`:
 
 | Роль | Назначение | Модель и усилия | Инвариант |
 |---|---|---|---|
 | **1. Оркестратор** | `Sentinel`, `teamwork_orchestrator`, координатор `swarm` | **`<workhorse-model> (High)`** | Диспетчеризация без задержек |
-| **2. Сборщик / Разведчик vs Аналитик** | Сбор данных/логов/инвентаря -> **`<fast-model> (Medium)`** (`Low` 1–2 ист.); синтез (`Validator`, глубокий R&D) -> **`<frontier-model> (Medium)`** | По типу задачи | Оркестратор регулирует `effort` |
-| **3. Разработчик / Тестировщик** | `teamwork_worker`, код/тесты (`S1`/Трек 5 -> `frontier High`) | **`<workhorse-model> (High)`** | Промоут на `<frontier-model> (High)` по `Promote-on-Review` |
-| **4. Ревьюеры всех видов** | `code-critic`, `teamwork_reviewer`, `Challenger`, `Victory Auditor` | **`<frontier-model> (High)`** | Макс. строгость (кроме `T1` Opt-In в `02` §4) |
-| **5. Постановщик задания** | `teamwork_interviewer`, автор ТЗ / `DISPATCH.md` | **`<frontier-model> (Medium)`** | Пропуск по `[skip-interview]` при ясности `>=90%` |
+| **2. Сборщик/Разведчик vs Аналитик** | Сбор данных/логов/инвентаря -> **`<fast-model> (Medium)`** (`Low` 1–2 ист.); синтез (`Validator`, глубокий R&D) -> **`<frontier-model> (Medium)`** | По типу задачи | Оркестратор регулирует `effort` |
+| **3. Разработчик/Тестировщик** | `teamwork_worker`, код/тесты (`S1`/Трек 5 -> `frontier High`) | **`<workhorse-model> (High)`** | Промоут на `<frontier-model> (High)` по `Promote-on-Review` |
+| **4. Ревьюеры** | `code-critic`, `teamwork_reviewer`, `Challenger`, `Victory Auditor` | **`<frontier-model> (High)`** | Макс. строгость (кроме `T1` Opt-In в `02` §4) |
+| **5. Постановщик ТЗ** | `teamwork_interviewer`, автор ТЗ / `DISPATCH.md` | **`<frontier-model> (Medium)`** | Пропуск по `[skip-interview]` при ясности `>=90%` |
 
 - **Правила Режима 2 и 3 (полные плейбуки — в скилле `kit-orchestration`)**:
   1. **Неизменяемость `teamwork` и отвод 1–3 файлов (`🔴`)**: граф `TypeName="teamwork"` встроен (`[skip-interview]`). Детерминированные правки **1–3 файлов** веди через **Режим 3** или **`/swarm`**, без оверхеда `teamwork`. Для UI-видимости воркеров предпочитай `/swarm` (`open_board`, при `disable-model-invocation: true`). В `teamwork` передавай матрицу, `S1`/`S2` и `knowledge_refs` в шапке (прямые `[Role](conversation://<child-id>)` на листья/`code-critic`), `DISPATCH.md`, `.agents/teamwork/` в `.gitignore`, коммит — `snapshot -> teamwork/<slug> -> secret-scan -> локально без push`.

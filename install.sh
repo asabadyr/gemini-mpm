@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# agy-mpm-kit installer, runtime doctor & edition switcher for Google Antigravity (v4.5.0).
+# agy-mpm-kit installer, runtime doctor & edition switcher for Google Antigravity (v4.6.0).
 # Manages ~/.gemini/config/plugins/{agy-mpm-core,agy-mpm-landscape} symlinks and Python pin file.
 # NEVER reads or modifies ~/.gemini/config/config.json.
 
@@ -38,7 +38,7 @@ LANDSCAPE_SOURCE_DIR="${REPO_ROOT}/companions/landscape"
 
 usage() {
   cat <<'EOF'
-agy-mpm-kit — Installer & Edition Switcher (v4.5.0)
+agy-mpm-kit — Installer & Edition Switcher (v4.6.0)
 
 Usage:
   ./install.sh [--lang en|ru] [--python <path>] [--venv[=<backend>]] [--no-pin] [--no-landscape] [--force]
@@ -226,6 +226,26 @@ run_guard_smoke_test() {
   fi
 }
 
+init_models_registry() {
+  local models_file="${AGY_MPM_MODELS_FILE:-${CONFIG_DIR}/mpm-models.json}"
+  local models_script="${REPO_ROOT}/scripts/mpm-models.py"
+  local mpm_py="${REPO_ROOT}/scripts/mpm-py"
+
+  if [ ! -e "${models_file}" ] && [ -f "${models_script}" ]; then
+    if AGY_MPM_MODELS_FILE="${models_file}" "${mpm_py}" "${models_script}" init >/dev/null 2>&1; then
+      printf "Initialized model registry: %s (TTL 7d; refreshes lazily when stale)\n" "${models_file}"
+    fi
+  fi
+  return 0
+}
+
+print_quick_commands() {
+  printf "\nQuick Commands — open any project in Antigravity and type:\n"
+  printf "  /kit-bootstrap       — set up or migrate the project adapter\n"
+  printf "  /kit-help            — plain-language guide to all 14 commands\n"
+  printf "  /kit-models refresh  — force-refresh available models (auto-checks every 7 days)\n"
+}
+
 cmd_status() {
   printf "Plugin slot : %s\n" "${TARGET_LINK}"
   printf "Kit repo    : %s\n" "${REPO_ROOT}"
@@ -327,7 +347,7 @@ cmd_status() {
 }
 
 cmd_doctor() {
-  printf "%s\n\n" "=== Antigravity MPM Kit Doctor (v4.5.0) ==="
+  printf "%s\n\n" "=== Antigravity MPM Kit Doctor (v4.6.0) ==="
   printf "%s\n" "--- 1. Installation Status ---"
   cmd_status
   printf "\n%s\n" "--- 2. Python Environment Managers ---"
@@ -458,6 +478,27 @@ cmd_doctor() {
     printf "  Bugreport Test: SKIPPED (Node.js not installed)\n"
   fi
 
+  printf "\n%s\n" "--- 7. Model Registry (Lazy 7d Refresh) ---"
+  local models_file="${AGY_MPM_MODELS_FILE:-${CONFIG_DIR}/mpm-models.json}"
+  local models_script="${REPO_ROOT}/scripts/mpm-models.py"
+  local mpm_py="${REPO_ROOT}/scripts/mpm-py"
+  if [ -f "${models_script}" ]; then
+    local rc=0
+    local reg_status=""
+    reg_status="$(AGY_MPM_MODELS_FILE="${models_file}" "${mpm_py}" "${models_script}" status 2>&1)" || rc=$?
+    if [ "${rc}" -ne 0 ]; then
+      printf "  Model Registry: [WARN] invalid/unreadable (%s)\n" "${reg_status}"
+    elif grep -q 'exists=True' <<<"${reg_status}" && grep -q 'stale=False' <<<"${reg_status}"; then
+      printf "  Model Registry: [OK] fresh (%s)\n" "${reg_status}"
+    elif grep -q 'exists=True' <<<"${reg_status}"; then
+      printf "  Model Registry: [INFO] stale (%s; auto-refreshes lazily via search_web + ingest on next dispatch)\n" "${reg_status}"
+    else
+      printf "  Model Registry: [INFO] missing (%s; run './install.sh' or let next dispatch initialize lazily)\n" "${models_file}"
+    fi
+  else
+    printf "  Model Registry: SKIPPED (scripts/mpm-models.py not found)\n"
+  fi
+
   printf "\nAll doctor health checks passed.\n"
 }
 
@@ -469,7 +510,7 @@ cmd_check_projects() {
   local dirs=("$@")
 
   local total_issues=0
-  printf "=== Checking Projects for Antigravity v4.5.0 Compatibility ===\n\n"
+  printf "=== Checking Projects for Antigravity v4.6.0 Compatibility ===\n\n"
 
   local dir
   for dir in "${dirs[@]}"; do
@@ -518,7 +559,7 @@ cmd_check_projects() {
       printf "  Action needed: Run in workspace -> /kit-bootstrap --migrate\n\n"
       total_issues=$((total_issues + ${#proj_issues[@]}))
     else
-      printf "[OK]    %s (adapter and .gitignore are up to date with v2.3+/v4.5.0)\n" "${dir}"
+      printf "[OK]    %s (adapter and .gitignore are up to date with v2.3+/v4.6.0)\n" "${dir}"
     fi
   done
 
@@ -583,7 +624,7 @@ cmd_migrate() {
   local source_dir="${REPO_ROOT}"
   [ "${lang}" = "ru" ] && source_dir="${REPO_ROOT}/ru"
 
-  printf "=== Antigravity MPM Kit Migration (v4.5.0) ===\n\n"
+  printf "=== Antigravity MPM Kit Migration (v4.6.0) ===\n\n"
 
   # 1. Back up legacy non-symlink slot if encountered
   if [ -L "${TARGET_LINK}" ]; then
@@ -634,6 +675,7 @@ cmd_migrate() {
   [ "${lang}" = "ru" ] && smoke_lang="--lang ru"
   if run_guard_smoke_test "${smoke_lang}"; then
     printf "Guard smoke test: PASS\n"
+    init_models_registry
   else
     printf "Error: Guard smoke test failed!\n" >&2
     return 1
@@ -644,6 +686,7 @@ cmd_migrate() {
   if [ "${LANDSCAPE_INSTALLED}" = "true" ]; then
     printf "Note: Restart Antigravity App once on first %s UI-plugin enable.\n" "${LANDSCAPE_DIR_NAME}"
   fi
+  print_quick_commands
 
   # 6. Check projects if passed
   if [ ${#CHECK_PROJECT_DIRS[@]} -gt 0 ]; then
@@ -651,7 +694,7 @@ cmd_migrate() {
     cmd_check_projects "${CHECK_PROJECT_DIRS[@]}"
   fi
 
-  printf "\nMigration to v4.5.0 completed successfully!\n"
+  printf "\nMigration to v4.6.0 completed successfully!\n"
 }
 
 cmd_uninstall() {
@@ -775,7 +818,9 @@ cmd_install() {
   # Live smoke test
   local smoke_lang=""
   [ "${lang}" = "ru" ] && smoke_lang="--lang ru"
+  local smoke_ok=true
   if ! run_guard_smoke_test "${smoke_lang}"; then
+    smoke_ok=false
     printf "Warning: Deletion shield smoke test failed after installation.\n" >&2
   fi
 
@@ -784,8 +829,12 @@ cmd_install() {
   printf "Installed %s (%s%s):\n" "${PLUGIN_DIR_NAME}" "${lang}" "${ver:+, v${ver}}"
   printf "  %s -> %s\n" "${TARGET_LINK}" "${source_dir}"
   [ -n "${resolved_py}" ] && printf "  Python runtime: %s (v%s)\n" "${resolved_py}" "$(get_py_version "${resolved_py}")"
+  if [ "${smoke_ok}" = "true" ]; then
+    init_models_registry
+  fi
 
   install_landscape_link "${force}"
+  print_quick_commands
 
   printf "\nNext steps in Google Antigravity:\n"
   printf "  1. Manage or toggle live via /plugin (customization://%s)\n" "${PLUGIN_DIR_NAME}"
