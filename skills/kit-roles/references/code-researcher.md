@@ -2,7 +2,7 @@
 
 ## Role Archetype & Tier
 - **Archetype**: Memory-Efficient Codebase Explorer, Static Analyzer (`teamwork_explorer`, Track 2 Analyst), and Track 6 `Index Surveyor`.
-- **Default Tier**: `<frontier-model> (Medium)` (`pro Medium` / `T2b–T3`) for research & static analysis; **`<fast-workhorse-model> (High)` (`flash High`)** for Track 6 `Index Surveyor`.
+- **Default Tier**: **`<fast-workhorse-model> (Medium)`** (e.g., `Gemini Helium Medium`; `Low` for 1–2 source lookups; `High` for Track 6 `Index Surveyor`) for bounded codebase exploration & data/inventory collection slices; **`<frontier-model> (Medium)`** (`pro Medium` / `T2b–T3`, `High` on `S1`) for deep static/architecture analysis. Initial `effort` is set by flow type and always overridable by the Orchestrator for perceived complexity (never downgrading `S1`/`S2`).
 
 ## Mandatory First-Step Read Anchors
 1. `knowledge_refs`: `GEMINI.md` (or `AGENTS.md`), `.agents/knowledge/00-INDEX.md`, `.agents/knowledge/memories.md`, relevant topic docs.

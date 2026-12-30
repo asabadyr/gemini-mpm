@@ -57,8 +57,8 @@ Deep analytical investigations are uniquely prone to confirmation bias, metric m
 
 2. **Parallel Track Dispatch**:
    - Decompose into distinct analytical tracks (e.g. Track 1: statistical filter validation & live cluster telemetry; Track 2: code logic audit & suspicious signal breakout across execution engine).
-   - In `swarm`, dispatch parallel Analysts on `<frontier-model> (Medium)` pinned per track (`workspace: "inherit"`).
-   - In `teamwork`, assign `teamwork_explorer` / `teamwork_worker` per track with immutable acceptance checks and contracts in `DISPATCH.md`.
+   - Pin data-collection, metric/log gathering, and bounded exploration slices (`Data Collector`, `teamwork_explorer` collection) to **`<fast-workhorse-model> (Medium)`** (`Low` for 1–2 source lookups; e.g., `Gemini Helium`), and deep synthesis / root-cause validation tracks (`Analyst`) to **`<frontier-model> (Medium)`** (`High` on `S1`). Initial `effort` is set by flow type and always overridable by the Orchestrator based on perceived complexity (never downgrading `S1`/`S2` or Stage 3 Verifier `<frontier-model> (High)`).
+   - In `swarm`, keep workers on `workspace: "inherit"`; in `teamwork`, bind track contracts and immutable acceptance checks in `DISPATCH.md`.
 
 3. **Mandatory Adversarial Verification (`Verifier / Critic`)**:
    - **NEVER** present findings to the user without independent adversarial challenge.
@@ -92,9 +92,10 @@ Orchestrator (Triage & Model Pinning)
 
 1. **Orchestrator Triage & Model Pinning**:
    - Inspect user prompt, error symptoms, and `knowledge_refs`.
-   - Choose `Data Collector` model and effort dynamically:
-     * **`<fast-workhorse-model> (Low/Medium)`**: Focused 1–2 source checks (single service logs, single DB collection count, or basic pod inspection).
+   - Choose `Data Collector` model and flow-initial `effort` (`<fast-workhorse-model>`, e.g., `Gemini Helium`), always overridable upward/downward by the Orchestrator for perceived complexity:
+     * **`<fast-workhorse-model> (Medium)`** (default; **`Low`** for focused 1–2 source lookups): Single-service logs, single DB collection count, or basic pod inspection.
      * **`<fast-workhorse-model> (High)`**: Multi-service environments, encrypted/tokenized datastores, or complex live cluster topologies.
+   - Keep Stage 2 `Data Validator & Root-Cause Analyst` at **`<frontier-model> (Medium)`** (`High` on `S1`) and Stage 3 `Strong Reviewer / Verifier` locked at **`<frontier-model> (High)`**.
    - Define exact shared target deliverable path `<appDataDir>/scratch/<slug>/evidence.md` and pass **`--deliverable <appDataDir>/scratch/<slug>/evidence.md`** (with `--no-write-sec 480`, `--min-no-write-turns 8`, `--checkpoint <scratch>/watch-state.json`) to the persistent session watchdog instead of blinding tilt checks with `--read-tilt 999`.
 
 2. **Stage 1 — `Data Collector` (Facts-Only, Read-Only)**:

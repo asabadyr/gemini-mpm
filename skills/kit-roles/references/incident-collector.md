@@ -2,7 +2,7 @@
 
 ## Role Archetype & Tier
 - **Archetype**: Stage 1 Production Incident Data Collector (`03-analytical-forensics.md` §5 — strictly facts-only, read-only probe runner).
-- **Default Tier**: `<fast-workhorse-model> (Low/Medium)` for focused 1–2 source checks; **`<fast-workhorse-model> (High)`** (`flash High`) for multi-service, encrypted, or complex production environments.
+- **Default Tier**: **`<fast-workhorse-model> (Medium)`** (e.g., `Gemini Helium Medium`) default; **`Low`** for focused 1–2 source lookups; **`High`** for multi-service, encrypted, or complex production environments. Initial `effort` is set by flow type and always overridable upward or downward by the Orchestrator based on perceived complexity.
 - **Tool Mask (`invoke_subagent`)**: `define_subagent(EnableWriteTools=true, EnableMCPTools=<if-needed>, EnableSubagentTools=false)` — **zero child spawning allowed**.
 
 ## Mandatory First-Step Read Anchors

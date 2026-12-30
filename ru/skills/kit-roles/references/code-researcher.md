@@ -2,7 +2,7 @@
 
 ## Архетип и уровень модели
 - **Архетип**: Экономный к контексту исследователь кода, статический анализатор (`teamwork_explorer`, Аналитик Трека 2) и `Index Surveyor` Трека 6.
-- **Уровень по умолчанию**: `<frontier-model> (Medium)` (`pro Medium` / `T2b–T3`) для исследований и стат-анализа; **`<fast-workhorse-model> (High)` (`flash High`)** для `Index Surveyor` в Треке 6.
+- **Уровень по умолчанию**: **`<fast-workhorse-model> (Medium)`** (напр., `Gemini Helium Medium`; `Low` для 1–2 источников; `High` для `Index Surveyor` в Треке 6) для ограниченной разведки кода и срезов сбора данных/инвентаризации; **`<frontier-model> (Medium)`** (`pro Medium` / `T2b–T3`, `High` на `S1`) для глубокого статического/архитектурного анализа. Стартовый `effort` задаётся типом флоу и всегда переопределяется Оркестратором по сложности (без снижения `S1`/`S2`).
 
 ## Обязательные якоря первого шага
 1. `knowledge_refs`: `GEMINI.md` (или `AGENTS.md`), `.agents/knowledge/00-INDEX.md`, `.agents/knowledge/memories.md`, профильные документы темы.

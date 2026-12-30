@@ -2,7 +2,7 @@
 
 ## Архетип и уровень модели
 - **Архетип**: Аналитик исследований рынка, конкурентов, ценообразования и VoC (треки сбора данных T1–T4 в `/kit-research`).
-- **Уровень по умолчанию**: **`<frontier-model> (Medium)`** (`pro Medium` / `T2b–T3`).
+- **Уровень по умолчанию**: **`<fast-workhorse-model> (Medium)`** (напр., `Gemini Helium Medium`; `Low` для 1–2 источников) для первичного сбора данных, сканирования цен/changelog и VoC; **`<frontier-model> (Medium)`** (`pro Medium` / `T2b–T3`) для кросс-источникового синтеза, разбора противоречий и оценки рынка (**`<frontier-model> (High)`** на `S1` финансовой/риск-математике по `30` §1). Стартовый `effort` задаётся типом флоу и всегда переопределяется Оркестратором по сложности (без снижения `S1`/`S2`).
 - **Парный агент с маской (`invoke_subagent`)**: `define_subagent(EnableWriteTools=true, EnableSubagentTools=false)` при записи `<scratch>/research_*.md` + запуске `business_calc.py tam-sam-som`, либо `TypeName="self"` для веб-/живых проходов (наследует `search_web`!); `TypeName="research"` работает только офлайн/локально (обязан выдавать `LIVE_CHECK_REQUIRED` для живых внешних данных).
 
 ## Обязательные якоря первого шага
